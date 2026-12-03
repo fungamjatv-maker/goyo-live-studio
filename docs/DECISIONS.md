@@ -37,3 +37,37 @@
 ## D-007 core / ui 분리 (2026-12-03)
 - 결정: `src/core`(정적 라이브러리 goyo-core)는 libobs에만 의존하고 Qt에 의존하지 않는다. `src/ui`는 core의 공개 헤더만 사용한다.
 - 이유: CLAUDE.md 구조 규칙. libobs 로그 콜백 등 다른 스레드에서 오는 호출이 UI를 직접 건드리지 않도록 경계를 분명히 한다.
+
+## D-008 프리뷰·프로그램 구조 (2026-12-03, 2단계)
+- 결정: 프로그램 = libobs 출력 채널 0에 연결된 전환(transition) 소스. 프리뷰는 출력과 무관하게 선택된 입력을
+  `obs_source_video_render`로 직접 그린다. 프로그램 화면은 `obs_render_main_texture_src_color_only`로 최종 출력을 그린다.
+- 이유: OBS Studio의 스튜디오 모드와 같은 구조라 송출·녹화 출력과 프로그램 화면이 항상 일치한다.
+
+## D-009 vMix 방식 전환 (2026-12-03, 2단계)
+- 결정: 전환이 끝나면 프리뷰와 프로그램 입력을 서로 바꾼다. CUT은 `obs_transition_set`(즉시), FADE/WIPE는 `obs_transition_start`(AUTO),
+  T-bar는 MANUAL 모드 + `obs_transition_set_manual_time` (끝 10%에서 놓으면 완료, 처음 10%면 취소, 중간이면 유지).
+  FTB는 대상 소스 없이(nullptr) 페이드하고, 다시 누르면 원래 프로그램으로 페이드한다.
+  전환 종류를 바꿀 때는 OBS의 `SetTransition`처럼 `obs_transition_swap_begin/end`를 쓴다.
+- 이유: vMix 사용 흐름과 같게 하면서, 전환 처리 자체는 OBS 프론트엔드 코드와 같은 API 사용법을 따른다.
+- 전환 종료 시그널(`transition_video_stop`)은 그래픽 스레드에서 오므로 core는 주입된 `MainThreadPoster`로 메인 스레드에 넘기고,
+  ui는 이를 Qt QueuedConnection으로 구현한다 (core는 Qt를 모름).
+
+## D-010 효과 메뉴 구성 (2026-12-03, 2단계)
+- FADE ▼: 크로스 페이드(`fade_transition`), 검정 경유 페이드(`fade_to_color_transition`)
+- WIPE ▼: OBS 루마 와이프(`wipe_transition`)의 linear-h / linear-v / linear-topleft / iris 이미지
+- MERGE ▼: 버튼만 두고 비활성 (이후 단계)
+- QUICK PLAY: 마지막으로 누른 효과(FADE 또는 WIPE)로 자동 전환
+
+## D-011 레벨 미터 스레드 처리 (2026-12-03, 2단계)
+- 결정: `obs_volmeter` 콜백(오디오 스레드)은 원자 변수에 최대 피크만 기록하고, UI는 33ms 타이머로 읽어 그린다.
+- 이유: 오디오 스레드에서 Qt를 건드리지 않는다는 절대 규칙. 시그널을 초당 수십 번 보내는 것보다 단순하고 가볍다.
+
+## D-012 입력 2단계 임시 구조 (2026-12-03, 2단계)
+- 결정: 2단계의 `core::Input`은 OBS 소스 하나를 감싼다. 모든 입력은 생성 시 `obs_source_inc_showing`으로 항상 재생 상태로 둔다
+  (vMix처럼 프리뷰에 올리지 않아도 영상이 흐름). 미디어 입력은 `restart_on_activate=false`.
+  번호 버튼 1~8로 프리뷰를 고른다. 3단계에서 "입력 = 장면" 구조로 확장한다.
+- 테스트 입력: 단색, 그리고 ffmpeg로 빌드 시 만드는 테스트 패턴+비프 영상(`build/app/test-media`). ffmpeg가 없으면 두 번째도 단색.
+
+## D-013 macOS 창 제목 표시줄 (2026-12-03, 2단계)
+- 결정: macOS는 시스템 제목 표시줄(신호등 버튼)을 그대로 쓰고, design.png 오른쪽 위의 최소화/최대화/닫기 버튼은 macOS 외 OS에서만 표시.
+- 이유: 프레임 없는 창은 macOS의 창 크기 조절·전체 화면·Mission Control 동작을 직접 구현해야 해서 비용이 크고, Mac 사용자에게 익숙한 방식이 낫다.

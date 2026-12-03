@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// 렌더링 방식은 OBS Studio 프론트엔드의 RenderMain / RenderProgram 과 같다.
+#include "core/VideoMonitor.h"
+#include "core/Input.h"
+
+#include <graphics/vec4.h>
+
+namespace goyo::core {
+
+namespace {
+
+// frontend/utility/display-helpers.hpp 의 GetScaleAndCenterPos 와 같은 계산
+void scaleAndCenter(int baseCX, int baseCY, int windowCX, int windowCY, int &x, int &y, int &cx, int &cy)
+{
+	const double windowAspect = double(windowCX) / double(windowCY);
+	const double baseAspect = double(baseCX) / double(baseCY);
+
+	if (windowAspect > baseAspect) {
+		cx = int(double(windowCY) * baseAspect);
+		cy = windowCY;
+	} else {
+		cx = windowCX;
+		cy = int(double(windowCX) / baseAspect);
+	}
+	x = windowCX / 2 - cx / 2;
+	y = windowCY / 2 - cy / 2;
+}
+
+// EBU R 95 기준 세이프 영역
+constexpr float kActionSafe = 0.035f;
+constexpr float kGraphicsSafe = 0.05f;
+
+} // namespace
+
+VideoMonitor::VideoMonitor(Mode mode) : mode_(mode) {}
+
+VideoMonitor::~VideoMonitor()
+{
+	destroy();
+}
+
+bool VideoMonitor::create(void *nativeView, uint32_t cx, uint32_t cy)
+{
+	if (display_)
+		return true;
+	if (!nativeView || cx == 0 || cy == 0)
+		return false;
+
+	gs_init_data info = {};
+	info.cx = cx;
+	info.cy = cy;
+	info.format = GS_BGRA;
+	info.zsformat = GS_ZS_NONE;
+#if defined(_WIN32)
+	info.window.hwnd = nativeView;
+#elif defined(__APPLE__)
+	info.window.view = (id)nativeView;
+#endif
+
+	display_ = obs_display_create(&info, 0xFF0A0A0E);
+	if (!display_)
+		return false;
+	obs_display_add_draw_callback(display_, &VideoMonitor::draw, this);
+	return true;
+}
+
+void VideoMonitor::destroy()
+{
+	if (!display_)
+		return;
+	// 콜백을 먼저 떼어 렌더 스레드가 이 객체를 더 이상 쓰지 않게 한다
+	obs_display_remove_draw_callback(display_, &VideoMonitor::draw, this);
+	obs_display_destroy(display_);
+	display_ = nullptr;
+}
+
+void VideoMonitor::resize(uint32_t cx, uint32_t cy)
+{
+	if (display_ && cx > 0 && cy > 0)
+		obs_display_resize(display_, cx, cy);
+}
+
+void VideoMonitor::updateColorSpace()
+{
+	if (display_)
+		obs_display_update_color_space(display_);
+}
+
+void VideoMonitor::setInput(Input *input)
+{
+	OBSSource next = input ? input->source() : nullptr;
+	std::lock_guard lock(sourceMutex_);
+	source_ = next;
+}
+
+void VideoMonitor::draw(void *param, uint32_t cx, uint32_t cy)
+{
+	auto *self = static_cast<VideoMonitor *>(param);
+
+	obs_video_info ovi;
+	if (!obs_get_video_info(&ovi))
+		return;
+
+	int x, y, vcx, vcy;
+	scaleAndCenter(int(ovi.base_width), int(ovi.base_height), int(cx), int(cy), x, y, vcx, vcy);
+
+	gs_viewport_push();
+	gs_projection_push();
+
+	gs_ortho(0.0f, float(ovi.base_width), 0.0f, float(ovi.base_height), -100.0f, 100.0f);
+	gs_set_viewport(x, y, vcx, vcy);
+
+	if (self->mode_ == Mode::ProgramOutput) {
+		obs_render_main_texture_src_color_only();
+	} else {
+		OBSSource source;
+		{
+			std::lock_guard lock(self->sourceMutex_);
+			source = self->source_;
+		}
+		if (source)
+			obs_source_video_render(source);
+	}
+	gs_load_vertexbuffer(nullptr);
+
+	if (self->safeAreas_)
+		self->drawSafeAreas(float(ovi.base_width), float(ovi.base_height));
+
+	gs_projection_pop();
+	gs_viewport_pop();
+}
+
+void VideoMonitor::drawSafeAreas(float baseCX, float baseCY)
+{
+	gs_effect_t *solid = obs_get_base_effect(OBS_EFFECT_SOLID);
+	gs_eparam_t *colorParam = gs_effect_get_param_by_name(solid, "color");
+
+	auto rect = [&](float inset) {
+		const float l = baseCX * inset, t = baseCY * inset;
+		const float r = baseCX - l, b = baseCY - t;
+		gs_render_start(true);
+		gs_vertex2f(l, t);
+		gs_vertex2f(r, t);
+		gs_vertex2f(r, b);
+		gs_vertex2f(l, b);
+		gs_vertex2f(l, t);
+		gs_render_stop(GS_LINESTRIP);
+	};
+
+	struct vec4 color;
+	vec4_set(&color, 0.85f, 0.85f, 0.85f, 0.8f);
+	gs_effect_set_vec4(colorParam, &color);
+	while (gs_effect_loop(solid, "Solid")) {
+		rect(kActionSafe);
+		rect(kGraphicsSafe);
+	}
+}
+
+} // namespace goyo::core

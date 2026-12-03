@@ -2,6 +2,7 @@
 // GOYO LIVE STUDIO 진입점
 #include "core/ObsCore.h"
 #include "ui/MainWindow.h"
+#include "ui/Theme.h"
 
 #include <QApplication>
 #include <QMessageBox>
@@ -13,6 +14,7 @@ int main(int argc, char *argv[])
 	QApplication app(argc, argv);
 	QApplication::setApplicationName(QStringLiteral("GOYO LIVE STUDIO"));
 	QApplication::setOrganizationName(QStringLiteral("GOYO"));
+	app.setStyleSheet(goyo::ui::theme::styleSheet());
 
 	goyo::core::ObsCore core;
 	const auto startup = core.startup(goyo::core::VideoSettings{}, goyo::core::AudioSettings{});
@@ -31,7 +33,12 @@ int main(int argc, char *argv[])
 	int exitCode = 0;
 	{
 		// UI가 가진 libobs 객체는 obs_shutdown 전에 모두 해제되어야 하므로 창을 먼저 파괴한다
-		goyo::ui::MainWindow window;
+#ifdef GOYO_TEST_MEDIA_PATH
+		const std::string testMedia = GOYO_TEST_MEDIA_PATH;
+#else
+		const std::string testMedia;
+#endif
+		goyo::ui::MainWindow window(testMedia);
 		window.show();
 		exitCode = QApplication::exec();
 	}

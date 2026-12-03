@@ -51,6 +51,10 @@ build/app/GoyoLiveStudio.app/Contents/MacOS/GoyoLiveStudio
 ```
 터미널에 libobs 버전과 로드된 모듈 목록이 출력된다.
 
+### 개발용 테스트 미디어
+`ffmpeg`가 PATH에 있으면 앱 빌드 시 `build/app/test-media/goyo-test-pattern.mp4`(테스트 패턴 + 1kHz 비프, 30초)를 만들어
+2번 테스트 입력으로 쓴다. 끄려면 `-DGOYO_DEV_TEST_MEDIA=OFF`.
+
 ## Windows (예정)
 - Visual Studio 2022 이상, CMake, Git
 - `scripts/build-obs-windows.ps1` (작성 예정): 같은 CMake 옵션으로 Visual Studio 생성기 사용

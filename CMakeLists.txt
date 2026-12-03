@@ -7,6 +7,7 @@ project(GoyoLiveStudio VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "빌드 구성" FORCE)
@@ -21,12 +22,23 @@ endif()
 
 include(cmake/GoyoObs.cmake)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Svg)
 
 # ---- core: libobs 위의 엔진 계층 (Qt UI에 의존하지 않음) ----
 add_library(goyo-core STATIC
+  src/core/AudioMeter.cpp
+  src/core/AudioMeter.h
+  src/core/Input.cpp
+  src/core/Input.h
+  src/core/MainThread.h
   src/core/ObsCore.cpp
   src/core/ObsCore.h
+  src/core/Studio.cpp
+  src/core/Studio.h
+  src/core/Switcher.cpp
+  src/core/Switcher.h
+  src/core/VideoMonitor.cpp
+  src/core/VideoMonitor.h
 )
 target_include_directories(goyo-core PUBLIC src)
 target_link_libraries(goyo-core PUBLIC OBS::libobs)
@@ -34,11 +46,49 @@ set_target_properties(goyo-core PROPERTIES AUTOMOC OFF)
 
 # ---- ui + 앱 ----
 add_executable(GoyoLiveStudio MACOSX_BUNDLE
+  resources/goyo.qrc
   src/main.cpp
+  src/ui/DisplayWidget.cpp
+  src/ui/DisplayWidget.h
+  src/ui/LevelMeter.cpp
+  src/ui/LevelMeter.h
   src/ui/MainWindow.cpp
   src/ui/MainWindow.h
+  src/ui/MonitorPanel.cpp
+  src/ui/MonitorPanel.h
+  src/ui/Theme.cpp
+  src/ui/Theme.h
+  src/ui/TopBar.cpp
+  src/ui/TopBar.h
+  src/ui/TransitionPanel.cpp
+  src/ui/TransitionPanel.h
 )
-target_link_libraries(GoyoLiveStudio PRIVATE goyo-core Qt6::Widgets)
+target_link_libraries(GoyoLiveStudio PRIVATE goyo-core Qt6::Widgets Qt6::Svg)
+
+# ---- 개발용 테스트 미디어 (ffmpeg로 생성: 테스트 패턴 + 1kHz 비프) ----
+option(GOYO_DEV_TEST_MEDIA "개발용 테스트 미디어 파일을 만들어 테스트 입력으로 사용" ON)
+if(GOYO_DEV_TEST_MEDIA)
+  find_program(GOYO_FFMPEG ffmpeg)
+  if(GOYO_FFMPEG)
+    set(GOYO_TEST_MEDIA "${CMAKE_BINARY_DIR}/test-media/goyo-test-pattern.mp4")
+    add_custom_command(
+      OUTPUT "${GOYO_TEST_MEDIA}"
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/test-media"
+      COMMAND "${GOYO_FFMPEG}" -loglevel error -y
+        -f lavfi -i "testsrc2=size=1920x1080:rate=30:duration=30"
+        -f lavfi -i "sine=frequency=1000:beep_factor=4:sample_rate=48000:duration=30"
+        -c:v libx264 -preset veryfast -crf 28 -pix_fmt yuv420p -c:a aac -b:a 128k -ac 2 -shortest
+        "${GOYO_TEST_MEDIA}"
+      COMMENT "테스트 미디어 생성"
+      VERBATIM
+    )
+    add_custom_target(goyo-test-media DEPENDS "${GOYO_TEST_MEDIA}")
+    add_dependencies(GoyoLiveStudio goyo-test-media)
+    target_compile_definitions(GoyoLiveStudio PRIVATE GOYO_TEST_MEDIA_PATH="${GOYO_TEST_MEDIA}")
+  else()
+    message(STATUS "ffmpeg가 없어 테스트 미디어를 만들지 않습니다 (단색 테스트 입력만 사용)")
+  endif()
+endif()
 
 if(APPLE)
   set_target_properties(GoyoLiveStudio PROPERTIES
