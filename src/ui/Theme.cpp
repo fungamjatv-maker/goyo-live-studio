@@ -269,16 +269,6 @@ QSlider#TBar::handle:horizontal {
 }
 
 /* ---------- 입력 영역 ---------- */
-QPushButton[role="filter"] {
-	min-width: 64px;
-	padding: 4px 12px;
-	font-weight: 600;
-	text-align: left;
-}
-QPushButton[role="filter"]:checked {
-	background-color: #8b5cf6;
-	border-color: #a07dff;
-}
 QLineEdit {
 	background-color: #1a1c24;
 	border: 1px solid #3a3e4c;
@@ -289,8 +279,17 @@ QLineEdit {
 QLineEdit:focus {
 	border-color: #8b5cf6;
 }
-QScrollArea#InputScroll, QWidget#InputGrid {
+QScrollArea#InputScroll {
+	background-color: #15161d;
+	border: 1px solid #262935;
+	border-radius: 6px;
+}
+QWidget#InputGrid {
 	background: transparent;
+}
+QLabel#InputEmptyHint {
+	color: #5d6372;
+	font-size: 14px;
 }
 QFrame#InputTile {
 	background-color: #14151b;
@@ -368,20 +367,6 @@ QPushButton[role="tileAction"]:checked {
 }
 QFrame#InputTile[dropTarget="true"] {
 	border: 2px dashed #a585ff;
-}
-QToolButton#AddInputTile {
-	background-color: #15161d;
-	border: 2px dashed #3a3e4c;
-	border-radius: 6px;
-	color: #8a90a0;
-	font-size: 13px;
-	font-weight: 600;
-	padding: 8px;
-}
-QToolButton#AddInputTile:hover {
-	border-color: #8b5cf6;
-	color: #d6c8ff;
-	background-color: #1b1a26;
 }
 QScrollArea#InputScroll[dropActive="true"] {
 	border: 2px dashed #a585ff;

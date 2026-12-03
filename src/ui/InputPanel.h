@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 입력 영역: 필터 탭(전체·카메라·모바일·미디어·타이틀·즐겨찾기), 검색창, 입력 썸네일 격자(4열, 2줄 보임).
+// 입력 영역 (vMix 입력 목록 방식): 분류 탭·검색 없이 모든 입력이 한 곳에 번호 순으로 놓인다.
+// 빈 곳을 두 번 누르거나 오른쪽 클릭하면 입력 추가 메뉴, Finder에서 파일을 끌어다 놓으면 입력 생성.
 #pragma once
 
 #include <QStringList>
@@ -7,9 +8,8 @@
 
 #include <map>
 
-class QButtonGroup;
 class QGridLayout;
-class QLineEdit;
+class QLabel;
 class QMimeData;
 class QScrollArea;
 
@@ -26,8 +26,6 @@ class InputPanel : public QWidget {
 	Q_OBJECT
 
 public:
-	enum class Filter { All, Camera, Mobile, Media, Title, Favorite };
-
 	explicit InputPanel(core::Studio &studio, QWidget *parent = nullptr);
 
 	// 입력 목록 변경: 새 입력은 타일을 만들고, 사라진 입력의 타일은 지운다
@@ -38,7 +36,7 @@ public:
 	void refreshStates();
 	void tick();
 
-	// 파일 목록에서 입력을 만들 수 있는 파일인지 (끌어다 놓기 판단용)
+	// 입력을 만들 수 있는 로컬 파일 목록 (끌어다 놓기 판단용)
 	static QStringList droppableFiles(const QMimeData *mime);
 
 signals:
@@ -56,22 +54,18 @@ protected:
 	void dropEvent(QDropEvent *event) override;
 
 private:
-	bool matches(const core::Input *input) const;
-	InputTile *tileAt(const QPoint &panelPos) const;
-	void setDropTarget(InputTile *tile, bool panel);
 	void relayout();
 	void resizeTiles();
+	InputTile *tileAt(const QPoint &panelPos) const;
+	void setDropTarget(InputTile *tile, bool panel);
 
 	core::Studio &studio_;
-	QButtonGroup *filters_ = nullptr;
-	QLineEdit *search_ = nullptr;
 	QScrollArea *scroll_ = nullptr;
 	QWidget *grid_ = nullptr;
 	QGridLayout *gridLayout_ = nullptr;
+	QLabel *emptyHint_ = nullptr; // 입력이 없을 때 빈 곳에 보이는 안내
 	std::map<core::Input *, InputTile *> tiles_;
-	QWidget *addTile_ = nullptr; // 격자 끝의 "입력 추가 / 파일 끌어다 놓기" 칸
 	InputTile *dropTile_ = nullptr;
-	Filter filter_ = Filter::All;
 };
 
 } // namespace goyo::ui
