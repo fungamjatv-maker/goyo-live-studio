@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 입력 영역 (vMix 입력 목록 방식): 분류 탭·검색 없이 모든 입력이 한 곳에 번호 순으로 놓인다.
+// 입력 영역 (vMix 입력 목록 방식): 모든 입력이 번호 순으로 놓인다.
+// 왼쪽 위 색 탭 (vMix Categories): 회색 = 전체, 빨강·초록·주황·보라·청록·파랑 = 그 색으로 분류한 입력만,
+// 돋보기 = 이름 검색. 타일을 색 탭 위에 끌어다 놓으면 그 색으로 분류된다 (회색에 놓으면 분류 해제).
 // 빈 곳을 두 번 누르거나 오른쪽 클릭하면 입력 추가 메뉴, Finder에서 파일을 끌어다 놓으면 입력 생성.
 #pragma once
 
 #include <QStringList>
 #include <QWidget>
 
+#include <array>
 #include <map>
 
+class QButtonGroup;
 class QGridLayout;
 class QLabel;
 class QMimeData;
 class QScrollArea;
+class QToolButton;
 
 namespace goyo::core {
 class Input;
@@ -57,9 +62,23 @@ private:
 	void relayout();
 	void resizeTiles();
 	InputTile *tileAt(const QPoint &panelPos) const;
-	void setDropTarget(InputTile *tile, bool panel);
+	// 그 위치의 색 탭 번호 (0 = 회색 전체, 1~6 = 분류 색, 7 = 검색, 없으면 -1)
+	int tabAt(const QPoint &panelPos) const;
+	void setDropTarget(InputTile *tile, bool panel, int tab = -1);
+	void selectTab(int tab);
+	void askSearch();
+	bool matchesFilter(const core::Input *input) const;
+
+	static constexpr int kSearchTab = 7;
 
 	core::Studio &studio_;
+	std::array<QToolButton *, kSearchTab + 1> tabs_{};
+	QButtonGroup *tabGroup_ = nullptr;
+	QLabel *filterLabel_ = nullptr; // 검색어 표시
+	int tab_ = 0;                    // 선택된 탭
+	QString query_;                  // 검색어 (검색 탭일 때)
+	int dropTab_ = -1;
+	bool searchPending_ = false;
 	QScrollArea *scroll_ = nullptr;
 	QWidget *grid_ = nullptr;
 	QGridLayout *gridLayout_ = nullptr;

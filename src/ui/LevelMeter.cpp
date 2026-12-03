@@ -31,10 +31,17 @@ QColor segmentColor(float db, bool lit)
 
 } // namespace
 
-LevelMeter::LevelMeter(QWidget *parent) : QWidget(parent)
+LevelMeter::LevelMeter(QWidget *parent) : LevelMeter(Qt::Horizontal, parent) {}
+
+LevelMeter::LevelMeter(Qt::Orientation orientation, QWidget *parent) : QWidget(parent), orientation_(orientation)
 {
-	setMinimumWidth(80);
-	setFixedHeight(18);
+	if (orientation_ == Qt::Horizontal) {
+		setMinimumWidth(80);
+		setFixedHeight(18);
+	} else {
+		setFixedWidth(8);
+		setMinimumHeight(30);
+	}
 }
 
 float LevelMeter::decay(float shown, float incoming)
@@ -63,6 +70,24 @@ void LevelMeter::paintEvent(QPaintEvent *)
 {
 	QPainter p(this);
 	p.setRenderHint(QPainter::Antialiasing, false);
+
+	if (orientation_ == Qt::Vertical) {
+		// 세로: 아래에서 위로, 왼쪽 열 L / 오른쪽 열 R
+		p.fillRect(rect(), QColor(0x0d0e12));
+		const double colW = (width() - 1) / 2.0;
+		const double segH = double(height()) / kSegments;
+		auto drawCol = [&](double x, float db) {
+			for (int i = 0; i < kSegments; ++i) {
+				const float segDb = kMinDb + (-kMinDb) * float(i + 1) / kSegments;
+				const bool lit = db >= segDb - (-kMinDb) / kSegments;
+				const QRectF r(x, height() - (i + 1) * segH + 0.5, colW - 0.5, segH - 1.0);
+				p.fillRect(r, segmentColor(segDb, lit));
+			}
+		};
+		drawCol(0.0, left_);
+		drawCol(colW + 1.0, right_);
+		return;
+	}
 
 	const int rowH = 6;
 	const int gap = 2;

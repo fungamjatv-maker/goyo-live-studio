@@ -11,18 +11,17 @@ struct KindInfo {
 	Input::Kind kind;
 	const char *key;
 	const char *sourceId;
-	Input::Category category;
 };
 
 // SRT 수신은 ffmpeg_source의 네트워크 입력(listener 모드)으로 받는다
 constexpr KindInfo kKinds[] = {
-	{Input::Kind::Camera, "camera", "macos-avcapture", Input::Category::Camera},
-	{Input::Kind::Screen, "screen", "screen_capture", Input::Category::Media},
-	{Input::Kind::Media, "media", "ffmpeg_source", Input::Category::Media},
-	{Input::Kind::Image, "image", "image_source", Input::Category::Media},
-	{Input::Kind::Title, "title", "text_ft2_source_v2", Input::Category::Title},
-	{Input::Kind::Srt, "srt", "ffmpeg_source", Input::Category::Mobile},
-	{Input::Kind::Color, "color", "color_source_v3", Input::Category::Other},
+	{Input::Kind::Camera, "camera", "macos-avcapture"},
+	{Input::Kind::Screen, "screen", "screen_capture"},
+	{Input::Kind::Media, "media", "ffmpeg_source"},
+	{Input::Kind::Image, "image", "image_source"},
+	{Input::Kind::Title, "title", "text_ft2_source_v2"},
+	{Input::Kind::Srt, "srt", "ffmpeg_source"},
+	{Input::Kind::Color, "color", "color_source_v3"},
 };
 
 const KindInfo &infoOf(Input::Kind kind)
@@ -70,9 +69,23 @@ bool Input::kindFromKey(const char *key, Kind &kind)
 	return false;
 }
 
-Input::Category Input::categoryOf(Kind kind)
+namespace {
+constexpr const char *kColorTagKeys[Input::kColorTagCount] = {"", "red", "green", "orange", "purple", "aqua", "blue"};
+}
+
+const char *Input::colorTagKey(ColorTag tag)
 {
-	return infoOf(kind).category;
+	const int i = int(tag);
+	return i >= 0 && i < kColorTagCount ? kColorTagKeys[i] : "";
+}
+
+Input::ColorTag Input::colorTagFromKey(const char *key)
+{
+	if (key)
+		for (int i = 1; i < kColorTagCount; ++i)
+			if (std::strcmp(kColorTagKeys[i], key) == 0)
+				return ColorTag(i);
+	return ColorTag::None;
 }
 
 obs_data_t *Input::defaultSettings(Kind kind)

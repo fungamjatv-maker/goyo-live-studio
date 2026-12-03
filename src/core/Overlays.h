@@ -15,7 +15,7 @@ class Input;
 
 class Overlays {
 public:
-	static constexpr int kCount = 4;
+	static constexpr int kCount = 8; // vMix 29와 같이 오버레이 8채널
 	static constexpr int kFirstChannel = 1; // libobs 출력 채널 번호
 
 	Overlays();

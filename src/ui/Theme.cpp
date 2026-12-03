@@ -303,32 +303,37 @@ QFrame#InputTile[state="program"] {
 	border: 2px solid #2ea03c;
 }
 QWidget#TileHeader {
-	background-color: #1f222b;
+	background-color: #1c2b4a;
 	border-top-left-radius: 4px;
 	border-top-right-radius: 4px;
 }
 QWidget#TileHeader[state="preview"] {
-	background-color: #3a2a1a;
+	background-color: #e07a0c;
 }
 QWidget#TileHeader[state="program"] {
-	background-color: #1d3a22;
+	background-color: #2a9a3a;
+}
+QLabel#TileNumber {
+	background-color: rgba(0, 0, 0, 0.35);
+	color: #ffffff;
+	font-size: 13px;
+	font-weight: 800;
+	padding: 0 5px;
+	border-top-left-radius: 4px;
 }
 QLabel#TileTitle {
-	font-size: 14px;
-	color: #e8eaf0;
-}
-QLabel#TileBadge {
-	font-size: 11px;
-	font-weight: 800;
-	padding: 1px 6px;
-	border-radius: 3px;
+	font-size: 13px;
+	font-weight: 600;
 	color: #ffffff;
 }
-QLabel#TileBadge[state="program"] {
-	background-color: #2ea03c;
+QToolButton#TileClose {
+	background: transparent;
+	border: none;
+	padding: 2px;
+	border-radius: 3px;
 }
-QLabel#TileBadge[state="preview"] {
-	background-color: #f07d0a;
+QToolButton#TileClose:hover {
+	background-color: rgba(255, 255, 255, 0.18);
 }
 QWidget#TileFooter {
 	background-color: #1a1c24;
@@ -359,6 +364,67 @@ QPushButton[role="tileAction"] {
 	font-size: 11px;
 	font-weight: 700;
 	border-radius: 3px;
+}
+QPushButton[role="tileAudio"] {
+	min-height: 18px;
+	max-height: 20px;
+	padding: 0 4px;
+	font-size: 11px;
+	font-weight: 700;
+	border-radius: 3px;
+}
+QPushButton[role="tileAudio"]:checked {
+	background-color: #2a9a3a;
+	border-color: #4ade80;
+	color: #ffffff;
+}
+QToolButton#TileGear {
+	min-height: 18px;
+	max-height: 20px;
+	min-width: 22px;
+	background-color: #2a2d38;
+	border: 1px solid #3a3e4c;
+	border-radius: 3px;
+}
+QToolButton#TileGear:hover {
+	border-color: #6b7080;
+}
+QToolButton#TileGear[tag="red"] { background-color: #d93a3a; border-color: #ef7070; }
+QToolButton#TileGear[tag="green"] { background-color: #2ea03c; border-color: #5fd06d; }
+QToolButton#TileGear[tag="orange"] { background-color: #f08a10; border-color: #ffb050; }
+QToolButton#TileGear[tag="purple"] { background-color: #9b59d6; border-color: #c08cf0; }
+QToolButton#TileGear[tag="aqua"] { background-color: #1fb8c0; border-color: #6ee0e6; }
+QToolButton#TileGear[tag="blue"] { background-color: #2f6fd6; border-color: #6a9cf0; }
+QWidget#CategoryBar {
+	background: transparent;
+}
+QToolButton#CategoryTab {
+	min-width: 22px;
+	max-width: 22px;
+	min-height: 16px;
+	max-height: 16px;
+	padding: 0;
+	border: 1px solid rgba(0, 0, 0, 0.5);
+	border-radius: 2px;
+}
+QToolButton#CategoryTab:checked {
+	border: 2px solid #ffffff;
+}
+QToolButton#CategoryTab[dropTarget="true"] {
+	border: 2px dashed #ffffff;
+}
+QToolButton#CategoryTab[tag="all"] { background-color: #8a8f9c; }
+QToolButton#CategoryTab[tag="red"] { background-color: #d93a3a; }
+QToolButton#CategoryTab[tag="green"] { background-color: #2ea03c; }
+QToolButton#CategoryTab[tag="orange"] { background-color: #f08a10; }
+QToolButton#CategoryTab[tag="purple"] { background-color: #9b59d6; }
+QToolButton#CategoryTab[tag="aqua"] { background-color: #1fb8c0; }
+QToolButton#CategoryTab[tag="blue"] { background-color: #2f6fd6; }
+QToolButton#CategoryTab[tag="search"] { background-color: #2a2d38; border-color: #464b5a; }
+QToolButton#CategoryTab[tag="search"]:checked { border: 2px solid #ffffff; }
+QLabel#CategoryFilter {
+	color: #a8adbb;
+	font-size: 12px;
 }
 QPushButton[role="tileAction"]:checked {
 	background-color: #2f6fd6;

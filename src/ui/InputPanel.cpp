@@ -4,8 +4,12 @@
 #include "core/Input.h"
 #include "core/Studio.h"
 #include "ui/InputTile.h"
+#include "ui/Theme.h"
 
+#include <QButtonGroup>
 #include <QContextMenuEvent>
+#include <QHBoxLayout>
+#include <QInputDialog>
 #include <QDragEnterEvent>
 #include <QFileInfo>
 #include <QGridLayout>
@@ -14,6 +18,7 @@
 #include <QMouseEvent>
 #include <QScrollArea>
 #include <QStyle>
+#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -26,7 +31,7 @@ namespace {
 constexpr int kColumns = 4;
 constexpr int kVisibleRows = 2;
 constexpr int kGap = 8;
-constexpr int kTileChrome = 24 + 6 + 24 + 24 + 2; // 헤더 + 미디어 막대 + 버튼 2줄 + 테두리
+constexpr int kTileChrome = 22 + 6 + 24 + 24 + 2; // 헤더 + 미디어 막대 + 버튼 2줄 + 테두리
 
 } // namespace
 
@@ -34,7 +39,70 @@ InputPanel::InputPanel(core::Studio &studio, QWidget *parent) : QWidget(parent),
 {
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(0, 0, 0, 0);
-	root->setSpacing(0);
+	root->setSpacing(4);
+
+	// ---- 색 탭 (vMix Categories) ----
+	auto *bar = new QWidget(this);
+	bar->setObjectName(QStringLiteral("CategoryBar"));
+	auto *bl = new QHBoxLayout(bar);
+	bl->setContentsMargins(2, 0, 2, 0);
+	bl->setSpacing(3);
+	tabGroup_ = new QButtonGroup(this);
+	tabGroup_->setExclusive(true);
+	for (int i = 0; i <= kSearchTab; ++i) {
+		auto *b = new QToolButton(bar);
+		b->setObjectName(QStringLiteral("CategoryTab"));
+		b->setCheckable(true);
+		b->setFocusPolicy(Qt::NoFocus);
+		b->setCursor(Qt::PointingHandCursor);
+		if (i == kSearchTab) {
+			b->setProperty("tag", QStringLiteral("search"));
+			b->setIcon(theme::icon(QStringLiteral("search"), QColor(0xd0d4de)));
+			b->setIconSize(QSize(12, 12));
+			b->setToolTip(QStringLiteral("검색: 이름에 검색어가 들어간 입력만 보기"));
+		} else if (i == 0) {
+			b->setProperty("tag", QStringLiteral("all"));
+			b->setToolTip(QStringLiteral("전체 입력 보기 (타일을 여기에 놓으면 분류 해제)"));
+		} else {
+			const auto tag = core::Input::ColorTag(i);
+			b->setProperty("tag", QString::fromLatin1(core::Input::colorTagKey(tag)));
+			b->setToolTip(QStringLiteral("%1 분류만 보기 (타일을 여기에 끌어다 놓으면 %1으로 분류)")
+					      .arg(colorTagLabel(tag)));
+		}
+		tabGroup_->addButton(b, i);
+		bl->addWidget(b);
+		tabs_[i] = b;
+	}
+	tabs_[0]->setChecked(true);
+	// 검색 탭은 누를 때마다 검색어를 묻는다 (이미 선택돼 있어도)
+	// 처음 켜질 때는 toggled(접근성·키보드로 눌러도 옴), 이미 켜진 상태에서 다시 누르면 clicked로 묻는다
+	connect(tabs_[kSearchTab], &QToolButton::clicked, this, [this]() {
+		if (!searchPending_)
+			askSearch();
+	});
+	connect(tabGroup_, &QButtonGroup::idToggled, this, [this](int id, bool on) {
+		if (!on)
+			return;
+		if (id != kSearchTab) {
+			selectTab(id);
+			return;
+		}
+		// 버튼 처리 중에 대화 상자를 띄우지 않도록 다음 이벤트 루프에서 묻는다
+		searchPending_ = true;
+		QMetaObject::invokeMethod(
+			this,
+			[this]() {
+				searchPending_ = false;
+				askSearch();
+			},
+			Qt::QueuedConnection);
+	});
+	filterLabel_ = new QLabel(bar);
+	filterLabel_->setObjectName(QStringLiteral("CategoryFilter"));
+	bl->addSpacing(6);
+	bl->addWidget(filterLabel_);
+	bl->addStretch(1);
+	root->addWidget(bar);
 
 	scroll_ = new QScrollArea(this);
 	scroll_->setObjectName(QStringLiteral("InputScroll"));
@@ -120,21 +188,92 @@ void InputPanel::tick()
 		tile->tick();
 }
 
+// ---------------------------------------------------------------- 색 탭·검색
+
+bool InputPanel::matchesFilter(const core::Input *input) const
+{
+	if (tab_ == kSearchTab)
+		return query_.isEmpty() || QString::fromStdString(input->name()).contains(query_, Qt::CaseInsensitive);
+	if (tab_ == 0)
+		return true;
+	return int(input->colorTag()) == tab_;
+}
+
+void InputPanel::selectTab(int tab)
+{
+	tab_ = tab;
+	if (tab != kSearchTab)
+		query_.clear();
+	if (!tabs_[tab]->isChecked()) {
+		const QSignalBlocker block(tabGroup_);
+		tabs_[tab]->setChecked(true);
+	}
+	filterLabel_->setText(tab == kSearchTab ? QStringLiteral("검색: “%1”").arg(query_) : QString());
+	tabs_[kSearchTab]->setToolTip(tab == kSearchTab
+					      ? QStringLiteral("검색어: “%1” (다시 누르면 바꾸기)").arg(query_)
+					      : QStringLiteral("검색: 이름에 검색어가 들어간 입력만 보기"));
+	relayout();
+}
+
+void InputPanel::askSearch()
+{
+	// vMix: 검색 탭을 누르면 검색어를 묻고, 이름이 맞는 입력만 보인다
+	QInputDialog dialog(this);
+	dialog.setWindowTitle(QStringLiteral("입력 검색"));
+	dialog.setLabelText(QStringLiteral("입력 이름에 들어간 글자:"));
+	dialog.setTextValue(query_);
+	dialog.setOkButtonText(QStringLiteral("검색"));
+	dialog.setCancelButtonText(QStringLiteral("취소"));
+	const bool ok = dialog.exec() == QDialog::Accepted;
+	const QString text = dialog.textValue().trimmed();
+	if (!ok || text.isEmpty()) {
+		// 취소하거나 비우면 이전 탭으로 (검색 중이었으면 전체)
+		selectTab(tab_ == kSearchTab ? 0 : tab_);
+		return;
+	}
+	query_ = text;
+	selectTab(kSearchTab);
+}
+
+int InputPanel::tabAt(const QPoint &panelPos) const
+{
+	for (int i = 0; i <= kSearchTab; ++i) {
+		QToolButton *b = tabs_[i];
+		if (QRect(b->mapTo(this, QPoint(0, 0)), b->size()).contains(panelPos))
+			return i;
+	}
+	return -1;
+}
+
 void InputPanel::relayout()
 {
 	while (gridLayout_->count() > 0)
 		delete gridLayout_->takeAt(0);
 
-	// 번호 순서로 배치 (studio_.inputs()는 번호 = 위치 순)
+	// 번호 순서로 배치 (studio_.inputs()는 번호 = 위치 순). 선택된 탭에 맞는 입력만 보인다
 	int index = 0;
 	for (const auto &in : studio_.inputs()) {
 		auto it = tiles_.find(in.get());
 		if (it == tiles_.end())
 			continue;
+		if (!matchesFilter(in.get())) {
+			it->second->hide();
+			continue;
+		}
 		gridLayout_->addWidget(it->second, index / kColumns, index % kColumns);
 		it->second->show();
 		++index;
 	}
+	if (studio_.inputs().empty())
+		emptyHint_->setText(QStringLiteral("빈 곳을 두 번 누르거나 오른쪽 클릭해 입력을 추가하세요\n"
+						   "Finder에서 영상·이미지 파일을 여기로 끌어다 놓아도 됩니다"));
+	else if (tab_ == kSearchTab)
+		emptyHint_->setText(QStringLiteral("“%1”이(가) 들어간 입력이 없습니다\n회색 탭을 누르면 전체 입력이 보입니다")
+					    .arg(query_));
+	else
+		emptyHint_->setText(QStringLiteral("%1 분류에 입력이 없습니다\n"
+						   "타일을 이 색 탭에 끌어다 놓거나, 회색 탭을 눌러 전체 입력을 보세요")
+					    .arg(colorTagLabel(core::Input::ColorTag(tab_))));
 	emptyHint_->setVisible(index == 0);
 	resizeTiles();
 }
@@ -181,8 +320,21 @@ InputTile *InputPanel::tileAt(const QPoint &panelPos) const
 	return nullptr;
 }
 
-void InputPanel::setDropTarget(InputTile *tile, bool panel)
+void InputPanel::setDropTarget(InputTile *tile, bool panel, int tab)
 {
+	if (dropTab_ != tab) {
+		if (dropTab_ >= 0) {
+			tabs_[dropTab_]->setProperty("dropTarget", false);
+			tabs_[dropTab_]->style()->unpolish(tabs_[dropTab_]);
+			tabs_[dropTab_]->style()->polish(tabs_[dropTab_]);
+		}
+		dropTab_ = tab;
+		if (dropTab_ >= 0) {
+			tabs_[dropTab_]->setProperty("dropTarget", true);
+			tabs_[dropTab_]->style()->unpolish(tabs_[dropTab_]);
+			tabs_[dropTab_]->style()->polish(tabs_[dropTab_]);
+		}
+	}
 	if (dropTile_ != tile) {
 		if (dropTile_)
 			dropTile_->setDropHighlight(false);
@@ -214,8 +366,12 @@ void InputPanel::dragEnterEvent(QDragEnterEvent *event)
 void InputPanel::dragMoveEvent(QDragMoveEvent *event)
 {
 	if (event->mimeData()->hasFormat(QString::fromLatin1(kInputMimeType))) {
-		// 입력 순서 변경: 놓을 자리의 타일 표시
-		setDropTarget(tileAt(event->position().toPoint()), false);
+		// 색 탭 위 = 분류 지정, 타일 위 = 순서 변경
+		const int tab = tabAt(event->position().toPoint());
+		if (tab >= 0 && tab != kSearchTab)
+			setDropTarget(nullptr, false, tab);
+		else
+			setDropTarget(tileAt(event->position().toPoint()), false);
 		event->setDropAction(Qt::MoveAction);
 		event->accept();
 		return;
@@ -232,6 +388,7 @@ void InputPanel::dragLeaveEvent(QDragLeaveEvent *)
 void InputPanel::dropEvent(QDropEvent *event)
 {
 	InputTile *target = tileAt(event->position().toPoint());
+	const int tab = tabAt(event->position().toPoint());
 	setDropTarget(nullptr, false);
 
 	const QMimeData *mime = event->mimeData();
@@ -240,6 +397,13 @@ void InputPanel::dropEvent(QDropEvent *event)
 		core::Input *input = studio_.inputByNumber(number);
 		if (!input)
 			return;
+		if (tab >= 0 && tab != kSearchTab) {
+			// vMix: 타일을 색 탭에 끌어다 놓으면 그 색으로 분류 (회색 = 분류 해제)
+			event->setDropAction(Qt::MoveAction);
+			event->accept();
+			studio_.setColorTag(input, core::Input::ColorTag(tab));
+			return;
+		}
 		// 다른 타일 위에 놓으면 그 자리로, 빈 곳에 놓으면 맨 끝으로
 		const int index = target ? target->input()->number() - 1 : int(studio_.inputs().size()) - 1;
 		event->setDropAction(Qt::MoveAction);

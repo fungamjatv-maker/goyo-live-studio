@@ -116,6 +116,52 @@ QString kindIconName(int kind)
 	return QStringLiteral("monitor");
 }
 
+// ---------------------------------------------------------------- 분류 색
+
+QColor colorTagColor(core::Input::ColorTag tag)
+{
+	using T = core::Input::ColorTag;
+	switch (tag) {
+	case T::Red:
+		return QColor(0xd9, 0x3a, 0x3a);
+	case T::Green:
+		return QColor(0x2e, 0xa0, 0x3c);
+	case T::Orange:
+		return QColor(0xf0, 0x8a, 0x10);
+	case T::Purple:
+		return QColor(0x9b, 0x59, 0xd6);
+	case T::Aqua:
+		return QColor(0x1f, 0xb8, 0xc0);
+	case T::Blue:
+		return QColor(0x2f, 0x6f, 0xd6);
+	case T::None:
+		break;
+	}
+	return QColor(0x8a, 0x8f, 0x9c);
+}
+
+QString colorTagLabel(core::Input::ColorTag tag)
+{
+	using T = core::Input::ColorTag;
+	switch (tag) {
+	case T::Red:
+		return QStringLiteral("빨강");
+	case T::Green:
+		return QStringLiteral("초록");
+	case T::Orange:
+		return QStringLiteral("주황");
+	case T::Purple:
+		return QStringLiteral("보라");
+	case T::Aqua:
+		return QStringLiteral("청록");
+	case T::Blue:
+		return QStringLiteral("파랑");
+	case T::None:
+		break;
+	}
+	return QStringLiteral("없음");
+}
+
 // ---------------------------------------------------------------- 타일
 
 InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
@@ -130,113 +176,116 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 	root->setContentsMargins(1, 1, 1, 1);
 	root->setSpacing(0);
 
-	// ---- 헤더 ----
-	auto *header = new QWidget(this);
-	header->setObjectName(QStringLiteral("TileHeader"));
-	header->setAttribute(Qt::WA_StyledBackground);
-	header->setFixedHeight(24);
-	auto *hl = new QHBoxLayout(header);
-	hl->setContentsMargins(6, 0, 2, 0);
-	hl->setSpacing(5);
-	auto *kindIcon = new QLabel(header);
-	kindIcon->setPixmap(theme::icon(kindIconName(int(input->kind()))).pixmap(14, 14));
-	hl->addWidget(kindIcon);
-	title_ = new QLabel(header);
+	// ---- 헤더: [번호] 이름 ............ X ----
+	header_ = new QWidget(this);
+	header_->setObjectName(QStringLiteral("TileHeader"));
+	header_->setAttribute(Qt::WA_StyledBackground);
+	header_->setFixedHeight(22);
+	auto *hl = new QHBoxLayout(header_);
+	hl->setContentsMargins(0, 0, 2, 0);
+	hl->setSpacing(6);
+	number_ = new QLabel(header_);
+	number_->setObjectName(QStringLiteral("TileNumber"));
+	number_->setAlignment(Qt::AlignCenter);
+	number_->setMinimumWidth(24);
+	number_->setAttribute(Qt::WA_TransparentForMouseEvents);
+	hl->addWidget(number_);
+	title_ = new QLabel(header_);
 	title_->setObjectName(QStringLiteral("TileTitle"));
 	title_->setCursor(Qt::PointingHandCursor);
 	title_->setToolTip(QStringLiteral("이름을 누르면 입력 설정"));
 	title_->setMinimumWidth(10);
 	title_->installEventFilter(this);
 	hl->addWidget(title_, 1);
-	badge_ = new QLabel(header);
-	badge_->setObjectName(QStringLiteral("TileBadge"));
-	badge_->hide();
-	hl->addWidget(badge_);
-	auto *close = new QToolButton(header);
-	close->setProperty("role", "icon");
-	close->setIcon(theme::icon(QStringLiteral("x")));
-	close->setIconSize(QSize(12, 12));
+	auto *close = new QToolButton(header_);
+	close->setObjectName(QStringLiteral("TileClose"));
+	close->setIcon(theme::icon(QStringLiteral("x"), QColor(0xffffff)));
+	close->setIconSize(QSize(11, 11));
 	close->setToolTip(QStringLiteral("입력 닫기 (삭제)"));
 	close->setFocusPolicy(Qt::NoFocus);
 	hl->addWidget(close);
-	header->installEventFilter(this);
-	root->addWidget(header);
+	header_->installEventFilter(this);
+	root->addWidget(header_);
 
-	// ---- 썸네일 ----
-	display_ = new DisplayWidget(core::VideoMonitor::Mode::Source, this);
+	// ---- 썸네일 + 세로 오디오 미터 ----
+	auto *body = new QWidget(this);
+	auto *bl = new QHBoxLayout(body);
+	bl->setContentsMargins(0, 0, 0, 0);
+	bl->setSpacing(0);
+	display_ = new DisplayWidget(core::VideoMonitor::Mode::Source, body);
 	display_->setMinimumSize(80, 40);
 	display_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 	display_->monitor().setInput(input);
 	display_->installEventFilter(this);
-	display_->setToolTip(QStringLiteral("누르면 프리뷰 · 끌어서 순서 변경 또는 PREVIEW/PROGRAM으로 보내기"));
-	root->addWidget(display_, 1);
+	display_->setToolTip(QStringLiteral("누르면 프리뷰 · 끌어서 순서 변경, PREVIEW/PROGRAM으로 보내기, 색 탭에 놓아 분류"));
+	bl->addWidget(display_, 1);
+	level_ = new LevelMeter(Qt::Vertical, body);
+	bl->addWidget(level_);
+	root->addWidget(body, 1);
 
 	// ---- 미디어 위치 ----
 	mediaBar_ = new MediaBar(input, this);
 	root->addWidget(mediaBar_);
 	mediaBar_->setVisible(input->isMedia());
 
-	// ---- 1줄: QUICK PLAY / CUT / LOOP ----
+	auto addOverlay = [this](QHBoxLayout *row, QWidget *parent, int i) {
+		auto *b = tileButton(QString::number(i + 1), "overlay",
+				     QStringLiteral("오버레이 %1번 채널에 올리기/내리기").arg(i + 1), parent);
+		row->addWidget(b);
+		overlays_[i] = b;
+		connect(b, &QPushButton::clicked, this, [this, i]() { studio_.overlays().toggle(i, input_); });
+	};
+
+	// ---- 1줄: 1 2 3 4 | GO | CUT | LOOP ----
 	auto *row1 = new QWidget(this);
 	row1->setObjectName(QStringLiteral("TileRow"));
 	row1->setAttribute(Qt::WA_StyledBackground);
 	auto *r1 = new QHBoxLayout(row1);
 	r1->setContentsMargins(3, 3, 3, 1);
-	r1->setSpacing(3);
-	quickPlay_ = tileButton(QStringLiteral("QUICK PLAY"), "tileAction",
-				QStringLiteral("이 입력을 마지막 효과로 프로그램에 전환 (프리뷰는 그대로)"), row1);
+	r1->setSpacing(2);
+	for (int i = 0; i < 4; ++i)
+		addOverlay(r1, row1, i);
+	r1->addSpacing(3);
+	go_ = tileButton(QStringLiteral("GO"), "tileAction",
+			 QStringLiteral("이 입력을 지금 선택된 전환 효과로 프로그램에 보내기 (프리뷰는 그대로)"), row1);
 	cut_ = tileButton(QStringLiteral("CUT"), "tileAction", QStringLiteral("이 입력을 프로그램으로 즉시 전환"), row1);
 	loop_ = tileButton(QStringLiteral("LOOP"), "tileAction", QStringLiteral("반복 재생 켜기/끄기"), row1);
 	loop_->setCheckable(true);
-	r1->addWidget(quickPlay_, 5);
-	r1->addWidget(cut_, 3);
-	r1->addWidget(loop_, 3);
+	r1->addWidget(go_, 1);
+	r1->addWidget(cut_, 1);
+	r1->addWidget(loop_, 1);
 	root->addWidget(row1);
 
-	// ---- 2줄: 오버레이 1~4, 오디오, 미터, 설정 ----
+	// ---- 2줄: 5 6 7 8 | AUDIO | 설정 ----
 	auto *row2 = new QWidget(this);
 	row2->setObjectName(QStringLiteral("TileFooter"));
 	row2->setAttribute(Qt::WA_StyledBackground);
 	auto *r2 = new QHBoxLayout(row2);
 	r2->setContentsMargins(3, 1, 3, 3);
-	r2->setSpacing(3);
-	for (int i = 0; i < 4; ++i) {
-		auto *b = tileButton(QString::number(i + 1), "overlay",
-				     QStringLiteral("오버레이 %1번 채널에 올리기/내리기").arg(i + 1), row2);
-		r2->addWidget(b);
-		overlays_[i] = b;
-		connect(b, &QPushButton::clicked, this, [this, i]() { studio_.overlays().toggle(i, input_); });
-	}
-	r2->addSpacing(2);
-	audio_ = new QToolButton(row2);
-	audio_->setProperty("role", "icon");
+	r2->setSpacing(2);
+	for (int i = 4; i < 8; ++i)
+		addOverlay(r2, row2, i);
+	r2->addSpacing(3);
+	audio_ = tileButton(QStringLiteral("AUDIO"), "tileAudio", QStringLiteral("오디오 켜기/끄기"), row2);
 	audio_->setCheckable(true);
-	audio_->setIconSize(QSize(15, 15));
-	audio_->setToolTip(QStringLiteral("오디오 켜기/끄기"));
-	audio_->setFocusPolicy(Qt::NoFocus);
-	r2->addWidget(audio_);
-	level_ = new LevelMeter(row2);
-	level_->setFixedHeight(12);
-	level_->setMinimumWidth(30);
-	r2->addWidget(level_, 1);
-	auto *gear = new QToolButton(row2);
-	gear->setProperty("role", "icon");
-	gear->setIcon(theme::icon(QStringLiteral("gear")));
-	gear->setIconSize(QSize(15, 15));
-	gear->setToolTip(QStringLiteral("입력 설정"));
-	gear->setFocusPolicy(Qt::NoFocus);
-	r2->addWidget(gear);
+	r2->addWidget(audio_, 2);
+	gear_ = new QToolButton(row2);
+	gear_->setObjectName(QStringLiteral("TileGear"));
+	gear_->setIcon(theme::icon(QStringLiteral("gear"), QColor(0xffffff)));
+	gear_->setIconSize(QSize(13, 13));
+	gear_->setFocusPolicy(Qt::NoFocus);
+	r2->addWidget(gear_, 1);
 	root->addWidget(row2);
 
 	// ---- 동작 ----
 	connect(close, &QToolButton::clicked, this, [this]() { emit removeRequested(input_); });
-	connect(gear, &QToolButton::clicked, this, [this]() { emit settingsRequested(input_); });
-	connect(audio_, &QToolButton::toggled, this, [this](bool on) {
+	connect(gear_, &QToolButton::clicked, this, [this]() { emit settingsRequested(input_); });
+	connect(audio_, &QPushButton::toggled, this, [this](bool on) {
 		// 체크 = 오디오 켜짐 (vMix의 Audio 버튼)
 		input_->setMuted(!on);
 		refresh();
 	});
-	connect(quickPlay_, &QPushButton::clicked, this, [this]() {
+	connect(go_, &QPushButton::clicked, this, [this]() {
 		core::Switcher &sw = studio_.switcher();
 		const auto effect = sw.lastEffect() == core::Switcher::Effect::Cut ? core::Switcher::Effect::Fade
 										   : sw.lastEffect();
@@ -259,9 +308,8 @@ InputTile::~InputTile()
 
 void InputTile::refresh()
 {
-	title_->setText(QStringLiteral("<b>%1</b>&nbsp;&nbsp;%2")
-				.arg(input_->number(), 2, 10, QLatin1Char('0'))
-				.arg(QString::fromStdString(input_->name()).toHtmlEscaped()));
+	number_->setText(QString::number(input_->number()));
+	title_->setText(QString::fromStdString(input_->name()));
 
 	core::Switcher &sw = studio_.switcher();
 	QString state;
@@ -270,30 +318,28 @@ void InputTile::refresh()
 	else if (sw.preview() == input_)
 		state = QStringLiteral("preview");
 	setProp(this, "state", state);
-	if (!state.isEmpty()) {
-		badge_->setText(state == QLatin1String("program") ? QStringLiteral("PGM") : QStringLiteral("PVW"));
-		setProp(badge_, "state", state);
-		badge_->show();
-	} else {
-		badge_->hide();
-	}
-	for (QWidget *w : findChildren<QWidget *>(QStringLiteral("TileHeader")))
-		setProp(w, "state", state);
+	setProp(header_, "state", state);
 
-	for (int i = 0; i < 4; ++i)
+	for (int i = 0; i < int(overlays_.size()); ++i)
 		setProp(overlays_[i], "on", studio_.overlays().input(i) == input_);
+
+	// vMix: 분류 색을 정하면 입력 설정 버튼이 그 색으로 바뀐다
+	const core::Input::ColorTag tag = input_->colorTag();
+	setProp(gear_, "tag", QString::fromLatin1(core::Input::colorTagKey(tag)));
+	gear_->setToolTip(tag == core::Input::ColorTag::None
+				  ? QStringLiteral("입력 설정")
+				  : QStringLiteral("입력 설정 · 분류: %1").arg(colorTagLabel(tag)));
 
 	const bool hasAudio = input_->hasAudio();
 	const bool audioOn = hasAudio && !input_->isMuted();
 	audio_->blockSignals(true);
 	audio_->setChecked(audioOn);
 	audio_->blockSignals(false);
-	audio_->setIcon(theme::icon(audioOn ? QStringLiteral("speaker") : QStringLiteral("speaker-mute"),
-				    audioOn ? QColor(0x4ade80) : QColor(0x8a90a0)));
 	audio_->setEnabled(hasAudio);
+	level_->setVisible(hasAudio);
 
 	const bool busy = sw.isTransitioning();
-	quickPlay_->setEnabled(!busy && sw.program() != input_);
+	go_->setEnabled(!busy && sw.program() != input_);
 	cut_->setEnabled(!busy && sw.program() != input_);
 
 	const bool canLoop = input_->canLoop();
@@ -417,10 +463,19 @@ void InputTile::showMenu(const QPoint &globalPos)
 	menu.addSeparator();
 	menu.addAction(QStringLiteral("설정…"), this, [this]() { emit settingsRequested(input_); });
 	menu.addAction(QStringLiteral("이름 바꾸기…"), this, [this]() { emit renameRequested(input_); });
-	QAction *fav = menu.addAction(QStringLiteral("즐겨찾기"));
-	fav->setCheckable(true);
-	fav->setChecked(input_->isFavorite());
-	connect(fav, &QAction::toggled, this, [this](bool on) { studio_.setFavorite(input_, on); });
+	// vMix: 입력 분류 색 (입력 창 왼쪽 위 색 탭과 같은 색)
+	QMenu *colors = menu.addMenu(QStringLiteral("분류 색"));
+	for (int i = 0; i < core::Input::kColorTagCount; ++i) {
+		const auto tag = core::Input::ColorTag(i);
+		QPixmap swatch(12, 12);
+		swatch.fill(colorTagColor(tag));
+		QAction *a = colors->addAction(QIcon(swatch), colorTagLabel(tag));
+		a->setCheckable(true);
+		a->setChecked(input_->colorTag() == tag);
+		connect(a, &QAction::triggered, this, [this, tag]() { studio_.setColorTag(input_, tag); });
+		if (i == 0)
+			colors->addSeparator();
+	}
 	if (input_->isMedia()) {
 		menu.addSeparator();
 		menu.addAction(QStringLiteral("처음부터 재생"), this, [this]() { input_->restart(); });

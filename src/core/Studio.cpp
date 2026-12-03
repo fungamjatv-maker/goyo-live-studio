@@ -107,6 +107,14 @@ void Studio::setFavorite(Input *input, bool favorite)
 	notifyInputs();
 }
 
+void Studio::setColorTag(Input *input, Input::ColorTag tag)
+{
+	if (!input || input->colorTag() == tag)
+		return;
+	input->setColorTag(tag);
+	notifyInputs();
+}
+
 void Studio::clear()
 {
 	if (onInputRemoving)
@@ -150,6 +158,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 		obs_data_set_string(item, "name", in->name().c_str());
 		obs_data_set_string(item, "kind", Input::kindKey(in->kind()));
 		obs_data_set_bool(item, "favorite", in->isFavorite());
+		obs_data_set_string(item, "color", Input::colorTagKey(in->colorTag()));
 		obs_data_set_double(item, "volume", in->volume());
 		obs_data_set_bool(item, "muted", in->isMuted());
 		OBSDataAutoRelease settings = in->settings();
@@ -222,6 +231,7 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 			continue;
 		}
 		input->setFavorite(obs_data_get_bool(item, "favorite"));
+		input->setColorTag(Input::colorTagFromKey(obs_data_get_string(item, "color")));
 		obs_data_set_default_double(item, "volume", 1.0);
 		input->setVolume(float(obs_data_get_double(item, "volume")));
 		input->setMuted(obs_data_get_bool(item, "muted"));

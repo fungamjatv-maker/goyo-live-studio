@@ -37,6 +37,8 @@ public:
 	// 입력 순서 변경 (vMix처럼 번호 = 위치이므로 번호도 다시 매겨진다). index는 0부터
 	void moveInput(Input *input, int index);
 	void setFavorite(Input *input, bool favorite);
+	// vMix식 분류 색 지정 (입력 창 색 탭)
+	void setColorTag(Input *input, Input::ColorTag tag);
 	// 모든 입력 삭제 (새 프로젝트)
 	void clear();
 

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // 입력 썸네일 한 칸 (vMix 입력 창 방식).
-// 헤더: 종류 아이콘 + 번호 + 이름(누르면 설정) + PGM/PVW 뱃지 + 닫기(Close)
-// 본문: 실시간 썸네일 (누르면 프리뷰, 끌면 순서 변경·모니터로 보내기, 두 번 누르면 설정)
+// 헤더: 번호 상자 + 이름(누르면 설정) + 닫기. 프로그램이면 초록, 프리뷰면 주황, 나머지는 남색
+// 본문: 실시간 썸네일 (누르면 프리뷰, 끌면 순서 변경·모니터·색 탭으로 보내기, 두 번 누르면 설정)
+//       + 오른쪽 세로 오디오 미터
 // 미디어 위치 막대 (누르면 그 위치로 이동)
-// 1줄: QUICK PLAY / CUT / LOOP,  2줄: 오버레이 1~4, 오디오 켜기/끄기, 미니 미터, 설정
+// 1줄: 오버레이 1~4, GO, CUT, LOOP / 2줄: 오버레이 5~8, AUDIO, 설정(분류 색으로 칠해짐)
 #pragma once
 
 #include "core/AudioMeter.h"
+#include "core/Input.h"
 
 #include <QFrame>
 #include <QPoint>
@@ -19,7 +21,6 @@ class QPushButton;
 class QToolButton;
 
 namespace goyo::core {
-class Input;
 class Studio;
 } // namespace goyo::core
 
@@ -31,6 +32,10 @@ class MediaBar;
 
 // 입력 종류별 아이콘 이름 (resources/icons)
 QString kindIconName(int kind);
+
+// vMix식 분류 색: 화면 색, 이름, 스타일 시트용 키 (None은 회색 "전체")
+QColor colorTagColor(core::Input::ColorTag tag);
+QString colorTagLabel(core::Input::ColorTag tag);
 
 // 입력 타일을 끌 때 쓰는 MIME 형식 (내용: 입력 번호)
 inline constexpr const char *kInputMimeType = "application/x-goyo-input";
@@ -68,15 +73,17 @@ private:
 	core::Input *input_;
 	core::AudioMeter meter_;
 
+	QWidget *header_ = nullptr;
+	QLabel *number_ = nullptr;
 	QLabel *title_ = nullptr;
-	QLabel *badge_ = nullptr;
 	DisplayWidget *display_ = nullptr;
 	MediaBar *mediaBar_ = nullptr;
-	QPushButton *quickPlay_ = nullptr;
+	QPushButton *go_ = nullptr;
 	QPushButton *cut_ = nullptr;
 	QPushButton *loop_ = nullptr;
-	std::array<QPushButton *, 4> overlays_{};
-	QToolButton *audio_ = nullptr;
+	std::array<QPushButton *, 8> overlays_{};
+	QPushButton *audio_ = nullptr;
+	QToolButton *gear_ = nullptr;
 	LevelMeter *level_ = nullptr;
 
 	QPoint pressPos_;
