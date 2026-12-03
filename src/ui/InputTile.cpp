@@ -162,6 +162,12 @@ QString colorTagLabel(core::Input::ColorTag tag)
 	return QStringLiteral("없음");
 }
 
+QString categoryName(const core::Studio &studio, core::Input::ColorTag tag)
+{
+	const std::string &label = studio.categoryLabel(tag);
+	return label.empty() ? colorTagLabel(tag) : QString::fromStdString(label);
+}
+
 // ---------------------------------------------------------------- 타일
 
 InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
@@ -328,7 +334,7 @@ void InputTile::refresh()
 	setProp(gear_, "tag", QString::fromLatin1(core::Input::colorTagKey(tag)));
 	gear_->setToolTip(tag == core::Input::ColorTag::None
 				  ? QStringLiteral("입력 설정")
-				  : QStringLiteral("입력 설정 · 분류: %1").arg(colorTagLabel(tag)));
+				  : QStringLiteral("입력 설정 · 분류: %1").arg(categoryName(studio_, tag)));
 
 	const bool hasAudio = input_->hasAudio();
 	const bool audioOn = hasAudio && !input_->isMuted();
@@ -469,7 +475,7 @@ void InputTile::showMenu(const QPoint &globalPos)
 		const auto tag = core::Input::ColorTag(i);
 		QPixmap swatch(12, 12);
 		swatch.fill(colorTagColor(tag));
-		QAction *a = colors->addAction(QIcon(swatch), colorTagLabel(tag));
+		QAction *a = colors->addAction(QIcon(swatch), i == 0 ? QStringLiteral("분류 없음") : categoryName(studio_, tag));
 		a->setCheckable(true);
 		a->setChecked(input_->colorTag() == tag);
 		connect(a, &QAction::triggered, this, [this, tag]() { studio_.setColorTag(input_, tag); });

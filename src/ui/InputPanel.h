@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // 입력 영역 (vMix 입력 목록 방식): 모든 입력이 번호 순으로 놓인다.
 // 왼쪽 위 색 탭 (vMix Categories): 회색 = 전체, 빨강·초록·주황·보라·청록·파랑 = 그 색으로 분류한 입력만,
-// 돋보기 = 이름 검색. 타일을 색 탭 위에 끌어다 놓으면 그 색으로 분류된다 (회색에 놓으면 분류 해제).
+// 돋보기 = 이름 검색. 색 탭을 오른쪽 클릭하면 분류마다 이름을 붙이는 창이 열리고, 이름은 탭 위에 보인다. 타일을 색 탭 위에 끌어다 놓으면 그 색으로 분류된다 (회색에 놓으면 분류 해제).
 // 빈 곳을 두 번 누르거나 오른쪽 클릭하면 입력 추가 메뉴, Finder에서 파일을 끌어다 놓으면 입력 생성.
 #pragma once
 
@@ -12,6 +12,7 @@
 #include <map>
 
 class QButtonGroup;
+class QFrame;
 class QGridLayout;
 class QLabel;
 class QMimeData;
@@ -40,6 +41,8 @@ public:
 	// PGM/PVW·오버레이 표시 갱신
 	void refreshStates();
 	void tick();
+	// vMix "Input Categories" 창 (색 탭 오른쪽 클릭, 메뉴 입력 › 입력 분류 이름). tab: 처음 입력할 분류
+	void editCategories(int tab);
 
 	// 입력을 만들 수 있는 로컬 파일 목록 (끌어다 놓기 판단용)
 	static QStringList droppableFiles(const QMimeData *mime);
@@ -66,6 +69,8 @@ private:
 	int tabAt(const QPoint &panelPos) const;
 	void setDropTarget(InputTile *tile, bool panel, int tab = -1);
 	void selectTab(int tab);
+	// 탭 글자(분류 이름)·도움말 갱신
+	void refreshTabs();
 	void askSearch();
 	bool matchesFilter(const core::Input *input) const;
 
@@ -75,6 +80,7 @@ private:
 	std::array<QToolButton *, kSearchTab + 1> tabs_{};
 	QButtonGroup *tabGroup_ = nullptr;
 	QLabel *filterLabel_ = nullptr; // 검색어 표시
+	QFrame *line_ = nullptr;        // 선택한 분류 색 구분선
 	int tab_ = 0;                    // 선택된 탭
 	QString query_;                  // 검색어 (검색 탭일 때)
 	int dropTab_ = -1;

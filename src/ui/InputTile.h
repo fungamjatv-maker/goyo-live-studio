@@ -36,6 +36,8 @@ QString kindIconName(int kind);
 // vMix식 분류 색: 화면 색, 이름, 스타일 시트용 키 (None은 회색 "전체")
 QColor colorTagColor(core::Input::ColorTag tag);
 QString colorTagLabel(core::Input::ColorTag tag);
+// 분류 이름: 사용자가 붙인 이름, 없으면 색 이름
+QString categoryName(const core::Studio &studio, core::Input::ColorTag tag);
 
 // 입력 타일을 끌 때 쓰는 MIME 형식 (내용: 입력 번호)
 inline constexpr const char *kInputMimeType = "application/x-goyo-input";

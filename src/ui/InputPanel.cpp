@@ -3,6 +3,7 @@
 
 #include "core/Input.h"
 #include "core/Studio.h"
+#include "ui/CategoriesDialog.h"
 #include "ui/InputTile.h"
 #include "ui/Theme.h"
 
@@ -39,7 +40,7 @@ InputPanel::InputPanel(core::Studio &studio, QWidget *parent) : QWidget(parent),
 {
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(0, 0, 0, 0);
-	root->setSpacing(4);
+	root->setSpacing(0);
 
 	// ---- 색 탭 (vMix Categories) ----
 	auto *bar = new QWidget(this);
@@ -66,9 +67,13 @@ InputPanel::InputPanel(core::Studio &studio, QWidget *parent) : QWidget(parent),
 		} else {
 			const auto tag = core::Input::ColorTag(i);
 			b->setProperty("tag", QString::fromLatin1(core::Input::colorTagKey(tag)));
-			b->setToolTip(QStringLiteral("%1 분류만 보기 (타일을 여기에 끌어다 놓으면 %1으로 분류)")
-					      .arg(colorTagLabel(tag)));
 		}
+		// vMix: 분류 버튼을 오른쪽 클릭하면 입력 분류(이름 붙이기) 창.
+		// 버튼 이벤트 처리 중에 대화 상자를 띄우지 않도록 다음 이벤트 루프에서 연다
+		b->setContextMenuPolicy(Qt::CustomContextMenu);
+		connect(b, &QToolButton::customContextMenuRequested, this, [this, i]() {
+			QMetaObject::invokeMethod(this, [this, i]() { editCategories(i); }, Qt::QueuedConnection);
+		});
 		tabGroup_->addButton(b, i);
 		bl->addWidget(b);
 		tabs_[i] = b;
@@ -103,6 +108,14 @@ InputPanel::InputPanel(core::Studio &studio, QWidget *parent) : QWidget(parent),
 	bl->addWidget(filterLabel_);
 	bl->addStretch(1);
 	root->addWidget(bar);
+	root->addSpacing(4);
+	// vMix: 선택한 분류는 탭과 입력 목록 사이의 같은 색 구분선으로 표시
+	line_ = new QFrame(this);
+	line_->setObjectName(QStringLiteral("CategoryLine"));
+	line_->setFixedHeight(3);
+	line_->setProperty("tag", QStringLiteral("all"));
+	root->addWidget(line_);
+	refreshTabs();
 
 	scroll_ = new QScrollArea(this);
 	scroll_->setObjectName(QStringLiteral("InputScroll"));
@@ -162,7 +175,37 @@ void InputPanel::syncInputs()
 		tiles_[in.get()] = tile;
 	}
 	refreshStates();
+	refreshTabs();
 	relayout();
+}
+
+void InputPanel::refreshTabs()
+{
+	// 이름을 붙인 분류는 색 위에 이름을 보인다 (vMix Input Categories 라벨)
+	for (int i = 1; i < kSearchTab; ++i) {
+		const auto tag = core::Input::ColorTag(i);
+		const QString label = QString::fromStdString(studio_.categoryLabel(tag));
+		QToolButton *b = tabs_[i];
+		b->setText(label);
+		const bool named = !label.isEmpty();
+		if (b->property("named").toBool() != named) {
+			b->setProperty("named", named);
+			b->style()->unpolish(b);
+			b->style()->polish(b);
+		}
+		b->setToolTip(QStringLiteral("%1 분류만 보기\n타일을 여기에 끌어다 놓으면 이 분류로 지정 · 오른쪽 클릭: 분류 이름 바꾸기")
+				      .arg(categoryName(studio_, tag)));
+	}
+}
+
+void InputPanel::editCategories(int tab)
+{
+	CategoriesDialog::Labels labels;
+	for (int i = 1; i < core::Input::kColorTagCount; ++i)
+		labels[i] = studio_.categoryLabel(core::Input::ColorTag(i));
+	CategoriesDialog dialog(labels, core::Input::ColorTag(tab > 0 && tab < kSearchTab ? tab : 1), this);
+	if (dialog.exec() == QDialog::Accepted)
+		studio_.setCategoryLabels(dialog.labels());
 }
 
 void InputPanel::dropInput(core::Input *input)
@@ -207,6 +250,12 @@ void InputPanel::selectTab(int tab)
 	if (!tabs_[tab]->isChecked()) {
 		const QSignalBlocker block(tabGroup_);
 		tabs_[tab]->setChecked(true);
+	}
+	const QString lineTag = tabs_[tab]->property("tag").toString();
+	if (line_->property("tag").toString() != lineTag) {
+		line_->setProperty("tag", lineTag);
+		line_->style()->unpolish(line_);
+		line_->style()->polish(line_);
 	}
 	filterLabel_->setText(tab == kSearchTab ? QStringLiteral("검색: “%1”").arg(query_) : QString());
 	tabs_[kSearchTab]->setToolTip(tab == kSearchTab
@@ -273,7 +322,7 @@ void InputPanel::relayout()
 	else
 		emptyHint_->setText(QStringLiteral("%1 분류에 입력이 없습니다\n"
 						   "타일을 이 색 탭에 끌어다 놓거나, 회색 탭을 눌러 전체 입력을 보세요")
-					    .arg(colorTagLabel(core::Input::ColorTag(tab_))));
+					    .arg(categoryName(studio_, core::Input::ColorTag(tab_))));
 	emptyHint_->setVisible(index == 0);
 	resizeTiles();
 }

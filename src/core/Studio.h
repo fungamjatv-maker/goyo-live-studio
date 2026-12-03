@@ -9,6 +9,7 @@
 #include "core/Overlays.h"
 #include "core/Switcher.h"
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <string>
@@ -39,6 +40,9 @@ public:
 	void setFavorite(Input *input, bool favorite);
 	// vMix식 분류 색 지정 (입력 창 색 탭)
 	void setColorTag(Input *input, Input::ColorTag tag);
+	// vMix "Input Categories": 분류 색마다 사용자가 붙이는 이름 (빈 문자열 = 이름 없음, 색만 표시)
+	const std::string &categoryLabel(Input::ColorTag tag) const;
+	void setCategoryLabels(const std::array<std::string, Input::kColorTagCount> &labels);
 	// 모든 입력 삭제 (새 프로젝트)
 	void clear();
 
@@ -55,7 +59,7 @@ public:
 
 	// 입력이 해제되기 직전 (UI가 이 입력을 쓰는 화면·미터를 떼야 함)
 	std::function<void(Input *)> onInputRemoving;
-	// 입력 목록이나 입력 이름·즐겨찾기가 바뀐 뒤
+	// 입력 목록이나 입력 이름·분류·분류 이름이 바뀐 뒤
 	std::function<void()> onInputsChanged;
 
 private:
@@ -64,6 +68,7 @@ private:
 
 	// 선언 순서 주의: overlays_, switcher_가 inputs_보다 먼저 파괴되어야 한다
 	std::vector<std::unique_ptr<Input>> inputs_;
+	std::array<std::string, Input::kColorTagCount> categoryLabels_; // [0](None)은 쓰지 않음
 	std::unique_ptr<Switcher> switcher_;
 	std::unique_ptr<Overlays> overlays_;
 };

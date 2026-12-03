@@ -401,11 +401,18 @@ QWidget#CategoryBar {
 QToolButton#CategoryTab {
 	min-width: 22px;
 	max-width: 22px;
-	min-height: 16px;
-	max-height: 16px;
+	min-height: 18px;
+	max-height: 18px;
 	padding: 0;
+	color: #ffffff;
+	font-size: 11px;
+	font-weight: 700;
 	border: 1px solid rgba(0, 0, 0, 0.5);
 	border-radius: 2px;
+}
+QToolButton#CategoryTab[named="true"] {
+	max-width: 140px;
+	padding: 0 8px;
 }
 QToolButton#CategoryTab:checked {
 	border: 2px solid #ffffff;
@@ -422,6 +429,14 @@ QToolButton#CategoryTab[tag="aqua"] { background-color: #1fb8c0; }
 QToolButton#CategoryTab[tag="blue"] { background-color: #2f6fd6; }
 QToolButton#CategoryTab[tag="search"] { background-color: #2a2d38; border-color: #464b5a; }
 QToolButton#CategoryTab[tag="search"]:checked { border: 2px solid #ffffff; }
+QFrame#CategoryLine { background-color: #8a8f9c; border: none; }
+QFrame#CategoryLine[tag="red"] { background-color: #d93a3a; }
+QFrame#CategoryLine[tag="green"] { background-color: #2ea03c; }
+QFrame#CategoryLine[tag="orange"] { background-color: #f08a10; }
+QFrame#CategoryLine[tag="purple"] { background-color: #9b59d6; }
+QFrame#CategoryLine[tag="aqua"] { background-color: #1fb8c0; }
+QFrame#CategoryLine[tag="blue"] { background-color: #2f6fd6; }
+QFrame#CategoryLine[tag="search"] { background-color: #d0d4de; }
 QLabel#CategoryFilter {
 	color: #a8adbb;
 	font-size: 12px;

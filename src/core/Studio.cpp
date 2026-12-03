@@ -115,6 +115,23 @@ void Studio::setColorTag(Input *input, Input::ColorTag tag)
 	notifyInputs();
 }
 
+const std::string &Studio::categoryLabel(Input::ColorTag tag) const
+{
+	static const std::string empty;
+	const int i = int(tag);
+	return i > 0 && i < Input::kColorTagCount ? categoryLabels_[i] : empty;
+}
+
+void Studio::setCategoryLabels(const std::array<std::string, Input::kColorTagCount> &labels)
+{
+	auto next = labels;
+	next[0].clear();
+	if (next == categoryLabels_)
+		return;
+	categoryLabels_ = next;
+	notifyInputs();
+}
+
 void Studio::clear()
 {
 	if (onInputRemoving)
@@ -124,6 +141,8 @@ void Studio::clear()
 		overlays_->hide(i, false);
 	switcher_->restore(nullptr, nullptr);
 	inputs_.clear();
+	for (auto &label : categoryLabels_)
+		label.clear();
 	notifyInputs();
 }
 
@@ -166,6 +185,16 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 		obs_data_array_push_back(inputs, item);
 	}
 	obs_data_set_array(root, "inputs", inputs);
+
+	// 분류 이름: [{"color": "red", "label": "카메라"}, ...]
+	OBSDataArrayAutoRelease categories = obs_data_array_create();
+	for (int i = 1; i < Input::kColorTagCount; ++i) {
+		OBSDataAutoRelease item = obs_data_create();
+		obs_data_set_string(item, "color", Input::colorTagKey(Input::ColorTag(i)));
+		obs_data_set_string(item, "label", categoryLabels_[i].c_str());
+		obs_data_array_push_back(categories, item);
+	}
+	obs_data_set_array(root, "categories", categories);
 
 	obs_data_set_int(root, "program", numberOf(switcher_->program()));
 	obs_data_set_int(root, "preview", numberOf(switcher_->preview()));
@@ -237,6 +266,14 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		input->setMuted(obs_data_get_bool(item, "muted"));
 		inputs_.push_back(std::move(input));
 	}
+	OBSDataArrayAutoRelease categories = obs_data_get_array(root, "categories");
+	for (size_t i = 0; categories && i < obs_data_array_count(categories); ++i) {
+		OBSDataAutoRelease item = obs_data_array_item(categories, i);
+		const Input::ColorTag tag = Input::colorTagFromKey(obs_data_get_string(item, "color"));
+		if (tag != Input::ColorTag::None)
+			categoryLabels_[int(tag)] = obs_data_get_string(item, "label");
+	}
+
 	std::sort(inputs_.begin(), inputs_.end(),
 		  [](const std::unique_ptr<Input> &a, const std::unique_ptr<Input> &b) { return a->number() < b->number(); });
 	// 파일의 번호 기준으로 프로그램·프리뷰·오버레이를 찾은 뒤 마지막에 번호를 1부터 다시 매긴다

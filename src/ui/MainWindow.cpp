@@ -204,6 +204,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	QMenu *inputMenu = menuBar()->addMenu(QStringLiteral("입력"));
 	QMenu *addMenu = inputMenu->addMenu(QStringLiteral("입력 추가"));
 	BottomToolbar::fillAddInputMenu(addMenu, this, [this](int kind) { addInput(kind); });
+	// 입력 창 색 탭을 오른쪽 클릭한 것과 같음
+	inputMenu->addAction(QStringLiteral("입력 분류 이름…"), this, [this]() { inputs_->editCategories(0); });
 #ifndef Q_OS_MACOS
 	menuBar()->hide(); // 다른 OS는 design.png처럼 상단 바의 파일 버튼과 단축키만 사용
 #endif

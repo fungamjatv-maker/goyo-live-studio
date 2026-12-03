@@ -54,6 +54,7 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/BottomToolbar.h
   src/ui/DisplayWidget.cpp
   src/ui/DisplayWidget.h
+  src/ui/CategoriesDialog.cpp
   src/ui/InputPanel.cpp
   src/ui/InputPanel.h
   src/ui/InputTile.cpp
