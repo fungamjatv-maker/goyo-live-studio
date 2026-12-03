@@ -3,11 +3,16 @@
 
 #include "core/Input.h"
 #include "ui/DisplayWidget.h"
+#include "ui/InputPanel.h"
+#include "ui/InputTile.h"
 #include "ui/LevelMeter.h"
 #include "ui/Theme.h"
 
 #include <QHBoxLayout>
+#include <QDragEnterEvent>
 #include <QLabel>
+#include <QMimeData>
+#include <QStyle>
 #include <QSlider>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -67,6 +72,7 @@ MonitorPanel::MonitorPanel(Kind kind, QWidget *parent) : QFrame(parent), kind_(k
 	const bool isPreview = kind == Kind::Preview;
 	const char *kindName = isPreview ? "preview" : "program";
 	setObjectName(QStringLiteral("Monitor"));
+	setAcceptDrops(true); // 입력 타일·파일을 끌어다 놓아 프리뷰/프로그램으로 보내기
 	setProperty("kind", kindName);
 
 	auto *layout = new QVBoxLayout(this);
@@ -175,6 +181,48 @@ MonitorPanel::MonitorPanel(Kind kind, QWidget *parent) : QFrame(parent), kind_(k
 	layout->addWidget(footer);
 
 	setInput(nullptr);
+}
+
+void MonitorPanel::setDropActive(bool on)
+{
+	if (property("dropActive").toBool() == on)
+		return;
+	setProperty("dropActive", on);
+	style()->unpolish(this);
+	style()->polish(this);
+}
+
+void MonitorPanel::dragEnterEvent(QDragEnterEvent *event)
+{
+	const QMimeData *mime = event->mimeData();
+	if (mime->hasFormat(QString::fromLatin1(kInputMimeType)) || !InputPanel::droppableFiles(mime).isEmpty()) {
+		event->acceptProposedAction();
+		setDropActive(true);
+	} else {
+		event->ignore();
+	}
+}
+
+void MonitorPanel::dragLeaveEvent(QDragLeaveEvent *)
+{
+	setDropActive(false);
+}
+
+void MonitorPanel::dropEvent(QDropEvent *event)
+{
+	setDropActive(false);
+	const QMimeData *mime = event->mimeData();
+	if (mime->hasFormat(QString::fromLatin1(kInputMimeType))) {
+		const int number = mime->data(QString::fromLatin1(kInputMimeType)).toInt();
+		event->acceptProposedAction();
+		emit inputDropped(number);
+		return;
+	}
+	const QStringList files = InputPanel::droppableFiles(mime);
+	if (files.isEmpty())
+		return;
+	event->acceptProposedAction();
+	QMetaObject::invokeMethod(this, [this, files]() { emit filesDropped(files); }, Qt::QueuedConnection);
 }
 
 void MonitorPanel::setInput(core::Input *input)

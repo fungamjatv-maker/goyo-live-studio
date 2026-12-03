@@ -27,13 +27,15 @@ public:
 	Studio(const Studio &) = delete;
 	Studio &operator=(const Studio &) = delete;
 
-	// 새 입력을 다음 빈 번호로 만든다. settings가 nullptr이면 종류별 기본 설정
+	// 새 입력을 목록 끝(다음 번호)에 만든다. settings가 nullptr이면 종류별 기본 설정
 	Input *createInput(Input::Kind kind, const std::string &name, obs_data_t *settings = nullptr);
 	Input *addInput(std::unique_ptr<Input> input);
 	// 스위처·오버레이에서 뗀 뒤 해제한다. UI는 onInputsChanged 전에 이 입력을 쓰는 화면을 정리해야 하므로
 	// onInputRemoving이 먼저 호출된다
 	void removeInput(Input *input);
 	void renameInput(Input *input, const std::string &name);
+	// 입력 순서 변경 (vMix처럼 번호 = 위치이므로 번호도 다시 매겨진다). index는 0부터
+	void moveInput(Input *input, int index);
 	void setFavorite(Input *input, bool favorite);
 	// 모든 입력 삭제 (새 프로젝트)
 	void clear();
@@ -49,9 +51,6 @@ public:
 	bool saveProject(const std::string &path, std::string &error) const;
 	bool loadProject(const std::string &path, std::string &error);
 
-	// 개발용 테스트 입력 2개 (단색, 미디어 파일). mediaPath가 없으면 두 번째도 단색
-	void createTestInputs(const std::string &mediaPath);
-
 	// 입력이 해제되기 직전 (UI가 이 입력을 쓰는 화면·미터를 떼야 함)
 	std::function<void(Input *)> onInputRemoving;
 	// 입력 목록이나 입력 이름·즐겨찾기가 바뀐 뒤
@@ -59,6 +58,7 @@ public:
 
 private:
 	void notifyInputs();
+	void renumber();
 
 	// 선언 순서 주의: overlays_, switcher_가 inputs_보다 먼저 파괴되어야 한다
 	std::vector<std::unique_ptr<Input>> inputs_;

@@ -40,6 +40,9 @@ public:
 
 	void cut();
 	void autoTransition(Effect effect);
+	// vMix 입력 버튼의 Cut / Quick Play: 프리뷰를 거치지 않고 이 입력을 바로 프로그램으로 보낸다.
+	// 프리뷰는 그대로 둔다 (이 입력이 프리뷰였다면 일반 전환과 같이 프리뷰·프로그램을 바꾼다)
+	void sendToProgram(Input *input, Effect effect);
 	// 마지막으로 쓴 자동 전환 효과 (QUICK PLAY·입력별 AUTO가 사용)
 	Effect lastEffect() const { return lastEffect_; }
 	bool isTransitioning() const { return transitioning_ || manualActive_; }
@@ -90,6 +93,7 @@ private:
 	bool manualActive_ = false;
 	bool black_ = false;
 	bool goingBlack_ = false;
+	bool keepPreview_ = false; // sendToProgram: 전환이 끝나도 프리뷰를 바꾸지 않음
 	float manualPos_ = 0.0f;
 	int durationMs_ = 300;
 	FadeStyle fadeStyle_ = FadeStyle::CrossFade;

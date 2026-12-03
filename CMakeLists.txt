@@ -75,31 +75,6 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
 )
 target_link_libraries(GoyoLiveStudio PRIVATE goyo-core Qt6::Widgets Qt6::Svg)
 
-# ---- 개발용 테스트 미디어 (ffmpeg로 생성: 테스트 패턴 + 1kHz 비프) ----
-option(GOYO_DEV_TEST_MEDIA "개발용 테스트 미디어 파일을 만들어 테스트 입력으로 사용" ON)
-if(GOYO_DEV_TEST_MEDIA)
-  find_program(GOYO_FFMPEG ffmpeg)
-  if(GOYO_FFMPEG)
-    set(GOYO_TEST_MEDIA "${CMAKE_BINARY_DIR}/test-media/goyo-test-pattern.mp4")
-    add_custom_command(
-      OUTPUT "${GOYO_TEST_MEDIA}"
-      COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/test-media"
-      COMMAND "${GOYO_FFMPEG}" -loglevel error -y
-        -f lavfi -i "testsrc2=size=1920x1080:rate=30:duration=30"
-        -f lavfi -i "sine=frequency=1000:beep_factor=4:sample_rate=48000:duration=30"
-        -c:v libx264 -preset veryfast -crf 28 -pix_fmt yuv420p -c:a aac -b:a 128k -ac 2 -shortest
-        "${GOYO_TEST_MEDIA}"
-      COMMENT "테스트 미디어 생성"
-      VERBATIM
-    )
-    add_custom_target(goyo-test-media DEPENDS "${GOYO_TEST_MEDIA}")
-    add_dependencies(GoyoLiveStudio goyo-test-media)
-    target_compile_definitions(GoyoLiveStudio PRIVATE GOYO_TEST_MEDIA_PATH="${GOYO_TEST_MEDIA}")
-  else()
-    message(STATUS "ffmpeg가 없어 테스트 미디어를 만들지 않습니다 (단색 테스트 입력만 사용)")
-  endif()
-endif()
-
 if(APPLE)
   set_target_properties(GoyoLiveStudio PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/macos/Info.plist.in"

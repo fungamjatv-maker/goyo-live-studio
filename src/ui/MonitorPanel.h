@@ -5,6 +5,7 @@
 #include "core/AudioMeter.h"
 
 #include <QFrame>
+#include <QStringList>
 
 class QLabel;
 class QSlider;
@@ -29,10 +30,24 @@ public:
 
 	void setInput(core::Input *input);
 	core::Input *input() const { return input_; }
+	// 입력 번호·이름이 바뀌었을 때 헤더 제목 다시 쓰기
+	void refreshTitle() { updateTitle(); }
 	// 메인 스레드 타이머에서 호출 (미터, 타임코드 갱신)
 	void tick();
 
+signals:
+	// 입력 타일을 이 모니터에 끌어다 놓음 (입력 번호)
+	void inputDropped(int number);
+	// 파일을 이 모니터에 끌어다 놓음
+	void filesDropped(const QStringList &paths);
+
+protected:
+	void dragEnterEvent(QDragEnterEvent *event) override;
+	void dragLeaveEvent(QDragLeaveEvent *event) override;
+	void dropEvent(QDropEvent *event) override;
+
 private:
+	void setDropActive(bool on);
 	void updateTitle();
 	void updateTransport();
 

@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 class QTimer;
 
@@ -26,9 +27,7 @@ class MainWindow : public QMainWindow {
 
 public:
 	struct Options {
-		std::string testMediaPath; // 개발용 테스트 미디어 파일
-		bool demo = false;         // 테스트 입력으로 시작
-		QString projectPath;       // 시작할 때 열 프로젝트
+		QString projectPath; // 시작할 때 열 프로젝트 (없으면 빈 프로젝트)
 	};
 
 	explicit MainWindow(const Options &options, QWidget *parent = nullptr);
@@ -43,6 +42,9 @@ private:
 
 	// ---- 입력 ----
 	void addInput(int kind);
+	// 파일로 입력 만들기 (영상·음악 → 미디어, 그림 → 이미지, .goyo → 프로젝트 열기). 만든 입력 목록
+	std::vector<core::Input *> addFiles(const QStringList &paths);
+	void showAddMenu(const QPoint &globalPos);
 	void editInput(core::Input *input);
 	void removeInput(core::Input *input);
 	void renameInput(core::Input *input);

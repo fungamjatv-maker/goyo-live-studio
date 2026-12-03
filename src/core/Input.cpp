@@ -238,6 +238,35 @@ void Input::restart()
 		obs_source_media_restart(content_);
 }
 
+bool Input::canLoop() const
+{
+	if (kind_ != Kind::Media)
+		return false;
+	OBSDataAutoRelease s = obs_source_get_settings(content_);
+	return obs_data_get_bool(s, "is_local_file");
+}
+
+bool Input::isLooping() const
+{
+	OBSDataAutoRelease s = obs_source_get_settings(content_);
+	return canLoop() && obs_data_get_bool(s, "looping");
+}
+
+void Input::setLooping(bool loop)
+{
+	if (!canLoop())
+		return;
+	OBSDataAutoRelease s = obs_data_create();
+	obs_data_set_bool(s, "looping", loop);
+	obs_source_update(content_, s);
+}
+
+void Input::seekMs(int64_t ms)
+{
+	if (isMedia())
+		obs_source_media_set_time(content_, ms);
+}
+
 int64_t Input::mediaTimeMs() const
 {
 	return isMedia() ? obs_source_media_get_time(content_) : 0;

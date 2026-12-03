@@ -50,12 +50,8 @@ cmake --build build/app
 build/app/GoyoLiveStudio.app/Contents/MacOS/GoyoLiveStudio
 ```
 터미널에 libobs 버전과 로드된 모듈 목록이 출력된다.
-- `--demo`: 개발용 테스트 입력(단색, 테스트 패턴 영상, 타이틀)으로 시작
+- 인자 없이 실행하면 입력이 없는 빈 프로젝트로 시작한다 (입력은 "입력 추가" 또는 파일 끌어다 놓기로 만든다)
 - 프로젝트 파일 경로(`*.goyo`)를 주면 그 프로젝트를 열고 시작
-
-### 개발용 테스트 미디어
-`ffmpeg`가 PATH에 있으면 앱 빌드 시 `build/app/test-media/goyo-test-pattern.mp4`(테스트 패턴 + 1kHz 비프, 30초)를 만들어
-`--demo` 실행 시 2번 테스트 입력으로 쓴다. 끄려면 `-DGOYO_DEV_TEST_MEDIA=OFF`.
 
 ## Windows (예정)
 - Visual Studio 2022 이상, CMake, Git

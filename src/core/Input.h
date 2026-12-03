@@ -35,7 +35,9 @@ public:
 	Input(const Input &) = delete;
 	Input &operator=(const Input &) = delete;
 
+	// vMix처럼 번호 = 목록 위치 (Studio가 삭제·순서 변경 때 다시 매김)
 	int number() const { return number_; }
+	void setNumber(int number) { number_ = number; }
 	const std::string &name() const { return name_; }
 	void setName(const std::string &name);
 	Kind kind() const { return kind_; }
@@ -60,6 +62,11 @@ public:
 	void setPaused(bool paused);
 	bool isPaused() const;
 	void restart();
+	// 미디어 파일 반복 재생 (로컬 미디어 입력만)
+	bool canLoop() const;
+	bool isLooping() const;
+	void setLooping(bool loop);
+	void seekMs(int64_t ms);
 	int64_t mediaTimeMs() const;
 	int64_t mediaDurationMs() const;
 

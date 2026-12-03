@@ -41,6 +41,27 @@ QString projectFilter()
 	return QStringLiteral("GOYO 프로젝트 (*.%1)").arg(QLatin1String(core::Studio::kProjectExtension));
 }
 
+const QStringList kImageSuffixes = {QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"),
+				    QStringLiteral("gif"), QStringLiteral("bmp"), QStringLiteral("webp"),
+				    QStringLiteral("tga"), QStringLiteral("psd"), QStringLiteral("tif"),
+				    QStringLiteral("tiff"), QStringLiteral("heic")};
+const QStringList kMediaSuffixes = {QStringLiteral("mp4"),  QStringLiteral("m4v"),  QStringLiteral("mov"),
+				    QStringLiteral("mkv"),  QStringLiteral("ts"),   QStringLiteral("mts"),
+				    QStringLiteral("m2ts"), QStringLiteral("flv"),  QStringLiteral("webm"),
+				    QStringLiteral("avi"),  QStringLiteral("wmv"),  QStringLiteral("mpg"),
+				    QStringLiteral("mpeg"), QStringLiteral("mxf"),  QStringLiteral("gif"),
+				    QStringLiteral("mp3"),  QStringLiteral("aac"),  QStringLiteral("m4a"),
+				    QStringLiteral("wav"),  QStringLiteral("flac"), QStringLiteral("ogg"),
+				    QStringLiteral("opus"), QStringLiteral("aif"),  QStringLiteral("aiff")};
+
+QString suffixFilter(const QStringList &suffixes)
+{
+	QStringList patterns;
+	for (const QString &s : suffixes)
+		patterns << QStringLiteral("*.") + s;
+	return patterns.join(QLatin1Char(' '));
+}
+
 QString defaultName(Kind kind)
 {
 	switch (kind) {
@@ -130,6 +151,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	studio_->onInputRemoving = [this](core::Input *in) { inputs_->dropInput(in); };
 	studio_->onInputsChanged = [this]() {
 		inputs_->syncInputs();
+		preview_->refreshTitle();
+		program_->refreshTitle();
 		transitions_->refresh();
 		if (!loading_)
 			setModified(true);
@@ -138,6 +161,27 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	// ---- 동작 연결 ----
 	connect(toolbar, &BottomToolbar::addInputRequested, this, &MainWindow::addInput);
 	connect(inputs_, &InputPanel::settingsRequested, this, &MainWindow::editInput);
+	connect(inputs_, &InputPanel::addRequested, this, &MainWindow::showAddMenu);
+	connect(inputs_, &InputPanel::filesDropped, this, [this](const QStringList &paths) { addFiles(paths); });
+	// 입력 타일·파일을 모니터에 끌어다 놓기: PREVIEW = 프리뷰로, PROGRAM = 바로 CUT
+	connect(preview_, &MonitorPanel::inputDropped, this, [this](int number) {
+		if (core::Input *in = studio_->inputByNumber(number))
+			studio_->switcher().setPreview(in);
+	});
+	connect(program_, &MonitorPanel::inputDropped, this, [this](int number) {
+		if (core::Input *in = studio_->inputByNumber(number))
+			studio_->switcher().sendToProgram(in, core::Switcher::Effect::Cut);
+	});
+	connect(preview_, &MonitorPanel::filesDropped, this, [this](const QStringList &paths) {
+		const auto added = addFiles(paths);
+		if (!added.empty())
+			studio_->switcher().setPreview(added.back());
+	});
+	connect(program_, &MonitorPanel::filesDropped, this, [this](const QStringList &paths) {
+		const auto added = addFiles(paths);
+		if (!added.empty())
+			studio_->switcher().sendToProgram(added.front(), core::Switcher::Effect::Cut);
+	});
 	connect(inputs_, &InputPanel::removeRequested, this, &MainWindow::removeInput);
 	connect(inputs_, &InputPanel::renameRequested, this, &MainWindow::renameInput);
 	connect(topBar_, &TopBar::newRequested, this, &MainWindow::newProject);
@@ -178,13 +222,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	topBar_->setRecentProjects(settings.value(QLatin1String(kRecentKey)).toStringList());
 
 	// ---- 시작 상태 ----
-	if (!options.projectPath.isEmpty()) {
+	if (!options.projectPath.isEmpty())
 		openProjectFile(options.projectPath);
-	} else if (options.demo) {
-		loading_ = true;
-		studio_->createTestInputs(options.testMediaPath);
-		loading_ = false;
-	}
 	onSwitcherChanged();
 	setModified(false);
 }
@@ -237,27 +276,22 @@ QWidget *MainWindow::buildPlaceholder(const QString &text)
 void MainWindow::addInput(int kindValue)
 {
 	const Kind kind = Kind(kindValue);
-	const int number = studio_->nextInputNumber();
-	QString name = QStringLiteral("%1 %2").arg(defaultName(kind)).arg(number);
-	OBSDataAutoRelease settings = core::Input::defaultSettings(kind);
 
-	// 파일 입력은 파일부터 고른다 (취소하면 만들지 않음)
-	const bool fileInput = kind == Kind::Media || kind == Kind::Image;
-	if (fileInput) {
-		const QString dir = QStandardPaths::writableLocation(kind == Kind::Media ? QStandardPaths::MoviesLocation
-											  : QStandardPaths::PicturesLocation);
-		const QString filter =
-			kind == Kind::Media
-				? QStringLiteral("미디어 파일 (*.mp4 *.m4v *.mov *.mkv *.ts *.flv *.webm *.avi *.mp3 *.aac "
-						 "*.m4a *.wav *.flac *.ogg);;모든 파일 (*)")
-				: QStringLiteral("이미지 (*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tga *.psd);;모든 파일 (*)");
-		const QString path = QFileDialog::getOpenFileName(this, defaultName(kind), dir, filter);
-		if (path.isEmpty())
-			return;
-		obs_data_set_string(settings, kind == Kind::Media ? "local_file" : "file", path.toUtf8().constData());
-		name = QFileInfo(path).completeBaseName();
+	// 파일 입력은 파일부터 고른다 (취소하면 만들지 않음). 여러 개를 고르면 각각 입력이 된다
+	if (kind == Kind::Media || kind == Kind::Image) {
+		const bool media = kind == Kind::Media;
+		const QString dir = QStandardPaths::writableLocation(media ? QStandardPaths::MoviesLocation
+									    : QStandardPaths::PicturesLocation);
+		const QString filter = media ? QStringLiteral("미디어 파일 (%1);;모든 파일 (*)").arg(suffixFilter(kMediaSuffixes))
+					     : QStringLiteral("이미지 (%1);;모든 파일 (*)").arg(suffixFilter(kImageSuffixes));
+		const QStringList paths = QFileDialog::getOpenFileNames(this, defaultName(kind), dir, filter);
+		if (!paths.isEmpty())
+			addFiles(paths);
+		return;
 	}
 
+	const QString name = QStringLiteral("%1 %2").arg(defaultName(kind)).arg(studio_->nextInputNumber());
+	OBSDataAutoRelease settings = core::Input::defaultSettings(kind);
 	core::Input *in = studio_->createInput(kind, name.toStdString(), settings);
 	if (!in) {
 		QMessageBox::warning(this, QStringLiteral("입력 추가"),
@@ -269,11 +303,64 @@ void MainWindow::addInput(int kindValue)
 		studio_->switcher().setPreview(in);
 
 	// 장치·주소 등을 정해야 하는 입력은 바로 설정 창을 연다. 취소하면 입력을 만들지 않은 것으로 처리 (OBS와 동일)
-	if (!fileInput) {
-		PropertiesDialog dlg(*studio_, in, this);
-		if (dlg.exec() != QDialog::Accepted)
-			studio_->removeInput(in);
+	PropertiesDialog dlg(*studio_, in, this);
+	if (dlg.exec() != QDialog::Accepted)
+		studio_->removeInput(in);
+}
+
+std::vector<core::Input *> MainWindow::addFiles(const QStringList &paths)
+{
+	std::vector<core::Input *> added;
+	QStringList skipped;
+	for (const QString &path : paths) {
+		const QFileInfo info(path);
+		const QString suffix = info.suffix().toLower();
+
+		if (suffix == QLatin1String(core::Studio::kProjectExtension)) {
+			// 프로젝트 파일은 입력이 아니라 프로젝트로 연다
+			if (paths.size() == 1 && maybeSave())
+				openProjectFile(path);
+			else
+				skipped << info.fileName();
+			continue;
+		}
+
+		Kind kind;
+		if (kImageSuffixes.contains(suffix) && suffix != QLatin1String("gif"))
+			kind = Kind::Image;
+		else if (kMediaSuffixes.contains(suffix))
+			kind = Kind::Media;
+		else {
+			skipped << info.fileName();
+			continue;
+		}
+
+		OBSDataAutoRelease settings = core::Input::defaultSettings(kind);
+		obs_data_set_string(settings, kind == Kind::Media ? "local_file" : "file",
+				    QDir::toNativeSeparators(info.absoluteFilePath()).toUtf8().constData());
+		if (core::Input *in = studio_->createInput(kind, info.completeBaseName().toStdString(), settings))
+			added.push_back(in);
+		else
+			skipped << info.fileName();
 	}
+
+	if (!added.empty() && !studio_->switcher().preview())
+		studio_->switcher().setPreview(added.front());
+	if (!skipped.isEmpty())
+		QMessageBox::information(this, QStringLiteral("입력 추가"),
+					 QStringLiteral("다음 파일은 입력으로 만들 수 없습니다 (지원하지 않는 형식):\n%1")
+						 .arg(skipped.join(QLatin1Char('\n'))));
+	return added;
+}
+
+void MainWindow::showAddMenu(const QPoint &globalPos)
+{
+	QMenu menu(this);
+	BottomToolbar::fillAddInputMenu(&menu, this, [this](int kind) {
+		// 메뉴가 닫힌 뒤 처리 (설정 창·파일 대화 상자를 메뉴 안에서 열지 않음)
+		QMetaObject::invokeMethod(this, [this, kind]() { addInput(kind); }, Qt::QueuedConnection);
+	});
+	menu.exec(globalPos);
 }
 
 void MainWindow::editInput(core::Input *input)

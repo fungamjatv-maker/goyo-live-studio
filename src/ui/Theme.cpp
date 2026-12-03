@@ -350,12 +350,46 @@ QPushButton[role="overlay"][on="true"] {
 	border-color: #b79cff;
 	color: #ffffff;
 }
-QPushButton[role="tileAuto"] {
+QWidget#TileRow {
+	background-color: #1a1c24;
+}
+QPushButton[role="tileAction"] {
 	min-height: 18px;
 	max-height: 20px;
-	padding: 0 6px;
+	padding: 0 4px;
 	font-size: 11px;
+	font-weight: 700;
 	border-radius: 3px;
+}
+QPushButton[role="tileAction"]:checked {
+	background-color: #2f6fd6;
+	border-color: #5b93ee;
+	color: #ffffff;
+}
+QFrame#InputTile[dropTarget="true"] {
+	border: 2px dashed #a585ff;
+}
+QToolButton#AddInputTile {
+	background-color: #15161d;
+	border: 2px dashed #3a3e4c;
+	border-radius: 6px;
+	color: #8a90a0;
+	font-size: 13px;
+	font-weight: 600;
+	padding: 8px;
+}
+QToolButton#AddInputTile:hover {
+	border-color: #8b5cf6;
+	color: #d6c8ff;
+	background-color: #1b1a26;
+}
+QScrollArea#InputScroll[dropActive="true"] {
+	border: 2px dashed #a585ff;
+	border-radius: 6px;
+	background-color: rgba(139, 92, 246, 0.08);
+}
+QFrame#Monitor[dropActive="true"] {
+	border: 3px dashed #a585ff;
 }
 QScrollBar:vertical {
 	background: transparent;

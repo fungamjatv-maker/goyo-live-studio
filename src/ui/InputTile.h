@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 입력 썸네일 한 칸 (docs/design.png 왼쪽 아래).
-// 헤더: 종류 아이콘 + 번호 + 이름 + PGM/PVW 뱃지 + 닫기, 본문: 실시간 썸네일,
-// 하단: 오버레이 1~4, AUTO, 음소거, 미니 미터, 설정.
+// 입력 썸네일 한 칸 (vMix 입력 창 방식).
+// 헤더: 종류 아이콘 + 번호 + 이름(누르면 설정) + PGM/PVW 뱃지 + 닫기(Close)
+// 본문: 실시간 썸네일 (누르면 프리뷰, 끌면 순서 변경·모니터로 보내기, 두 번 누르면 설정)
+// 미디어 위치 막대 (누르면 그 위치로 이동)
+// 1줄: QUICK PLAY / CUT / LOOP,  2줄: 오버레이 1~4, 오디오 켜기/끄기, 미니 미터, 설정
 #pragma once
 
 #include "core/AudioMeter.h"
 
 #include <QFrame>
+#include <QPoint>
 #include <QString>
 
 #include <array>
@@ -24,9 +27,13 @@ namespace goyo::ui {
 
 class DisplayWidget;
 class LevelMeter;
+class MediaBar;
 
 // 입력 종류별 아이콘 이름 (resources/icons)
 QString kindIconName(int kind);
+
+// 입력 타일을 끌 때 쓰는 MIME 형식 (내용: 입력 번호)
+inline constexpr const char *kInputMimeType = "application/x-goyo-input";
 
 class InputTile : public QFrame {
 	Q_OBJECT
@@ -36,10 +43,12 @@ public:
 	~InputTile() override;
 
 	core::Input *input() const { return input_; }
-	// 이름·PGM/PVW·오버레이·음소거 상태를 다시 읽어 표시
+	// 이름·PGM/PVW·오버레이·음소거·반복 상태를 다시 읽어 표시
 	void refresh();
-	// 미터 갱신 (메인 스레드 타이머)
+	// 미터·미디어 위치 갱신 (메인 스레드 타이머)
 	void tick();
+	// 끌어다 놓기 대상 표시
+	void setDropHighlight(bool on);
 
 signals:
 	void settingsRequested(core::Input *input);
@@ -48,26 +57,30 @@ signals:
 
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
-	void mousePressEvent(QMouseEvent *event) override;
-	void mouseDoubleClickEvent(QMouseEvent *event) override;
 	void contextMenuEvent(QContextMenuEvent *event) override;
 
 private:
 	void select();
 	void showMenu(const QPoint &globalPos);
+	void startDrag();
 
 	core::Studio &studio_;
 	core::Input *input_;
 	core::AudioMeter meter_;
 
-	QLabel *kindIcon_ = nullptr;
 	QLabel *title_ = nullptr;
 	QLabel *badge_ = nullptr;
 	DisplayWidget *display_ = nullptr;
+	MediaBar *mediaBar_ = nullptr;
+	QPushButton *quickPlay_ = nullptr;
+	QPushButton *cut_ = nullptr;
+	QPushButton *loop_ = nullptr;
 	std::array<QPushButton *, 4> overlays_{};
-	QPushButton *auto_ = nullptr;
-	QToolButton *mute_ = nullptr;
+	QToolButton *audio_ = nullptr;
 	LevelMeter *level_ = nullptr;
+
+	QPoint pressPos_;
+	bool pressed_ = false;
 };
 
 } // namespace goyo::ui

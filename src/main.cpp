@@ -34,15 +34,10 @@ int main(int argc, char *argv[])
 	{
 		// UI가 가진 libobs 객체는 obs_shutdown 전에 모두 해제되어야 하므로 창을 먼저 파괴한다
 		goyo::ui::MainWindow::Options options;
-#ifdef GOYO_TEST_MEDIA_PATH
-		options.testMediaPath = GOYO_TEST_MEDIA_PATH;
-#endif
-		// 인자: --demo (테스트 입력으로 시작), 또는 프로젝트 파일 경로
+		// 인자: 프로젝트 파일 경로 (없으면 빈 프로젝트로 시작)
 		const QStringList args = QApplication::arguments();
 		for (int i = 1; i < args.size(); ++i) {
-			if (args[i] == QLatin1String("--demo"))
-				options.demo = true;
-			else if (!args[i].startsWith(QLatin1Char('-')))
+			if (!args[i].startsWith(QLatin1Char('-')))
 				options.projectPath = args[i];
 		}
 		goyo::ui::MainWindow window(options);

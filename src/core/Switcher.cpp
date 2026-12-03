@@ -149,6 +149,7 @@ void Switcher::restore(Input *program, Input *preview)
 	manualPos_ = 0.0f;
 	black_ = false;
 	goingBlack_ = false;
+	keepPreview_ = false;
 	pending_ = nullptr;
 	beforeBlack_ = nullptr;
 	program_ = program;
@@ -291,8 +292,44 @@ void Switcher::onTransitionVideoStopped()
 	finishSwitch();
 }
 
+void Switcher::sendToProgram(Input *input, Effect effect)
+{
+	if (!input || input == program_ || isTransitioning() || !current_)
+		return;
+	if (input == preview_) {
+		autoTransition(effect);
+		return;
+	}
+	if (effect == Effect::Cut) {
+		blog(LOG_INFO, "[switcher] 입력 CUT → '%s'", input->name().c_str());
+		obs_transition_set(current_, input->source());
+		pending_ = input;
+		keepPreview_ = true;
+		finishSwitch();
+		return;
+	}
+	if (!isEffectAvailable(effect) || !startTransition(transitionFor(effect), input->source())) {
+		blog(LOG_WARNING, "[switcher] 전환 시작 실패");
+		return;
+	}
+	blog(LOG_INFO, "[switcher] 입력 QUICK PLAY → '%s' (%d ms)", input->name().c_str(), durationMs_);
+	lastEffect_ = effect;
+	pending_ = input;
+	keepPreview_ = true;
+	transitioning_ = true;
+	notify();
+}
+
 void Switcher::finishSwitch()
 {
+	if (keepPreview_) {
+		keepPreview_ = false;
+		program_ = pending_;
+		pending_ = nullptr;
+		black_ = false;
+		notify();
+		return;
+	}
 	// vMix 방식: 전환이 끝나면 이전 프로그램 입력이 프리뷰로 온다
 	Input *oldProgram = program_;
 	program_ = pending_;

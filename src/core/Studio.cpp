@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/Studio.h"
 
-#include <util/platform.h>
-
 #include <algorithm>
 #include <cstring>
 
@@ -45,8 +43,7 @@ Input *Studio::addInput(std::unique_ptr<Input> input)
 		return nullptr;
 	Input *added = input.get();
 	inputs_.push_back(std::move(input));
-	std::sort(inputs_.begin(), inputs_.end(),
-		  [](const std::unique_ptr<Input> &a, const std::unique_ptr<Input> &b) { return a->number() < b->number(); });
+	renumber();
 	blog(LOG_INFO, "[studio] 입력 추가: %d '%s' (%s)", added->number(), added->name().c_str(),
 	     Input::kindKey(added->kind()));
 	notifyInputs();
@@ -65,7 +62,33 @@ void Studio::removeInput(Input *input)
 	switcher_->forgetInput(input);
 	blog(LOG_INFO, "[studio] 입력 삭제: %d '%s'", input->number(), input->name().c_str());
 	inputs_.erase(it);
+	renumber();
 	notifyInputs();
+}
+
+void Studio::moveInput(Input *input, int index)
+{
+	auto it = std::find_if(inputs_.begin(), inputs_.end(),
+			       [input](const std::unique_ptr<Input> &in) { return in.get() == input; });
+	if (it == inputs_.end())
+		return;
+	const int from = int(it - inputs_.begin());
+	index = std::clamp(index, 0, int(inputs_.size()) - 1);
+	if (from == index)
+		return;
+	if (from < index)
+		std::rotate(inputs_.begin() + from, inputs_.begin() + from + 1, inputs_.begin() + index + 1);
+	else
+		std::rotate(inputs_.begin() + index, inputs_.begin() + from, inputs_.begin() + from + 1);
+	renumber();
+	blog(LOG_INFO, "[studio] 입력 이동: '%s' → %d번", input->name().c_str(), input->number());
+	notifyInputs();
+}
+
+void Studio::renumber()
+{
+	for (size_t i = 0; i < inputs_.size(); ++i)
+		inputs_[i]->setNumber(int(i) + 1);
 }
 
 void Studio::renameInput(Input *input, const std::string &name)
@@ -105,10 +128,7 @@ Input *Studio::inputByNumber(int number) const
 
 int Studio::nextInputNumber() const
 {
-	int n = 1;
-	while (inputByNumber(n))
-		++n;
-	return n;
+	return int(inputs_.size()) + 1;
 }
 
 void Studio::notifyInputs()
@@ -209,6 +229,7 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 	}
 	std::sort(inputs_.begin(), inputs_.end(),
 		  [](const std::unique_ptr<Input> &a, const std::unique_ptr<Input> &b) { return a->number() < b->number(); });
+	// 파일의 번호 기준으로 프로그램·프리뷰·오버레이를 찾은 뒤 마지막에 번호를 1부터 다시 매긴다
 
 	OBSDataAutoRelease transition = obs_data_get_obj(root, "transition");
 	if (transition) {
@@ -230,32 +251,12 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 			overlays_->show(int(i), in, false);
 	}
 
+	renumber();
 	blog(LOG_INFO, "[studio] 프로젝트 열기: %s (입력 %zu개, 실패 %zu개)", path.c_str(), inputs_.size(), failed);
 	notifyInputs();
 	if (failed > 0)
 		error = std::to_string(failed) + "개 입력을 만들지 못했습니다.";
 	return true;
-}
-
-void Studio::createTestInputs(const std::string &mediaPath)
-{
-	OBSDataAutoRelease color = Input::defaultSettings(Input::Kind::Color);
-	obs_data_set_int(color, "color", 0xFF8A3C6E); // 0xAABBGGRR
-	Input *first = createInput(Input::Kind::Color, "컬러 · 테스트", color);
-
-	Input *second = nullptr;
-	if (!mediaPath.empty() && os_file_exists(mediaPath.c_str())) {
-		OBSDataAutoRelease media = Input::defaultSettings(Input::Kind::Media);
-		obs_data_set_string(media, "local_file", mediaPath.c_str());
-		second = createInput(Input::Kind::Media, "미디어 · 테스트 패턴", media);
-	}
-
-	OBSDataAutoRelease title = Input::defaultSettings(Input::Kind::Title);
-	obs_data_set_string(title, "text", "GOYO LIVE STUDIO");
-	createInput(Input::Kind::Title, "타이틀 · 로워서드", title);
-
-	// 시작 상태: 1번이 프로그램, 2번이 프리뷰
-	switcher_->restore(first, second ? second : first);
 }
 
 } // namespace goyo::core
