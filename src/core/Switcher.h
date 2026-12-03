@@ -35,9 +35,13 @@ public:
 	Input *program() const { return program_; }
 	// 입력이 삭제되기 전에 호출 (프리뷰/프로그램에서 제거)
 	void forgetInput(Input *input);
+	// 프로젝트 열기 등: 전환 없이 프로그램/프리뷰 상태를 바로 지정 (FTB·진행 중 전환 해제)
+	void restore(Input *program, Input *preview);
 
 	void cut();
 	void autoTransition(Effect effect);
+	// 마지막으로 쓴 자동 전환 효과 (QUICK PLAY·입력별 AUTO가 사용)
+	Effect lastEffect() const { return lastEffect_; }
 	bool isTransitioning() const { return transitioning_ || manualActive_; }
 
 	void setDurationMs(int ms) { durationMs_ = ms; }

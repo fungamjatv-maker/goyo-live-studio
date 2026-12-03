@@ -10,33 +10,69 @@
 class QTimer;
 
 namespace goyo::core {
+class Input;
 class Studio;
-}
+} // namespace goyo::core
 
 namespace goyo::ui {
 
+class InputPanel;
 class MonitorPanel;
+class TopBar;
 class TransitionPanel;
 
 class MainWindow : public QMainWindow {
 	Q_OBJECT
 
 public:
-	// testMediaPath: 개발용 테스트 미디어 파일 (없으면 단색 입력만)
-	explicit MainWindow(const std::string &testMediaPath, QWidget *parent = nullptr);
+	struct Options {
+		std::string testMediaPath; // 개발용 테스트 미디어 파일
+		bool demo = false;         // 테스트 입력으로 시작
+		QString projectPath;       // 시작할 때 열 프로젝트
+	};
+
+	explicit MainWindow(const Options &options, QWidget *parent = nullptr);
 	~MainWindow() override;
+
+protected:
+	void closeEvent(QCloseEvent *event) override;
 
 private:
 	void onSwitcherChanged();
 	QWidget *buildPlaceholder(const QString &text);
 
+	// ---- 입력 ----
+	void addInput(int kind);
+	void editInput(core::Input *input);
+	void removeInput(core::Input *input);
+	void renameInput(core::Input *input);
+
+	// ---- 프로젝트 파일 ----
+	void newProject();
+	void openProject();
+	bool openProjectFile(const QString &path);
+	bool saveProject();
+	bool saveProjectAs();
+	bool writeProject(const QString &path);
+	// 저장하지 않은 변경이 있으면 물어본다. 계속해도 되면 true
+	bool maybeSave();
+	void setModified(bool modified);
+	void updateTitle();
+	void addRecent(const QString &path);
+
 	// 소멸자에서 화면 위젯을 먼저 지운 뒤 해제한다 (libobs 객체 해제 순서)
 	std::unique_ptr<core::Studio> studio_;
 
+	TopBar *topBar_ = nullptr;
 	MonitorPanel *preview_ = nullptr;
 	MonitorPanel *program_ = nullptr;
 	TransitionPanel *transitions_ = nullptr;
+	InputPanel *inputs_ = nullptr;
 	QTimer *meterTimer_ = nullptr;
+
+	QString projectPath_;
+	bool modified_ = false;
+	bool loading_ = false;
 };
 
 } // namespace goyo::ui

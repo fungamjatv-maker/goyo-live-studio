@@ -4,6 +4,7 @@
 #include "ui/Theme.h"
 
 #include <QButtonGroup>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
@@ -21,7 +22,7 @@ QPushButton *fileButton(const QString &iconName, const QString &text, QWidget *p
 	auto *b = new QPushButton(theme::icon(iconName), text, parent);
 	b->setProperty("role", "file");
 	b->setIconSize(QSize(16, 16));
-	b->setToolTip(QStringLiteral("%1 (3단계에서 구현)").arg(text));
+	b->setToolTip(text);
 	return b;
 }
 
@@ -56,24 +57,33 @@ TopBar::TopBar(QWidget *parent) : QWidget(parent)
 	l->addSpacing(6);
 
 	// ---- 프로젝트 선택 ----
-	auto *project = new QToolButton(this);
-	project->setObjectName(QStringLiteral("ProjectSelector"));
-	project->setText(QStringLiteral("프로젝트 01"));
-	project->setIcon(theme::icon(QStringLiteral("chevron-down")));
-	project->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-	project->setLayoutDirection(Qt::RightToLeft); // 화살표를 글자 오른쪽에
-	project->setPopupMode(QToolButton::InstantPopup);
-	auto *projectMenu = new QMenu(project);
-	projectMenu->addAction(QStringLiteral("프로젝트 01"))->setEnabled(false);
-	project->setMenu(projectMenu);
-	l->addWidget(project);
+	project_ = new QToolButton(this);
+	project_->setObjectName(QStringLiteral("ProjectSelector"));
+	project_->setIcon(theme::icon(QStringLiteral("chevron-down")));
+	project_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+	project_->setLayoutDirection(Qt::RightToLeft); // 화살표를 글자 오른쪽에
+	project_->setPopupMode(QToolButton::InstantPopup);
+	project_->setToolTip(QStringLiteral("최근 프로젝트"));
+	projectMenu_ = new QMenu(project_);
+	project_->setMenu(projectMenu_);
+	l->addWidget(project_);
+	setProjectName(QStringLiteral("새 프로젝트"), false);
+	setRecentProjects({});
 	l->addSpacing(14);
 
 	// ---- 파일 버튼 ----
-	l->addWidget(fileButton(QStringLiteral("file-new"), QStringLiteral("새로 만들기"), this));
-	l->addWidget(fileButton(QStringLiteral("folder"), QStringLiteral("열기"), this));
-	l->addWidget(fileButton(QStringLiteral("save"), QStringLiteral("저장"), this));
-	l->addWidget(fileButton(QStringLiteral("save-as"), QStringLiteral("다른 이름으로"), this));
+	auto *newBtn = fileButton(QStringLiteral("file-new"), QStringLiteral("새로 만들기"), this);
+	auto *openBtn = fileButton(QStringLiteral("folder"), QStringLiteral("열기"), this);
+	auto *saveBtn = fileButton(QStringLiteral("save"), QStringLiteral("저장"), this);
+	auto *saveAsBtn = fileButton(QStringLiteral("save-as"), QStringLiteral("다른 이름으로"), this);
+	for (QPushButton *b : {newBtn, openBtn, saveBtn, saveAsBtn}) {
+		b->setFocusPolicy(Qt::NoFocus);
+		l->addWidget(b);
+	}
+	connect(newBtn, &QPushButton::clicked, this, &TopBar::newRequested);
+	connect(openBtn, &QPushButton::clicked, this, &TopBar::openRequested);
+	connect(saveBtn, &QPushButton::clicked, this, &TopBar::saveRequested);
+	connect(saveAsBtn, &QPushButton::clicked, this, &TopBar::saveAsRequested);
 
 	l->addStretch(1);
 
@@ -133,6 +143,25 @@ TopBar::TopBar(QWidget *parent) : QWidget(parent)
 		});
 	}
 #endif
+}
+
+void TopBar::setProjectName(const QString &name, bool modified)
+{
+	project_->setText(modified ? name + QStringLiteral(" •") : name);
+}
+
+void TopBar::setRecentProjects(const QStringList &paths)
+{
+	projectMenu_->clear();
+	if (paths.isEmpty()) {
+		projectMenu_->addAction(QStringLiteral("최근 프로젝트 없음"))->setEnabled(false);
+		return;
+	}
+	for (const QString &path : paths) {
+		QAction *a = projectMenu_->addAction(QFileInfo(path).completeBaseName());
+		a->setToolTip(path);
+		connect(a, &QAction::triggered, this, [this, path]() { emit recentRequested(path); });
+	}
 }
 
 void TopBar::mousePressEvent(QMouseEvent *event)

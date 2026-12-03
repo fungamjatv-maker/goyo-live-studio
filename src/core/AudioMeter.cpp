@@ -31,8 +31,8 @@ AudioMeter::~AudioMeter()
 
 void AudioMeter::attach(Input *input)
 {
-	if (input && input->source())
-		obs_volmeter_attach_source(volmeter_, input->source());
+	if (input && input->content())
+		obs_volmeter_attach_source(volmeter_, input->content());
 	else
 		obs_volmeter_detach_source(volmeter_);
 	left_ = kSilenceDb;

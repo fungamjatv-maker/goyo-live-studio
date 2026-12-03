@@ -4,24 +4,96 @@
 #include <util/platform.h>
 
 #include <algorithm>
+#include <cstring>
 
 namespace goyo::core {
 
-Studio::Studio(MainThreadPoster post) : switcher_(std::make_unique<Switcher>(std::move(post))) {}
+namespace {
+
+constexpr const char *kFormat = "goyo-live-studio-project";
+constexpr int kVersion = 1;
+
+int numberOf(const Input *input)
+{
+	return input ? input->number() : 0;
+}
+
+} // namespace
+
+Studio::Studio(MainThreadPoster post)
+	: switcher_(std::make_unique<Switcher>(std::move(post))),
+	  overlays_(std::make_unique<Overlays>())
+{
+}
 
 Studio::~Studio()
 {
-	// 출력 채널에서 전환을 먼저 떼고, 그다음 입력을 해제한다
+	// 출력 채널에서 오버레이와 전환을 먼저 떼고, 그다음 입력을 해제한다
+	overlays_.reset();
 	switcher_.reset();
 	inputs_.clear();
+}
+
+Input *Studio::createInput(Input::Kind kind, const std::string &name, obs_data_t *settings)
+{
+	return addInput(Input::create(nextInputNumber(), name, kind, settings));
 }
 
 Input *Studio::addInput(std::unique_ptr<Input> input)
 {
 	if (!input)
 		return nullptr;
+	Input *added = input.get();
 	inputs_.push_back(std::move(input));
-	return inputs_.back().get();
+	std::sort(inputs_.begin(), inputs_.end(),
+		  [](const std::unique_ptr<Input> &a, const std::unique_ptr<Input> &b) { return a->number() < b->number(); });
+	blog(LOG_INFO, "[studio] 입력 추가: %d '%s' (%s)", added->number(), added->name().c_str(),
+	     Input::kindKey(added->kind()));
+	notifyInputs();
+	return added;
+}
+
+void Studio::removeInput(Input *input)
+{
+	auto it = std::find_if(inputs_.begin(), inputs_.end(),
+			       [input](const std::unique_ptr<Input> &in) { return in.get() == input; });
+	if (it == inputs_.end())
+		return;
+	if (onInputRemoving)
+		onInputRemoving(input);
+	overlays_->forgetInput(input);
+	switcher_->forgetInput(input);
+	blog(LOG_INFO, "[studio] 입력 삭제: %d '%s'", input->number(), input->name().c_str());
+	inputs_.erase(it);
+	notifyInputs();
+}
+
+void Studio::renameInput(Input *input, const std::string &name)
+{
+	if (!input || name.empty() || name == input->name())
+		return;
+	input->setName(name);
+	notifyInputs();
+}
+
+void Studio::setFavorite(Input *input, bool favorite)
+{
+	if (!input || input->isFavorite() == favorite)
+		return;
+	input->setFavorite(favorite);
+	notifyInputs();
+}
+
+void Studio::clear()
+{
+	if (onInputRemoving)
+		for (const auto &in : inputs_)
+			onInputRemoving(in.get());
+	for (int i = 0; i < Overlays::kCount; ++i)
+		overlays_->hide(i, false);
+	switcher_->restore(nullptr, nullptr);
+	inputs_.clear();
+	notifyInputs();
 }
 
 Input *Studio::inputByNumber(int number) const
@@ -39,24 +111,151 @@ int Studio::nextInputNumber() const
 	return n;
 }
 
+void Studio::notifyInputs()
+{
+	if (onInputsChanged)
+		onInputsChanged();
+}
+
+bool Studio::saveProject(const std::string &path, std::string &error) const
+{
+	OBSDataAutoRelease root = obs_data_create();
+	obs_data_set_string(root, "format", kFormat);
+	obs_data_set_int(root, "version", kVersion);
+
+	OBSDataArrayAutoRelease inputs = obs_data_array_create();
+	for (const auto &in : inputs_) {
+		OBSDataAutoRelease item = obs_data_create();
+		obs_data_set_int(item, "number", in->number());
+		obs_data_set_string(item, "name", in->name().c_str());
+		obs_data_set_string(item, "kind", Input::kindKey(in->kind()));
+		obs_data_set_bool(item, "favorite", in->isFavorite());
+		obs_data_set_double(item, "volume", in->volume());
+		obs_data_set_bool(item, "muted", in->isMuted());
+		OBSDataAutoRelease settings = in->settings();
+		obs_data_set_obj(item, "settings", settings);
+		obs_data_array_push_back(inputs, item);
+	}
+	obs_data_set_array(root, "inputs", inputs);
+
+	obs_data_set_int(root, "program", numberOf(switcher_->program()));
+	obs_data_set_int(root, "preview", numberOf(switcher_->preview()));
+
+	OBSDataArrayAutoRelease overlays = obs_data_array_create();
+	for (int i = 0; i < Overlays::kCount; ++i) {
+		OBSDataAutoRelease item = obs_data_create();
+		obs_data_set_int(item, "input", numberOf(overlays_->input(i)));
+		obs_data_array_push_back(overlays, item);
+	}
+	obs_data_set_array(root, "overlays", overlays);
+
+	OBSDataAutoRelease transition = obs_data_create();
+	obs_data_set_int(transition, "duration_ms", switcher_->durationMs());
+	obs_data_set_int(transition, "fade_style", int(switcher_->fadeStyle()));
+	obs_data_set_int(transition, "wipe_style", int(switcher_->wipeStyle()));
+	obs_data_set_obj(root, "transition", transition);
+
+	// OBS 프론트엔드와 같이 임시 파일에 쓴 뒤 교체하고, 이전 파일은 .bak으로 남긴다
+	if (!obs_data_save_json_pretty_safe(root, path.c_str(), "tmp", "bak")) {
+		error = "파일을 쓸 수 없습니다: " + path;
+		return false;
+	}
+	blog(LOG_INFO, "[studio] 프로젝트 저장: %s (입력 %zu개)", path.c_str(), inputs_.size());
+	return true;
+}
+
+bool Studio::loadProject(const std::string &path, std::string &error)
+{
+	OBSDataAutoRelease root = obs_data_create_from_json_file_safe(path.c_str(), "bak");
+	if (!root) {
+		error = "파일을 읽을 수 없거나 JSON 형식이 아닙니다: " + path;
+		return false;
+	}
+	const char *format = obs_data_get_string(root, "format");
+	if (std::strcmp(format, kFormat) != 0) {
+		error = "GOYO LIVE STUDIO 프로젝트 파일이 아닙니다.";
+		return false;
+	}
+	if (obs_data_get_int(root, "version") > kVersion) {
+		error = "더 새로운 버전에서 만든 프로젝트 파일입니다.";
+		return false;
+	}
+
+	clear();
+
+	OBSDataArrayAutoRelease inputs = obs_data_get_array(root, "inputs");
+	const size_t count = inputs ? obs_data_array_count(inputs) : 0;
+	size_t failed = 0;
+	for (size_t i = 0; i < count; ++i) {
+		OBSDataAutoRelease item = obs_data_array_item(inputs, i);
+		Input::Kind kind;
+		const int number = int(obs_data_get_int(item, "number"));
+		if (!Input::kindFromKey(obs_data_get_string(item, "kind"), kind) || number <= 0 ||
+		    inputByNumber(number)) {
+			++failed;
+			continue;
+		}
+		OBSDataAutoRelease settings = obs_data_get_obj(item, "settings");
+		auto input = Input::create(number, obs_data_get_string(item, "name"), kind, settings);
+		if (!input) {
+			++failed;
+			continue;
+		}
+		input->setFavorite(obs_data_get_bool(item, "favorite"));
+		obs_data_set_default_double(item, "volume", 1.0);
+		input->setVolume(float(obs_data_get_double(item, "volume")));
+		input->setMuted(obs_data_get_bool(item, "muted"));
+		inputs_.push_back(std::move(input));
+	}
+	std::sort(inputs_.begin(), inputs_.end(),
+		  [](const std::unique_ptr<Input> &a, const std::unique_ptr<Input> &b) { return a->number() < b->number(); });
+
+	OBSDataAutoRelease transition = obs_data_get_obj(root, "transition");
+	if (transition) {
+		obs_data_set_default_int(transition, "duration_ms", switcher_->durationMs());
+		switcher_->setDurationMs(int(obs_data_get_int(transition, "duration_ms")));
+		switcher_->setFadeStyle(Switcher::FadeStyle(obs_data_get_int(transition, "fade_style") & 1));
+		const long long wipe = obs_data_get_int(transition, "wipe_style");
+		if (wipe >= 0 && wipe <= int(Switcher::WipeStyle::Iris))
+			switcher_->setWipeStyle(Switcher::WipeStyle(wipe));
+	}
+
+	switcher_->restore(inputByNumber(int(obs_data_get_int(root, "program"))),
+			   inputByNumber(int(obs_data_get_int(root, "preview"))));
+
+	OBSDataArrayAutoRelease overlays = obs_data_get_array(root, "overlays");
+	for (size_t i = 0; overlays && i < obs_data_array_count(overlays) && i < size_t(Overlays::kCount); ++i) {
+		OBSDataAutoRelease item = obs_data_array_item(overlays, i);
+		if (Input *in = inputByNumber(int(obs_data_get_int(item, "input"))))
+			overlays_->show(int(i), in, false);
+	}
+
+	blog(LOG_INFO, "[studio] 프로젝트 열기: %s (입력 %zu개, 실패 %zu개)", path.c_str(), inputs_.size(), failed);
+	notifyInputs();
+	if (failed > 0)
+		error = std::to_string(failed) + "개 입력을 만들지 못했습니다.";
+	return true;
+}
+
 void Studio::createTestInputs(const std::string &mediaPath)
 {
-	// 색상 형식은 0xAABBGGRR
-	Input *first = addInput(Input::createColor(nextInputNumber(), "컬러 · 테스트", 0xFF8A3C6E));
+	OBSDataAutoRelease color = Input::defaultSettings(Input::Kind::Color);
+	obs_data_set_int(color, "color", 0xFF8A3C6E); // 0xAABBGGRR
+	Input *first = createInput(Input::Kind::Color, "컬러 · 테스트", color);
 
 	Input *second = nullptr;
-	if (!mediaPath.empty() && os_file_exists(mediaPath.c_str()))
-		second = addInput(Input::createMedia(nextInputNumber(), "미디어 · 테스트 패턴", mediaPath, true));
-	if (!second)
-		second = addInput(Input::createColor(nextInputNumber(), "컬러 · 주황", 0xFF1C7CF0));
+	if (!mediaPath.empty() && os_file_exists(mediaPath.c_str())) {
+		OBSDataAutoRelease media = Input::defaultSettings(Input::Kind::Media);
+		obs_data_set_string(media, "local_file", mediaPath.c_str());
+		second = createInput(Input::Kind::Media, "미디어 · 테스트 패턴", media);
+	}
+
+	OBSDataAutoRelease title = Input::defaultSettings(Input::Kind::Title);
+	obs_data_set_string(title, "text", "GOYO LIVE STUDIO");
+	createInput(Input::Kind::Title, "타이틀 · 로워서드", title);
 
 	// 시작 상태: 1번이 프로그램, 2번이 프리뷰
-	if (first) {
-		switcher_->setPreview(first);
-		switcher_->cut();
-	}
-	if (second)
-		switcher_->setPreview(second);
+	switcher_->restore(first, second ? second : first);
 }
 
 } // namespace goyo::core

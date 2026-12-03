@@ -268,6 +268,183 @@ QSlider#TBar::handle:horizontal {
 		stop:0 #d9dce3, stop:0.44 #b8bcc6, stop:0.45 #2f9be0, stop:0.55 #2f9be0, stop:0.56 #b8bcc6, stop:1 #9ca1ad);
 }
 
+/* ---------- 입력 영역 ---------- */
+QPushButton[role="filter"] {
+	min-width: 64px;
+	padding: 4px 12px;
+	font-weight: 600;
+	text-align: left;
+}
+QPushButton[role="filter"]:checked {
+	background-color: #8b5cf6;
+	border-color: #a07dff;
+}
+QLineEdit {
+	background-color: #1a1c24;
+	border: 1px solid #3a3e4c;
+	border-radius: 4px;
+	padding: 4px 6px;
+	selection-background-color: #8b5cf6;
+}
+QLineEdit:focus {
+	border-color: #8b5cf6;
+}
+QScrollArea#InputScroll, QWidget#InputGrid {
+	background: transparent;
+}
+QFrame#InputTile {
+	background-color: #14151b;
+	border: 1px solid #2e3240;
+	border-radius: 5px;
+}
+QFrame#InputTile[state="preview"] {
+	border: 2px solid #f07d0a;
+}
+QFrame#InputTile[state="program"] {
+	border: 2px solid #2ea03c;
+}
+QWidget#TileHeader {
+	background-color: #1f222b;
+	border-top-left-radius: 4px;
+	border-top-right-radius: 4px;
+}
+QWidget#TileHeader[state="preview"] {
+	background-color: #3a2a1a;
+}
+QWidget#TileHeader[state="program"] {
+	background-color: #1d3a22;
+}
+QLabel#TileTitle {
+	font-size: 14px;
+	color: #e8eaf0;
+}
+QLabel#TileBadge {
+	font-size: 11px;
+	font-weight: 800;
+	padding: 1px 6px;
+	border-radius: 3px;
+	color: #ffffff;
+}
+QLabel#TileBadge[state="program"] {
+	background-color: #2ea03c;
+}
+QLabel#TileBadge[state="preview"] {
+	background-color: #f07d0a;
+}
+QWidget#TileFooter {
+	background-color: #1a1c24;
+	border-bottom-left-radius: 4px;
+	border-bottom-right-radius: 4px;
+}
+QPushButton[role="overlay"] {
+	min-width: 18px;
+	max-width: 20px;
+	min-height: 18px;
+	max-height: 20px;
+	padding: 0;
+	font-size: 12px;
+	border-radius: 3px;
+}
+QPushButton[role="overlay"][on="true"] {
+	background-color: #8b5cf6;
+	border-color: #b79cff;
+	color: #ffffff;
+}
+QPushButton[role="tileAuto"] {
+	min-height: 18px;
+	max-height: 20px;
+	padding: 0 6px;
+	font-size: 11px;
+	border-radius: 3px;
+}
+QScrollBar:vertical {
+	background: transparent;
+	width: 8px;
+}
+QScrollBar::handle:vertical {
+	background: #3a3e4c;
+	border-radius: 4px;
+	min-height: 30px;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+	height: 0;
+}
+
+/* ---------- 하단 툴바 ---------- */
+QToolButton#AddInput {
+	background-color: #7c4dff;
+	border: 1px solid #9a78ff;
+	border-radius: 5px;
+	color: #ffffff;
+	font-size: 15px;
+	font-weight: 700;
+	padding: 4px 14px;
+}
+QToolButton#AddInput:hover {
+	background-color: #8d63ff;
+}
+QToolButton#AddInput::menu-indicator {
+	image: url(:/icons/chevron-down-light.svg);
+	subcontrol-position: right center;
+	subcontrol-origin: padding;
+	width: 12px;
+	right: 6px;
+}
+QWidget#ToolGroup {
+	background-color: #1d1f27;
+	border: 1px solid #343844;
+	border-radius: 5px;
+}
+QPushButton[role="tool"] {
+	background: transparent;
+	border: none;
+	font-size: 14px;
+	text-align: left;
+	padding: 4px 12px;
+}
+QPushButton[role="tool"]:disabled {
+	background: transparent;
+	color: #8a90a0;
+}
+QToolButton[role="toolGear"] {
+	background: transparent;
+	border: none;
+	border-left: 1px solid #343844;
+	padding: 4px 8px;
+}
+QToolButton[role="toolGear"]:disabled {
+	background: transparent;
+}
+QLabel#ExtensionTag {
+	background-color: #5b3fc4;
+	color: #e6dcff;
+	font-size: 11px;
+	font-weight: 700;
+	padding: 1px 6px;
+	border-radius: 3px;
+}
+
+/* ---------- 대화 상자 ---------- */
+QDialog {
+	background-color: #1a1c24;
+}
+QSpinBox, QDoubleSpinBox, QPlainTextEdit {
+	background-color: #12131a;
+	border: 1px solid #3a3e4c;
+	border-radius: 4px;
+	padding: 3px;
+}
+QGroupBox {
+	border: 1px solid #343844;
+	border-radius: 5px;
+	margin-top: 14px;
+	padding-top: 8px;
+}
+QGroupBox::title {
+	subcontrol-origin: margin;
+	left: 8px;
+}
+
 /* ---------- 이후 단계 영역 ---------- */
 QFrame[role="placeholder"] {
 	background-color: #171920;

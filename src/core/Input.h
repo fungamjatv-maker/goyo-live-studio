@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// vMix식 입력(Input) 하나. 2단계에서는 OBS 소스 하나를 감싼다.
-// (3단계에서 "입력 하나 = OBS 장면 하나" 구조로 확장)
+// vMix식 입력(Input) 하나 = OBS 장면(scene) 하나.
+// 장면 안에 내용 소스(카메라, 미디어, 타이틀 등) 하나를 캔버스에 맞춰 넣는다.
+// 장면과 내용 소스는 모두 비공개(private) 소스라 OBS 소스 목록·이름 중복 규칙과 무관하다.
+// 모든 공개 함수는 UI(메인) 스레드에서 호출해야 한다.
 #pragma once
 
 #include <obs.hpp>
@@ -13,13 +15,21 @@ namespace goyo::core {
 
 class Input {
 public:
-	enum class Kind { Color, Media, Camera, Other };
+	// 입력 종류 (프로젝트 파일에 문자열로 저장됨: kindKey)
+	enum class Kind { Camera, Screen, Media, Image, Title, Srt, Color };
+	// 입력 목록 필터 탭 분류
+	enum class Category { Camera, Mobile, Media, Title, Other };
 
-	// 단색 입력. color는 0xAABBGGRR (libobs 색상 형식)
-	static std::unique_ptr<Input> createColor(int number, const std::string &name, uint32_t color);
-	// 미디어 파일 입력
-	static std::unique_ptr<Input> createMedia(int number, const std::string &name, const std::string &path,
-						  bool loop);
+	// 종류별 OBS 소스 ID와 기본 설정
+	static const char *sourceIdFor(Kind kind);
+	static const char *kindKey(Kind kind);
+	static bool kindFromKey(const char *key, Kind &kind);
+	static Category categoryOf(Kind kind);
+	// 새 입력을 만들 때 쓰는 기본 설정 (호출자가 해제)
+	static obs_data_t *defaultSettings(Kind kind);
+
+	// 입력 생성. settings는 참조만 하고 소유하지 않는다 (nullptr이면 기본 설정)
+	static std::unique_ptr<Input> create(int number, const std::string &name, Kind kind, obs_data_t *settings);
 
 	~Input();
 	Input(const Input &) = delete;
@@ -27,13 +37,29 @@ public:
 
 	int number() const { return number_; }
 	const std::string &name() const { return name_; }
+	void setName(const std::string &name);
 	Kind kind() const { return kind_; }
-	// 빌린 포인터 (참조 카운트를 올리지 않음). Input이 살아 있는 동안만 유효
-	obs_source_t *source() const { return source_.Get(); }
+	Category category() const { return categoryOf(kind_); }
+	bool isFavorite() const { return favorite_; }
+	void setFavorite(bool favorite) { favorite_ = favorite; }
 
-	bool isMedia() const { return kind_ == Kind::Media; }
+	// 장면 소스: 프리뷰·프로그램·오버레이·썸네일이 그리는 대상 (빌린 포인터)
+	obs_source_t *source() const { return obs_scene_get_source(scene_); }
+	// 내용 소스: 설정·오디오·미디어 제어 대상 (빌린 포인터)
+	obs_source_t *content() const { return content_.Get(); }
+
+	// 내용 소스 설정 (호출자가 해제)
+	obs_data_t *settings() const;
+	void updateSettings(obs_data_t *settings);
+	// 설정을 통째로 되돌린다 (속성 창 취소)
+	void resetSettings(obs_data_t *settings);
+	// 내용 소스의 속성 목록 (호출자가 obs_properties_destroy). 속성 창이 사용
+	obs_properties_t *properties() const;
+
+	bool isMedia() const;
 	void setPaused(bool paused);
 	bool isPaused() const;
+	void restart();
 	int64_t mediaTimeMs() const;
 	int64_t mediaDurationMs() const;
 
@@ -42,16 +68,20 @@ public:
 	void setVolume(float mul);
 	bool isMuted() const;
 	void setMuted(bool muted);
-	// 오디오가 있는 입력인지 (색상 소스 등은 false)
+	// 오디오가 있는 입력인지 (색상·이미지 등은 false)
 	bool hasAudio() const;
 
 private:
-	Input(int number, std::string name, Kind kind, obs_source_t *source);
+	Input(int number, std::string name, Kind kind, obs_source_t *content);
+	void placeContent();
 
 	int number_;
 	std::string name_;
 	Kind kind_;
-	OBSSourceAutoRelease source_; // 생성 시 받은 참조 1개를 소유
+	bool favorite_ = false;
+	OBSSourceAutoRelease content_; // 생성 시 받은 참조 1개를 소유
+	obs_scene_t *scene_ = nullptr;  // 소유 (소멸자에서 obs_scene_release)
+	obs_sceneitem_t *item_ = nullptr; // 장면이 소유 (빌린 포인터)
 };
 
 } // namespace goyo::core

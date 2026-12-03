@@ -19,5 +19,21 @@
     <file>icons/maximize.svg</file>
     <file>icons/close.svg</file>
     <file>icons/colorbars.svg</file>
+    <file>icons/camera.svg</file>
+    <file>icons/phone.svg</file>
+    <file>icons/film.svg</file>
+    <file>icons/image.svg</file>
+    <file>icons/text.svg</file>
+    <file>icons/star.svg</file>
+    <file>icons/plus.svg</file>
+    <file>icons/search.svg</file>
+    <file>icons/x.svg</file>
+    <file>icons/broadcast.svg</file>
+    <file>icons/replay.svg</file>
+    <file>icons/playlist.svg</file>
+    <file>icons/macro.svg</file>
+    <file>icons/srt.svg</file>
+    <file>icons/palette.svg</file>
+    <file>icons/record.svg</file>
   </qresource>
 </RCC>

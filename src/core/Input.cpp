@@ -1,101 +1,276 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/Input.h"
 
+#include <cstring>
+
 namespace goyo::core {
 
-Input::Input(int number, std::string name, Kind kind, obs_source_t *source)
+namespace {
+
+struct KindInfo {
+	Input::Kind kind;
+	const char *key;
+	const char *sourceId;
+	Input::Category category;
+};
+
+// SRT 수신은 ffmpeg_source의 네트워크 입력(listener 모드)으로 받는다
+constexpr KindInfo kKinds[] = {
+	{Input::Kind::Camera, "camera", "macos-avcapture", Input::Category::Camera},
+	{Input::Kind::Screen, "screen", "screen_capture", Input::Category::Media},
+	{Input::Kind::Media, "media", "ffmpeg_source", Input::Category::Media},
+	{Input::Kind::Image, "image", "image_source", Input::Category::Media},
+	{Input::Kind::Title, "title", "text_ft2_source_v2", Input::Category::Title},
+	{Input::Kind::Srt, "srt", "ffmpeg_source", Input::Category::Mobile},
+	{Input::Kind::Color, "color", "color_source_v3", Input::Category::Other},
+};
+
+const KindInfo &infoOf(Input::Kind kind)
+{
+	for (const KindInfo &info : kKinds)
+		if (info.kind == kind)
+			return info;
+	return kKinds[0];
+}
+
+void canvasSize(uint32_t &cx, uint32_t &cy)
+{
+	obs_video_info ovi = {};
+	if (obs_get_video_info(&ovi)) {
+		cx = ovi.base_width;
+		cy = ovi.base_height;
+	} else {
+		cx = 1920;
+		cy = 1080;
+	}
+}
+
+} // namespace
+
+const char *Input::sourceIdFor(Kind kind)
+{
+	return infoOf(kind).sourceId;
+}
+
+const char *Input::kindKey(Kind kind)
+{
+	return infoOf(kind).key;
+}
+
+bool Input::kindFromKey(const char *key, Kind &kind)
+{
+	if (!key)
+		return false;
+	for (const KindInfo &info : kKinds) {
+		if (std::strcmp(info.key, key) == 0) {
+			kind = info.kind;
+			return true;
+		}
+	}
+	return false;
+}
+
+Input::Category Input::categoryOf(Kind kind)
+{
+	return infoOf(kind).category;
+}
+
+obs_data_t *Input::defaultSettings(Kind kind)
+{
+	obs_data_t *s = obs_data_create();
+	switch (kind) {
+	case Kind::Media:
+		obs_data_set_bool(s, "is_local_file", true);
+		obs_data_set_bool(s, "looping", true);
+		// vMix처럼 프로그램에 올라갈 때 처음부터 다시 재생하지 않고, 화면에 없어도 계속 연다
+		obs_data_set_bool(s, "restart_on_activate", false);
+		obs_data_set_bool(s, "close_when_inactive", false);
+		break;
+	case Kind::Srt:
+		obs_data_set_bool(s, "is_local_file", false);
+		obs_data_set_string(s, "input", "srt://0.0.0.0:9000?mode=listener");
+		obs_data_set_string(s, "input_format", "mpegts");
+		obs_data_set_int(s, "reconnect_delay_sec", 2);
+		obs_data_set_bool(s, "restart_on_activate", false);
+		obs_data_set_bool(s, "close_when_inactive", false);
+		break;
+	case Kind::Title: {
+		OBSDataAutoRelease font = obs_data_create();
+		obs_data_set_string(font, "face", "Apple SD Gothic Neo");
+		obs_data_set_string(font, "style", "Bold");
+		obs_data_set_int(font, "size", 96);
+		obs_data_set_int(font, "flags", 1); // OBS_FONT_BOLD
+		obs_data_set_obj(s, "font", font);
+		obs_data_set_string(s, "text", "타이틀");
+		obs_data_set_int(s, "color1", 0xFFFFFFFF);
+		obs_data_set_int(s, "color2", 0xFFFFFFFF);
+		obs_data_set_bool(s, "outline", true);
+		obs_data_set_bool(s, "drop_shadow", true);
+		break;
+	}
+	case Kind::Color: {
+		uint32_t cx, cy;
+		canvasSize(cx, cy);
+		obs_data_set_int(s, "color", 0xFF3A2A1E); // 0xAABBGGRR
+		obs_data_set_int(s, "width", cx);
+		obs_data_set_int(s, "height", cy);
+		break;
+	}
+	case Kind::Camera:
+	case Kind::Screen:
+	case Kind::Image:
+		break;
+	}
+	return s;
+}
+
+std::unique_ptr<Input> Input::create(int number, const std::string &name, Kind kind, obs_data_t *settings)
+{
+	OBSDataAutoRelease defaults;
+	if (!settings) {
+		defaults = defaultSettings(kind);
+		settings = defaults;
+	}
+	obs_source_t *content = obs_source_create_private(sourceIdFor(kind), name.c_str(), settings);
+	if (!content)
+		return nullptr;
+	return std::unique_ptr<Input>(new Input(number, name, kind, content));
+}
+
+Input::Input(int number, std::string name, Kind kind, obs_source_t *content)
 	: number_(number),
 	  name_(std::move(name)),
 	  kind_(kind),
-	  source_(source)
+	  content_(content)
 {
+	scene_ = obs_scene_create_private(name_.c_str());
+	item_ = obs_scene_add(scene_, content_);
+	placeContent();
 	// vMix처럼 모든 입력은 항상 "보이는" 상태로 두어 프리뷰·썸네일에서 바로 재생되게 한다.
-	if (source_)
-		obs_source_inc_showing(source_);
+	// 장면에 올리면 하위 소스(내용)까지 함께 보이는 상태가 된다.
+	obs_source_inc_showing(source());
 }
 
 Input::~Input()
 {
-	if (source_) {
-		obs_source_dec_showing(source_);
-		// 이름 있는(공개) 소스이므로 목록에서 빠지도록 remove 후 참조 해제 (OBSSourceAutoRelease)
-		obs_source_remove(source_);
+	obs_source_dec_showing(source());
+	// 장면이 해제되면 장면 항목이 가진 내용 소스 참조도 해제된다. 내 참조는 content_가 해제
+	obs_scene_release(scene_);
+	scene_ = nullptr;
+	item_ = nullptr;
+}
+
+void Input::placeContent()
+{
+	if (!item_)
+		return;
+	uint32_t cx, cy;
+	canvasSize(cx, cy);
+
+	if (kind_ == Kind::Title) {
+		// 타이틀: 원래 크기 그대로, 화면 아래쪽 가운데 (로워서드 위치)
+		obs_sceneitem_set_bounds_type(item_, OBS_BOUNDS_NONE);
+		obs_sceneitem_set_alignment(item_, OBS_ALIGN_BOTTOM);
+		vec2 pos;
+		vec2_set(&pos, float(cx) * 0.5f, float(cy) * 0.9f);
+		obs_sceneitem_set_pos(item_, &pos);
+		return;
 	}
+
+	// 나머지: OBS의 "화면에 맞춤"과 같이 비율 유지하며 캔버스 안에 가운데 정렬
+	vec2 pos;
+	vec2_set(&pos, 0.0f, 0.0f);
+	obs_sceneitem_set_pos(item_, &pos);
+	obs_sceneitem_set_alignment(item_, OBS_ALIGN_LEFT | OBS_ALIGN_TOP);
+	obs_sceneitem_set_bounds_type(item_, OBS_BOUNDS_SCALE_INNER);
+	obs_sceneitem_set_bounds_alignment(item_, OBS_ALIGN_CENTER);
+	vec2 bounds;
+	vec2_set(&bounds, float(cx), float(cy));
+	obs_sceneitem_set_bounds(item_, &bounds);
 }
 
-std::unique_ptr<Input> Input::createColor(int number, const std::string &name, uint32_t color)
+void Input::setName(const std::string &name)
 {
-	OBSDataAutoRelease settings = obs_data_create();
-	obs_data_set_int(settings, "color", color);
-	obs_data_set_int(settings, "width", 1920);
-	obs_data_set_int(settings, "height", 1080);
-
-	obs_source_t *source = obs_source_create("color_source_v3", name.c_str(), settings, nullptr);
-	if (!source)
-		return nullptr;
-	return std::unique_ptr<Input>(new Input(number, name, Kind::Color, source));
+	name_ = name;
+	obs_source_set_name(content_, name.c_str());
+	obs_source_set_name(source(), name.c_str());
 }
 
-std::unique_ptr<Input> Input::createMedia(int number, const std::string &name, const std::string &path, bool loop)
+obs_data_t *Input::settings() const
 {
-	OBSDataAutoRelease settings = obs_data_create();
-	obs_data_set_bool(settings, "is_local_file", true);
-	obs_data_set_string(settings, "local_file", path.c_str());
-	obs_data_set_bool(settings, "looping", loop);
-	// vMix처럼 프로그램에 올라갈 때 처음부터 다시 재생하지 않는다
-	obs_data_set_bool(settings, "restart_on_activate", false);
-	obs_data_set_bool(settings, "close_when_inactive", false);
+	return obs_source_get_settings(content_);
+}
 
-	obs_source_t *source = obs_source_create("ffmpeg_source", name.c_str(), settings, nullptr);
-	if (!source)
-		return nullptr;
-	return std::unique_ptr<Input>(new Input(number, name, Kind::Media, source));
+void Input::updateSettings(obs_data_t *settings)
+{
+	obs_source_update(content_, settings);
+}
+
+void Input::resetSettings(obs_data_t *settings)
+{
+	obs_source_reset_settings(content_, settings);
+}
+
+obs_properties_t *Input::properties() const
+{
+	return obs_source_properties(content_);
+}
+
+bool Input::isMedia() const
+{
+	return (obs_source_get_output_flags(content_) & OBS_SOURCE_CONTROLLABLE_MEDIA) != 0;
 }
 
 void Input::setPaused(bool paused)
 {
 	if (isMedia())
-		obs_source_media_play_pause(source_, paused);
+		obs_source_media_play_pause(content_, paused);
 }
 
 bool Input::isPaused() const
 {
-	return isMedia() && obs_source_media_get_state(source_) == OBS_MEDIA_STATE_PAUSED;
+	return isMedia() && obs_source_media_get_state(content_) == OBS_MEDIA_STATE_PAUSED;
+}
+
+void Input::restart()
+{
+	if (isMedia())
+		obs_source_media_restart(content_);
 }
 
 int64_t Input::mediaTimeMs() const
 {
-	return isMedia() ? obs_source_media_get_time(source_) : 0;
+	return isMedia() ? obs_source_media_get_time(content_) : 0;
 }
 
 int64_t Input::mediaDurationMs() const
 {
-	return isMedia() ? obs_source_media_get_duration(source_) : 0;
+	return isMedia() ? obs_source_media_get_duration(content_) : 0;
 }
 
 float Input::volume() const
 {
-	return obs_source_get_volume(source_);
+	return obs_source_get_volume(content_);
 }
 
 void Input::setVolume(float mul)
 {
-	obs_source_set_volume(source_, mul);
+	obs_source_set_volume(content_, mul);
 }
 
 bool Input::isMuted() const
 {
-	return obs_source_muted(source_);
+	return obs_source_muted(content_);
 }
 
 void Input::setMuted(bool muted)
 {
-	obs_source_set_muted(source_, muted);
+	obs_source_set_muted(content_, muted);
 }
 
 bool Input::hasAudio() const
 {
-	return (obs_source_get_output_flags(source_) & OBS_SOURCE_AUDIO) != 0;
+	return (obs_source_get_output_flags(content_) & OBS_SOURCE_AUDIO) != 0;
 }
 
 } // namespace goyo::core

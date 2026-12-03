@@ -142,6 +142,22 @@ void Switcher::forgetInput(Input *input)
 	notify();
 }
 
+void Switcher::restore(Input *program, Input *preview)
+{
+	transitioning_ = false;
+	manualActive_ = false;
+	manualPos_ = 0.0f;
+	black_ = false;
+	goingBlack_ = false;
+	pending_ = nullptr;
+	beforeBlack_ = nullptr;
+	program_ = program;
+	preview_ = preview;
+	if (current_)
+		obs_transition_set(current_, program_ ? program_->source() : nullptr);
+	notify();
+}
+
 void Switcher::cut()
 {
 	if (isTransitioning() || !preview_ || !current_)

@@ -6,6 +6,8 @@
 #include <QWidget>
 
 class QButtonGroup;
+class QMenu;
+class QToolButton;
 
 namespace goyo::ui {
 
@@ -15,12 +17,26 @@ class TopBar : public QWidget {
 public:
 	explicit TopBar(QWidget *parent = nullptr);
 
+	// 프로젝트 이름 표시 (modified면 뒤에 •)
+	void setProjectName(const QString &name, bool modified);
+	// 프로젝트 선택 메뉴의 최근 프로젝트 목록
+	void setRecentProjects(const QStringList &paths);
+
+signals:
+	void newRequested();
+	void openRequested();
+	void saveRequested();
+	void saveAsRequested();
+	void recentRequested(const QString &path);
+
 protected:
 	void mouseDoubleClickEvent(QMouseEvent *event) override;
 	void mousePressEvent(QMouseEvent *event) override;
 
 private:
 	QButtonGroup *tabs_ = nullptr;
+	QToolButton *project_ = nullptr;
+	QMenu *projectMenu_ = nullptr;
 };
 
 } // namespace goyo::ui

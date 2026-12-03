@@ -33,6 +33,8 @@ add_library(goyo-core STATIC
   src/core/MainThread.h
   src/core/ObsCore.cpp
   src/core/ObsCore.h
+  src/core/Overlays.cpp
+  src/core/Overlays.h
   src/core/Studio.cpp
   src/core/Studio.h
   src/core/Switcher.cpp
@@ -48,14 +50,22 @@ set_target_properties(goyo-core PROPERTIES AUTOMOC OFF)
 add_executable(GoyoLiveStudio MACOSX_BUNDLE
   resources/goyo.qrc
   src/main.cpp
+  src/ui/BottomToolbar.cpp
+  src/ui/BottomToolbar.h
   src/ui/DisplayWidget.cpp
   src/ui/DisplayWidget.h
+  src/ui/InputPanel.cpp
+  src/ui/InputPanel.h
+  src/ui/InputTile.cpp
+  src/ui/InputTile.h
   src/ui/LevelMeter.cpp
   src/ui/LevelMeter.h
   src/ui/MainWindow.cpp
   src/ui/MainWindow.h
   src/ui/MonitorPanel.cpp
   src/ui/MonitorPanel.h
+  src/ui/PropertiesDialog.cpp
+  src/ui/PropertiesDialog.h
   src/ui/Theme.cpp
   src/ui/Theme.h
   src/ui/TopBar.cpp
