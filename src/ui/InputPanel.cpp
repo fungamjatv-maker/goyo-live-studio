@@ -63,6 +63,9 @@ InputPanel::InputPanel(core::Studio &studio, QWidget *parent) : QWidget(parent),
 			b->setToolTip(QStringLiteral("검색: 이름에 검색어가 들어간 입력만 보기"));
 		} else if (i == 0) {
 			b->setProperty("tag", QStringLiteral("all"));
+			// 회색 전체 탭은 기본으로 "전체" 글자를 보인다
+			b->setText(QStringLiteral("전체"));
+			b->setProperty("named", true);
 			b->setToolTip(QStringLiteral("전체 입력 보기 (타일을 여기에 놓으면 분류 해제)"));
 		} else {
 			const auto tag = core::Input::ColorTag(i);
