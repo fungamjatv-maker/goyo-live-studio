@@ -1,0 +1,66 @@
+# GOYO LIVE STUDIO
+# SPDX-License-Identifier: GPL-2.0-or-later
+cmake_minimum_required(VERSION 3.28)
+
+project(GoyoLiveStudio VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "빌드 구성" FORCE)
+endif()
+
+if(APPLE)
+  set(CMAKE_OSX_DEPLOYMENT_TARGET 13.0 CACHE STRING "최소 macOS 버전")
+  if(NOT CMAKE_OSX_ARCHITECTURES)
+    set(CMAKE_OSX_ARCHITECTURES arm64)
+  endif()
+endif()
+
+include(cmake/GoyoObs.cmake)
+
+find_package(Qt6 REQUIRED COMPONENTS Widgets)
+
+# ---- core: libobs 위의 엔진 계층 (Qt UI에 의존하지 않음) ----
+add_library(goyo-core STATIC
+  src/core/ObsCore.cpp
+  src/core/ObsCore.h
+)
+target_include_directories(goyo-core PUBLIC src)
+target_link_libraries(goyo-core PUBLIC OBS::libobs)
+set_target_properties(goyo-core PROPERTIES AUTOMOC OFF)
+
+# ---- ui + 앱 ----
+add_executable(GoyoLiveStudio MACOSX_BUNDLE
+  src/main.cpp
+  src/ui/MainWindow.cpp
+  src/ui/MainWindow.h
+)
+target_link_libraries(GoyoLiveStudio PRIVATE goyo-core Qt6::Widgets)
+
+if(APPLE)
+  set_target_properties(GoyoLiveStudio PROPERTIES
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/macos/Info.plist.in"
+    MACOSX_BUNDLE_GUI_IDENTIFIER "studio.goyo.live"
+    MACOSX_BUNDLE_BUNDLE_NAME "GOYO LIVE STUDIO"
+    MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+    MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+    BUILD_WITH_INSTALL_RPATH ON
+    INSTALL_RPATH "@executable_path/../Frameworks"
+  )
+  # OBS 런타임(libobs, 플러그인, 의존 라이브러리, Qt)을 번들에 넣는다
+  add_custom_command(TARGET GoyoLiveStudio POST_BUILD
+    COMMAND "${CMAKE_COMMAND}"
+      "-DAPP_BUNDLE=$<TARGET_BUNDLE_DIR:GoyoLiveStudio>"
+      "-DOBS_BUILD_DIR=${GOYO_OBS_BUILD_DIR}"
+      "-DOBS_CONFIG=${GOYO_OBS_CONFIG}"
+      "-DOBS_DEPS_DIR=${GOYO_OBS_DEPS_DIR}"
+      "-DQT_DEPS_DIR=${GOYO_QT_DEPS_DIR}"
+      "-DQT_CONF=${CMAKE_SOURCE_DIR}/cmake/macos/qt.conf"
+      -P "${CMAKE_SOURCE_DIR}/cmake/macos/BundleObs.cmake"
+    COMMENT "OBS 런타임을 앱 번들에 복사"
+    VERBATIM
+  )
+endif()
