@@ -62,6 +62,7 @@ add_library(goyo-core STATIC
   src/core/Switcher.h
   src/core/VideoMonitor.cpp
   src/core/VideoMonitor.h
+  src/core/DeviceVolume.h
 )
 target_include_directories(goyo-core PUBLIC src)
 # NDI SDK 헤더 (MIT, 런타임은 실행 중에 찾아 연다: D-029)
@@ -69,11 +70,14 @@ target_include_directories(goyo-core PRIVATE external/ndi/include)
 target_link_libraries(goyo-core PUBLIC OBS::libobs)
 # 스트림 키 보관: macOS 키체인 / Windows 자격 증명 관리자 (D-025)
 if(APPLE)
-  target_sources(goyo-core PRIVATE src/core/SecretStore_mac.cpp src/core/Performance_mac.cpp)
-  target_link_libraries(goyo-core PRIVATE "-framework Security" "-framework CoreFoundation" "-framework IOKit")
+  target_sources(goyo-core PRIVATE src/core/SecretStore_mac.cpp src/core/Performance_mac.cpp
+                                     src/core/DeviceVolume_mac.cpp)
+  target_link_libraries(goyo-core PRIVATE "-framework Security" "-framework CoreFoundation" "-framework IOKit"
+                                          "-framework CoreAudio" "-framework AudioToolbox")
 elseif(WIN32)
-  target_sources(goyo-core PRIVATE src/core/SecretStore_win.cpp src/core/Performance_win.cpp)
-  target_link_libraries(goyo-core PRIVATE Advapi32 pdh)
+  target_sources(goyo-core PRIVATE src/core/SecretStore_win.cpp src/core/Performance_win.cpp
+                                     src/core/DeviceVolume_win.cpp)
+  target_link_libraries(goyo-core PRIVATE Advapi32 pdh Ole32)
 endif()
 set_target_properties(goyo-core PROPERTIES AUTOMOC OFF)
 

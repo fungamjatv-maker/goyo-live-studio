@@ -437,3 +437,17 @@
   끄면 BUS A·B와 헤드폰도 함께 조용해진다. 버튼 툴팁에 적어 둔다. 프로젝트에 "master_muted"로 저장.
 - "i": vMix 설명서에 이 버튼 설명이 없어 기능은 우리가 정했다. 누르면 작은 창으로 오디오 상태를 보여 준다
   (샘플레이트·채널·MASTER 볼륨/꺼짐·싱크 보정·헤드폰 장치·오디오 입력 수/꺼진 수·솔로 입력·트랙 번호). 바깥을 누르면 닫힌다.
+
+## D-036 헤드폰 볼륨 다이얼
+- vMix처럼 MASTER 맨 아래 줄, 헤드폰 장치 버튼 옆에 둥근 다이얼 (0~100%, 초록 호 = 현재 값, 끌거나 휠로 돌림).
+- libobs에는 모니터링 전용 볼륨이 없다: 모니터링(coreaudio-output.c / wasapi-output.c)은 소스 볼륨(user_volume)을 그대로 곱하고,
+  녹화·송출 믹스도 같은 값을 쓴다. 필터도 둘 다에 걸린다. libobs를 고칠 수 없으므로
+  **헤드폰으로 고른 장치 자체의 볼륨**을 바꾼다 (`core/DeviceVolume`):
+  - macOS: CoreAudio UID → AudioDeviceID (kAudioHardwarePropertyTranslateUIDToDevice), 가상 메인 볼륨
+    (kAudioHardwareServiceDeviceProperty_VirtualMainVolume). "default" = 시스템 기본 출력.
+  - Windows: WASAPI 엔드포인트 id → IMMDevice → IAudioEndpointVolume::SetMasterVolumeLevelScalar.
+- 결과: 같은 장치를 쓰는 다른 프로그램 소리도 함께 바뀐다 (툴팁에 적음). 헤드폰 전용 장치를 쓰는 보통의 운영에서는 문제 없음.
+  나중에 우리 코드로 헤드폰 믹스를 따로 만들면(소스 오디오 콜백 + 자체 출력) 이 방식을 바꾼다.
+- 값은 장치 상태라 프로젝트에 저장하지 않고, 1초마다 장치에서 다시 읽는다 (시스템 볼륨 키로 바꿔도 다이얼이 따라감).
+  헤드폰을 안 골랐거나 장치가 볼륨 조절을 지원하지 않으면 흐리게.
+- 확인: macOS에서 기본 장치·UID로 읽기, 같은 값 다시 쓰기, 없는 장치 실패. Windows 코드는 빌드·실행 확인 전.

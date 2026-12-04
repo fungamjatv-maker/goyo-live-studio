@@ -2,6 +2,7 @@
 #include "ui/AudioMixerPanel.h"
 
 #include "core/AudioMeter.h"
+#include "core/DeviceVolume.h"
 #include "core/Input.h"
 #include "core/Studio.h"
 #include "ui/LevelMeter.h"
@@ -11,6 +12,7 @@
 #include <obs.h>
 
 #include <QButtonGroup>
+#include <QDial>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
@@ -226,6 +228,50 @@ QString panText(int v)
 		.arg(d < 0 ? QStringLiteral("왼쪽") : QStringLiteral("오른쪽"))
 		.arg(std::abs(d) * 2);
 }
+
+// 헤드폰 볼륨 다이얼 (vMix: MASTER 아래 둥근 손잡이). 0~100, 위로 끌거나 휠로 돌린다
+class Knob : public QDial {
+public:
+	explicit Knob(QWidget *parent) : QDial(parent)
+	{
+		setObjectName(QStringLiteral("HeadphoneKnob"));
+		setRange(0, 100);
+		setNotchesVisible(false);
+		setWrapping(false);
+		setFixedSize(22, 22);
+		setFocusPolicy(Qt::NoFocus);
+	}
+
+protected:
+	void paintEvent(QPaintEvent *) override
+	{
+		QPainter p(this);
+		p.setRenderHint(QPainter::Antialiasing);
+		const QRectF r = QRectF(rect()).adjusted(2.5, 2.5, -2.5, -2.5);
+		// 바깥 호: 0 = 왼쪽 아래(225도) ~ 100 = 오른쪽 아래(-45도), 켜진 만큼 초록
+		const double t = double(value() - minimum()) / std::max(1, maximum() - minimum());
+		p.setPen(QPen(QColor(0x0a, 0x0a, 0x0a), 2.0));
+		p.drawArc(r.adjusted(-1.5, -1.5, 1.5, 1.5), 225 * 16, -270 * 16);
+		if (isEnabled() && t > 0.0) {
+			p.setPen(QPen(QColor(0x2f, 0xa3, 0x4a), 2.0));
+			p.drawArc(r.adjusted(-1.5, -1.5, 1.5, 1.5), 225 * 16, int(-270 * 16 * t));
+		}
+		// 손잡이
+		QRadialGradient g(r.center() - QPointF(2, 2), r.width());
+		g.setColorAt(0.0, isEnabled() ? QColor(0x6a, 0x6a, 0x6a) : QColor(0x3a, 0x3a, 0x3a));
+		g.setColorAt(1.0, QColor(0x26, 0x26, 0x26));
+		p.setPen(QPen(QColor(0x4a, 0x4a, 0x4a), 1.0));
+		p.setBrush(g);
+		p.drawEllipse(r.adjusted(1.5, 1.5, -1.5, -1.5));
+		// 표시 선
+		const double a = (225.0 - 270.0 * t) * M_PI / 180.0;
+		const QPointF c = r.center();
+		const double rad = r.width() / 2.0 - 2.0;
+		p.setPen(QPen(isEnabled() ? QColor(0xf0, 0xf0, 0xf0) : QColor(0x70, 0x70, 0x70), 1.6, Qt::SolidLine,
+			      Qt::RoundCap));
+		p.drawLine(c + QPointF(std::cos(a), -std::sin(a)) * rad * 0.25, c + QPointF(std::cos(a), -std::sin(a)) * rad);
+	}
+};
 
 // 페이더 아래 한 줄 (M·A·B 또는 헤드폰). 모든 스트립이 같은 높이라 페이더 길이가 맞는다
 QHBoxLayout *bottomRow(QVBoxLayout *strip, QWidget *parent)
@@ -450,12 +496,9 @@ public:
 		column_->addWidget(mute_);
 		column_->addStretch(1);
 	}
-	// 아래 줄에 버튼 넣기 (MASTER: 헤드폰)
-	void addBottomButton(QToolButton *b)
-	{
-		bottom_->addWidget(b);
-		bottom_->addStretch(1);
-	}
+	// 아래 줄에 넣기 (MASTER: 헤드폰 장치 버튼 · 헤드폰 볼륨 다이얼)
+	void addBottomWidget(QWidget *w) { bottom_->addWidget(w); }
+	void finishBottom() { bottom_->addStretch(1); }
 
 	void refresh()
 	{
@@ -566,7 +609,18 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	connect(hpMenu, &QMenu::aboutToShow, this, [this, hpMenu]() { fillHeadphonesMenu(hpMenu); });
 	headphones_->setMenu(hpMenu);
 	buses_[0]->finishColumn();
-	buses_[0]->addBottomButton(headphones_);
+	buses_[0]->addBottomWidget(headphones_);
+	hpKnob_ = new Knob(buses_[0]);
+	connect(hpKnob_, &QDial::valueChanged, this, [this](int v) {
+		const std::string id = studio_.audio().monitoringDeviceId();
+		if (!id.empty())
+			core::setDeviceVolume(id, float(v) / 100.0f);
+		hpKnob_->setToolTip(QStringLiteral("헤드폰 볼륨 %1%\n헤드폰으로 고른 장치 자체의 볼륨을 바꿉니다 "
+						   "(같은 장치를 쓰는 다른 프로그램 소리도 함께 바뀜)")
+					    .arg(v));
+	});
+	buses_[0]->addBottomWidget(hpKnob_);
+	buses_[0]->finishBottom();
 
 	mixer->addSpacing(4);
 	mixer->addWidget(new SideLabel(QStringLiteral("입력"), mixerPage));
@@ -705,6 +759,9 @@ QString AudioMixerPanel::audioInfoText()
 					      : dbText(audio.masterVolume()));
 	html += row.arg(QStringLiteral("싱크 보정"), QStringLiteral("%1 ms").arg(audio.syncOffsetMs()));
 	html += row.arg(QStringLiteral("헤드폰"), hp ? headphoneName_.toHtmlEscaped() : QStringLiteral("사용 안 함"));
+	if (hp)
+		html += row.arg(QStringLiteral("헤드폰 볼륨"),
+				hpKnob_->isEnabled() ? QStringLiteral("%1%").arg(hpKnob_->value()) : QStringLiteral("조절 안 됨"));
 	html += row.arg(QStringLiteral("오디오 입력"), QStringLiteral("%1개 (꺼짐 %2)").arg(count).arg(muted));
 	html += row.arg(QStringLiteral("솔로"), solo.isEmpty() ? QStringLiteral("없음") : solo.join(QStringLiteral(", ")).toHtmlEscaped());
 	html += row.arg(QStringLiteral("트랙"), QStringLiteral("MASTER 1 · BUS A 2 · BUS B 3"));
@@ -761,6 +818,24 @@ void AudioMixerPanel::setHeadphones(const QString &name, const QString &id)
 	settings.setValue(QString::fromLatin1(kHeadphoneIdKey), id);
 }
 
+void AudioMixerPanel::updateHeadphoneKnob()
+{
+	// 끄는 중에는 장치 값을 다시 읽지 않는다 (손잡이가 튀지 않게)
+	if (hpKnob_->isSliderDown())
+		return;
+	float v = 0.0f;
+	const std::string id = studio_.audio().monitoringDeviceId();
+	const bool ok = !id.empty() && core::getDeviceVolume(id, v);
+	hpKnob_->setEnabled(ok);
+	const QSignalBlocker block(hpKnob_);
+	hpKnob_->setValue(ok ? int(std::lround(v * 100.0f)) : 0);
+	hpKnob_->setToolTip(ok ? QStringLiteral("헤드폰 볼륨 %1%\n헤드폰으로 고른 장치 자체의 볼륨을 바꿉니다 "
+						"(같은 장치를 쓰는 다른 프로그램 소리도 함께 바뀜)")
+				       .arg(hpKnob_->value())
+			       : id.empty() ? QStringLiteral("헤드폰 볼륨: 먼저 헤드폰 장치를 고르세요")
+					    : QStringLiteral("헤드폰 볼륨: 이 장치는 볼륨 조절을 지원하지 않습니다"));
+}
+
 void AudioMixerPanel::updateHeadphonesButton()
 {
 	const bool on = !studio_.audio().monitoringDeviceId().empty();
@@ -771,6 +846,7 @@ void AudioMixerPanel::updateHeadphonesButton()
 		headphones_->setProperty("on", on);
 		repolish(headphones_);
 	}
+	updateHeadphoneKnob();
 }
 
 void AudioMixerPanel::restoreHeadphones()
@@ -785,6 +861,8 @@ void AudioMixerPanel::restoreHeadphones()
 void AudioMixerPanel::refreshOutputs()
 {
 	channelsFull_->refresh();
+	// 헤드폰 장치 볼륨은 다른 곳(시스템 설정·키보드)에서도 바뀌므로 1초마다 다시 읽는다
+	updateHeadphoneKnob();
 }
 
 void AudioMixerPanel::showChannelsTab()
