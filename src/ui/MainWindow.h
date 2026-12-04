@@ -2,15 +2,19 @@
 // 메인 창 (docs/design.png 레이아웃)
 #pragma once
 
+#include "ui/ProjectorWindow.h"
 #include "ui/SoakRunner.h"
 
+#include <QList>
 #include <QMainWindow>
+#include <QPointer>
 
 #include <memory>
 #include <string>
 #include <vector>
 
 class QMenu;
+class QScreen;
 class QTimer;
 
 namespace goyo::core {
@@ -44,6 +48,8 @@ public:
 
 	// 시험용 (--record-for): 녹화를 seconds초 한 뒤 멈추고 앱을 종료한다
 	void startRecordingForTest(int seconds);
+	// 시험용 (--external-test): 외부 출력을 켜고 seconds초 뒤 끄고 앱을 종료한다
+	void startExternalForTest(int seconds);
 
 protected:
 	void closeEvent(QCloseEvent *event) override;
@@ -66,6 +72,21 @@ private:
 	void editRecordSettings();
 	void fillStreamMenu(QMenu *menu);
 	void refreshOutputs();
+
+	// ---- 외부 출력 (7단계, D-028) ----
+	bool externalActive() const;
+	void toggleExternal();
+	void startExternal();
+	void stopExternal();
+	void editExternalSettings();
+	void fillExternalMenu(QMenu *menu);
+	void refreshExternal();
+	// 설정의 화면 (없으면 주 화면이 아닌 첫 화면, 그것도 없으면 nullptr = 창)
+	QScreen *externalScreen() const;
+	ProjectorWindow *openProjector(ProjectorWindow::Kind kind, QScreen *screen);
+	// 화면 목록 + 창으로 (모니터 패널 버튼, 메뉴)
+	void fillProjectorMenu(QMenu *menu, ProjectorWindow::Kind kind);
+	void closeAllProjectors();
 
 	// ---- 프로젝트 파일 ----
 	void newProject();
@@ -96,6 +117,8 @@ private:
 	QTimer *meterTimer_ = nullptr;
 	QTimer *outputsTimer_ = nullptr;
 	int lastRecordState_ = 0;
+	QPointer<ProjectorWindow> externalProjector_; // 외부 출력 버튼이 띄운 프로그램 창
+	QList<QPointer<ProjectorWindow>> projectors_;  // 모든 외부 모니터 창
 
 	QString projectPath_;
 	bool modified_ = false;

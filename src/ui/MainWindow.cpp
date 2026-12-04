@@ -25,6 +25,8 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
@@ -188,6 +190,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 
 	// 녹화·송출 상태 (출력 스레드 시그널 → core가 메인 스레드로 넘겨 호출)
 	studio_->outputs().onChanged = [this]() { refreshOutputs(); };
+	studio_->external().onStateChanged = [this]() { refreshExternal(); };
 
 	// ---- 동작 연결 ----
 	connect(toolbar, &BottomToolbar::addInputRequested, this, &MainWindow::addInput);
@@ -196,6 +199,18 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(toolbar, &BottomToolbar::streamClicked, this, &MainWindow::toggleStreaming);
 	connect(toolbar, &BottomToolbar::streamSettingsRequested, this, [this]() { mixer_->channelList()->editStreamSettings(); });
 	connect(toolbar->streamMenu(), &QMenu::aboutToShow, this, [this]() { fillStreamMenu(toolbar_->streamMenu()); });
+	connect(toolbar, &BottomToolbar::externalClicked, this, &MainWindow::toggleExternal);
+	connect(toolbar, &BottomToolbar::externalSettingsRequested, this, &MainWindow::editExternalSettings);
+	connect(toolbar->externalMenu(), &QMenu::aboutToShow, this, [this]() { fillExternalMenu(toolbar_->externalMenu()); });
+	// 모니터 패널의 외부 모니터 버튼: 화면을 골라 그 모니터의 화면을 띄운다
+	for (MonitorPanel *panel : {preview_, program_}) {
+		const auto kind = panel == program_ ? ProjectorWindow::Kind::Program : ProjectorWindow::Kind::Preview;
+		connect(panel, &MonitorPanel::projectorRequested, this, [this, kind](const QPoint &pos) {
+			QMenu menu(this);
+			fillProjectorMenu(&menu, kind);
+			menu.exec(pos);
+		});
+	}
 	connect(mixer_, &AudioMixerPanel::outputsEdited, this, [this]() {
 		if (!loading_)
 			setModified(true);
@@ -272,6 +287,10 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	QMenu *liveMenu = menuBar()->addMenu(QStringLiteral("방송"));
 	connect(liveMenu, &QMenu::aboutToShow, this, [this, liveMenu]() { fillStreamMenu(liveMenu); });
 	fillStreamMenu(liveMenu);
+	// 외부 출력 (툴바 외부 출력 버튼과 같음)
+	QMenu *externalMenu = menuBar()->addMenu(QStringLiteral("외부 출력"));
+	connect(externalMenu, &QMenu::aboutToShow, this, [this, externalMenu]() { fillExternalMenu(externalMenu); });
+	fillExternalMenu(externalMenu);
 	// 도움말: 로그 폴더 (문제가 생기면 이 파일을 보내 달라고 할 수 있게)
 	QMenu *helpMenu = menuBar()->addMenu(QStringLiteral("도움말"));
 	helpMenu->addAction(QStringLiteral("로그 폴더 열기"), this, []() {
@@ -312,6 +331,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		openProjectFile(options.projectPath);
 	onSwitcherChanged();
 	refreshOutputs();
+	refreshExternal();
 	setModified(false);
 
 	// ---- 장시간 테스트 모드: 창이 뜬 뒤 시작, 끝나면 앱 종료 ----
@@ -339,11 +359,13 @@ MainWindow::~MainWindow()
 	meterTimer_->stop();
 	outputsTimer_->stop();
 	studio_->outputs().onChanged = nullptr;
+	studio_->external().onStateChanged = nullptr;
 	studio_->switcher().onChanged = nullptr;
 	studio_->overlays().onChanged = nullptr;
 	studio_->onInputRemoving = nullptr;
 	studio_->onInputsChanged = nullptr;
 	studio_->onAudioChanged = nullptr;
+	closeAllProjectors(); // 외부 모니터 창의 obs_display와 입력 참조를 먼저 해제
 	delete takeCentralWidget();
 	delete soak_; // 테스트 채널·키 정리 (studio_보다 먼저)
 	soak_ = nullptr;
@@ -384,6 +406,9 @@ void MainWindow::onSwitcherChanged()
 	core::Switcher &sw = studio_->switcher();
 	preview_->setInput(sw.preview());
 	program_->setInput(sw.program());
+	for (const auto &p : projectors_)
+		if (p && p->kind() == ProjectorWindow::Kind::Preview)
+			p->setInput(sw.preview());
 	transitions_->refresh();
 	inputs_->refreshStates();
 	mixer_->refresh(); // AFV 채널의 "소리 나감" 표시
@@ -665,6 +690,27 @@ QString clockText(int64_t startedNs)
 
 } // namespace
 
+void MainWindow::startExternalForTest(int seconds)
+{
+	core::ExternalOutputs::Settings s = studio_->external().settings();
+	s.fullscreenEnabled = true;
+	studio_->external().setSettings(s);
+	startExternal();
+	openProjector(ProjectorWindow::Kind::Preview, nullptr)->move(40, 40);
+	std::string error;
+	const bool deckLink = studio_->external().startDeckLink(error);
+	blog(LOG_INFO, "[test] DeckLink 시작: %s %s", deckLink ? "성공" : "실패", error.c_str());
+	QTimer::singleShot(seconds * 1000, this, [this]() {
+		blog(LOG_INFO, "[test] 외부 출력 창 %lld개, 외부 출력 %s", qlonglong(projectors_.size()),
+		     externalActive() ? "켜짐" : "꺼짐");
+		stopExternal();
+		closeAllProjectors();
+		blog(LOG_INFO, "[test] 외부 출력 끔: %s", externalActive() ? "켜짐" : "꺼짐");
+		setModified(false);
+		QApplication::exit(0);
+	});
+}
+
 void MainWindow::startRecordingForTest(int seconds)
 {
 	std::string error;
@@ -851,6 +897,218 @@ void MainWindow::refreshOutputs()
 					 QStringLiteral("live"), QStringLiteral("눌러서 모든 채널 송출 정지"));
 	} else {
 		toolbar_->setStreamState(QStringLiteral("연결 중…"), QStringLiteral("warn"), QString());
+	}
+}
+
+// ---------------------------------------------------------------- 외부 출력 (7단계, D-028)
+
+bool MainWindow::externalActive() const
+{
+	return externalProjector_ || studio_->external().deckLinkActive();
+}
+
+QScreen *MainWindow::externalScreen() const
+{
+	const QString name = QString::fromStdString(studio_->external().settings().screenName);
+	const QList<QScreen *> screens = QGuiApplication::screens();
+	if (!name.isEmpty()) {
+		for (QScreen *s : screens)
+			if (s->name() == name)
+				return s;
+	}
+	// 자동: 이 창이 있는 화면이 아닌 첫 화면 (운영 화면을 덮지 않게)
+	QScreen *mine = screen();
+	for (QScreen *s : screens)
+		if (s != mine)
+			return s;
+	return nullptr;
+}
+
+ProjectorWindow *MainWindow::openProjector(ProjectorWindow::Kind kind, QScreen *screen)
+{
+	// 같은 화면에 이미 전체화면 창이 있으면 그 창을 닫고 새로 띄운다 (한 화면 = 창 하나)
+	if (screen) {
+		for (const auto &p : projectors_)
+			if (p && p->targetScreen() == screen)
+				p->close();
+	}
+	auto *w = new ProjectorWindow(kind, screen);
+	if (kind == ProjectorWindow::Kind::Preview)
+		w->setInput(studio_->switcher().preview());
+	projectors_.append(w);
+	connect(w, &ProjectorWindow::closed, this, [this, w]() {
+		projectors_.removeAll(w);
+		if (externalProjector_ == w)
+			externalProjector_ = nullptr;
+		refreshExternal();
+	});
+	blog(LOG_INFO, "[external] 외부 모니터 창: %s, %s", kind == ProjectorWindow::Kind::Program ? "프로그램" : "프리뷰",
+	     screen ? ProjectorWindow::screenLabel(screen).toUtf8().constData() : "창");
+	return w;
+}
+
+void MainWindow::closeAllProjectors()
+{
+	const auto list = projectors_;
+	projectors_.clear();
+	externalProjector_ = nullptr;
+	for (const auto &p : list)
+		delete p.data();
+}
+
+void MainWindow::fillProjectorMenu(QMenu *menu, ProjectorWindow::Kind kind)
+{
+	const QList<QScreen *> screens = QGuiApplication::screens();
+	for (QScreen *s : screens) {
+		QString label = QStringLiteral("전체화면: %1").arg(ProjectorWindow::screenLabel(s));
+		if (s == screen())
+			label += QStringLiteral(" — 이 창이 있는 화면");
+		menu->addAction(label, this, [this, kind, s]() { openProjector(kind, s); });
+	}
+	menu->addAction(QStringLiteral("창으로 띄우기"), this, [this, kind]() { openProjector(kind, nullptr); });
+	bool any = false;
+	for (const auto &p : projectors_)
+		any = any || (p && p->kind() == kind);
+	if (any) {
+		menu->addSeparator();
+		menu->addAction(kind == ProjectorWindow::Kind::Program ? QStringLiteral("프로그램 출력 창 모두 닫기")
+								       : QStringLiteral("프리뷰 출력 창 모두 닫기"),
+				this, [this, kind]() {
+					const auto list = projectors_;
+					for (const auto &p : list)
+						if (p && p->kind() == kind)
+							p->close();
+				});
+	}
+}
+
+void MainWindow::toggleExternal()
+{
+	if (externalActive())
+		stopExternal();
+	else
+		startExternal();
+}
+
+void MainWindow::startExternal()
+{
+	const core::ExternalOutputs::Settings &s = studio_->external().settings();
+	if (!s.fullscreenEnabled && !s.deckLinkEnabled) {
+		QMessageBox::information(this, QStringLiteral("외부 출력"),
+					 QStringLiteral("켜진 외부 출력이 없습니다. 외부 출력 설정에서 고르세요."));
+		editExternalSettings();
+		return;
+	}
+	if (s.fullscreenEnabled && !externalProjector_)
+		externalProjector_ = openProjector(ProjectorWindow::Kind::Program, externalScreen());
+	if (s.deckLinkEnabled && !studio_->external().deckLinkActive()) {
+		std::string error;
+		if (!studio_->external().startDeckLink(error))
+			QMessageBox::warning(this, QStringLiteral("외부 출력"),
+					     QStringLiteral("DeckLink 출력을 시작하지 못했습니다.\n%1").arg(QString::fromStdString(error)));
+	}
+	// 전체화면 창이 앞으로 나와도 조작은 이 창에서 계속하게
+	activateWindow();
+	refreshExternal();
+}
+
+void MainWindow::stopExternal()
+{
+	if (externalProjector_)
+		externalProjector_->close();
+	studio_->external().stopDeckLink();
+	refreshExternal();
+}
+
+void MainWindow::editExternalSettings()
+{
+	ExternalOutputDialog dialog(studio_->external(), this);
+	if (dialog.exec() == QDialog::Accepted) {
+		setModified(true);
+		// 켜져 있는 전체화면 출력은 바뀐 화면으로 옮긴다
+		const core::ExternalOutputs::Settings &s = studio_->external().settings();
+		if (externalProjector_) {
+			if (!s.fullscreenEnabled) {
+				externalProjector_->close();
+			} else if (QScreen *target = externalScreen(); target && target != externalProjector_->targetScreen()) {
+				externalProjector_->showOnScreen(target);
+			}
+		}
+		refreshExternal();
+	}
+}
+
+void MainWindow::fillExternalMenu(QMenu *menu)
+{
+	menu->clear();
+	core::ExternalOutputs &ext = studio_->external();
+	const core::ExternalOutputs::Settings &s = ext.settings();
+	menu->addAction(externalActive() ? QStringLiteral("외부 출력 끄기") : QStringLiteral("외부 출력 켜기"), this,
+			&MainWindow::toggleExternal);
+	menu->addSeparator();
+
+	// 출력별 켜기·끄기
+	QScreen *target = externalScreen();
+	QAction *fs = menu->addAction(
+		QStringLiteral("전체화면 출력 — %1")
+			.arg(target ? ProjectorWindow::screenLabel(target) : QStringLiteral("두 번째 화면 없음 (창으로)")),
+		this, [this]() {
+			if (externalProjector_)
+				externalProjector_->close();
+			else
+				externalProjector_ = openProjector(ProjectorWindow::Kind::Program, externalScreen());
+			refreshExternal();
+		});
+	fs->setCheckable(true);
+	fs->setChecked(externalProjector_ != nullptr);
+
+	const bool deckLinkReady = core::ExternalOutputs::deckLinkAvailable() && !s.deviceHash.empty();
+	QAction *dl = menu->addAction(
+		deckLinkReady ? QStringLiteral("DeckLink 출력 — %1").arg(QString::fromStdString(s.deviceName))
+			      : QStringLiteral("DeckLink 출력 (설정 필요)"),
+		this, [this]() {
+			core::ExternalOutputs &e = studio_->external();
+			if (e.deckLinkActive()) {
+				e.stopDeckLink();
+				return;
+			}
+			std::string error;
+			if (!e.startDeckLink(error))
+				QMessageBox::warning(this, QStringLiteral("외부 출력"),
+						     QStringLiteral("DeckLink 출력을 시작하지 못했습니다.\n%1")
+							     .arg(QString::fromStdString(error)));
+		});
+	dl->setCheckable(true);
+	dl->setChecked(ext.deckLinkActive());
+	dl->setEnabled(deckLinkReady || ext.deckLinkActive());
+
+	menu->addSeparator();
+	fillProjectorMenu(menu->addMenu(QStringLiteral("프로그램 화면 띄우기")), ProjectorWindow::Kind::Program);
+	fillProjectorMenu(menu->addMenu(QStringLiteral("프리뷰 화면 띄우기")), ProjectorWindow::Kind::Preview);
+	menu->addSeparator();
+	menu->addAction(QStringLiteral("외부 출력 설정…"), this, &MainWindow::editExternalSettings);
+}
+
+void MainWindow::refreshExternal()
+{
+	if (!toolbar_)
+		return;
+	core::ExternalOutputs &ext = studio_->external();
+	QStringList parts;
+	if (externalProjector_)
+		parts << (externalProjector_->targetScreen()
+				  ? QStringLiteral("전체화면 %1").arg(ProjectorWindow::screenLabel(externalProjector_->targetScreen()))
+				  : QStringLiteral("창"));
+	if (ext.deckLinkActive())
+		parts << QStringLiteral("DeckLink %1").arg(QString::fromStdString(ext.settings().deviceName));
+	if (parts.isEmpty()) {
+		QString tip = QStringLiteral("눌러서 외부 출력 켜기");
+		if (!ext.deckLinkError().empty())
+			tip += QStringLiteral("\n마지막 DeckLink 오류: %1").arg(QString::fromStdString(ext.deckLinkError()));
+		toolbar_->setExternalState(QStringLiteral("외부 출력"), QString(), tip);
+	} else {
+		toolbar_->setExternalState(QStringLiteral("외부 출력 중"), QStringLiteral("live"),
+					   QStringLiteral("눌러서 끄기\n%1").arg(parts.join(QStringLiteral("\n"))));
 	}
 }
 

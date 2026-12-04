@@ -44,7 +44,6 @@ struct AudioDelay {
 	size_t delayFrames = 0;
 	size_t channels = 2;
 	std::vector<std::deque<float>> fifo;
-	std::vector<std::vector<float>> out; // 다음 filter_audio 호출까지 유효해야 함 (libobs 규칙)
 
 	void configure(obs_data_t *settings)
 	{
@@ -54,7 +53,6 @@ struct AudioDelay {
 		const size_t frames = size_t(std::max<long long>(0, obs_data_get_int(settings, "delay_ms"))) * rate / 1000;
 		std::lock_guard lock(mutex);
 		fifo.resize(channels);
-		out.resize(channels);
 		for (auto &q : fifo) {
 			// 늘리면 앞에 무음을 더하고, 줄이면 앞쪽을 버린다
 			while (q.size() < frames)
@@ -71,16 +69,15 @@ struct AudioDelay {
 		if (delayFrames == 0)
 			return audio;
 		for (size_t c = 0; c < channels && audio->data[c]; ++c) {
+			// 제자리 처리: audio->data는 소스가 bmalloc으로 가진 버퍼라 포인터를 바꾸면 안 된다
+			// (obs-source.c가 나중에 bfree/재할당함)
 			auto *samples = reinterpret_cast<float *>(audio->data[c]);
 			auto &q = fifo[c];
-			auto &o = out[c];
-			o.resize(audio->frames);
 			for (uint32_t i = 0; i < audio->frames; ++i) {
 				q.push_back(samples[i]);
-				o[i] = q.front();
+				samples[i] = q.front();
 				q.pop_front();
 			}
-			audio->data[c] = reinterpret_cast<uint8_t *>(o.data());
 		}
 		return audio;
 	}

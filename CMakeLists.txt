@@ -31,6 +31,8 @@ add_library(goyo-core STATIC
   src/core/AudioMeter.h
   src/core/Input.cpp
   src/core/Input.h
+  src/core/ExternalOutputs.cpp
+  src/core/ExternalOutputs.h
   src/core/Logging.cpp
   src/core/Logging.h
   src/core/MainThread.h
@@ -92,6 +94,8 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/MainWindow.h
   src/ui/MonitorPanel.cpp
   src/ui/MonitorPanel.h
+  src/ui/ProjectorWindow.cpp
+  src/ui/ProjectorWindow.h
   src/ui/PropertiesDialog.cpp
   src/ui/PropertiesDialog.h
   src/ui/Theme.cpp

@@ -43,6 +43,8 @@ signals:
 	void inputDropped(int number);
 	// 파일을 이 모니터에 끌어다 놓음
 	void filesDropped(const QStringList &paths);
+	// 외부 모니터 출력 버튼 (메뉴를 띄울 위치)
+	void projectorRequested(const QPoint &globalPos);
 
 protected:
 	void dragEnterEvent(QDragEnterEvent *event) override;

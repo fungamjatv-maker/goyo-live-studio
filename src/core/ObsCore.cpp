@@ -35,7 +35,7 @@ constexpr const char *kGraphicsModule = "libobs-opengl.so";
 constexpr const char *kCoreModules[] = {
 	"coreaudio-encoder", "image-source",    "mac-avcapture",   "mac-avcapture-legacy", "mac-capture",
 	"mac-videotoolbox",  "obs-ffmpeg",      "obs-filters",     "obs-outputs",          "obs-transitions",
-	"obs-x264",          "rtmp-services",   "text-freetype2",
+	"obs-x264",          "rtmp-services",   "text-freetype2",  "decklink", // DeckLink: 드라이버가 없으면 스스로 로드 안 됨
 	// Windows용 (해당 플랫폼에서만 빌드됨)
 	"win-capture",       "win-dshow",       "win-wasapi",      "obs-nvenc",            "obs-qsv11",
 	"obs-text",

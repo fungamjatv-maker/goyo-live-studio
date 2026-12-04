@@ -606,6 +606,7 @@ QLabel#StatusItem[tone="bad"], QLabel#StatusFormat[tone="bad"], QLabel#StatusDot
 QPushButton#StreamButton { color: #e6dcff; }
 QPushButton#RecordButton[tone="live"] { background-color: #8e1f24; color: #ffffff; font-weight: 700; }
 QPushButton#StreamButton[tone="live"] { background-color: #5b2bd6; color: #ffffff; font-weight: 700; }
+QPushButton#ExternalButton[tone="live"] { background-color: #1f6f4a; color: #ffffff; font-weight: 700; }
 QPushButton#RecordButton[tone="warn"], QPushButton#StreamButton[tone="warn"] {
 	background-color: #6b4a10; color: #ffffff; font-weight: 700;
 }

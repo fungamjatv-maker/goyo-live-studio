@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// 외부 출력 (7단계, D-028): 전체화면 출력 설정 + Blackmagic DeckLink 출력.
+// - 전체화면 출력 창은 UI(ProjectorWindow)가 만든다. 여기서는 어느 화면에 띄울지 설정만 보관한다.
+// - DeckLink: OBS 공식 decklink 플러그인의 "decklink_output" 출력을 쓴다. 영상 공급 방식은
+//   OBS의 decklink-output-ui 플러그인과 같다: 메인 렌더가 끝날 때(obs_add_main_rendered_callback)
+//   프로그램 화면 텍스처를 장치 모드 크기의 BGRA로 그려 스테이지 표면 3개로 읽어 오고,
+//   별도 video_output 큐에 넣는다. 소리는 obs_get_audio() (MASTER와 같은 믹스, 트랙 1)
+// - DeckLink 드라이버(Desktop Video)가 없으면 decklink 모듈이 로드되지 않으므로 available()이 false
+// 모든 공개 함수는 메인 스레드에서 호출한다.
+#pragma once
+
+#include "core/MainThread.h"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace goyo::core {
+
+class ExternalOutputs {
+public:
+	struct Settings {
+		// 전체화면 출력
+		bool fullscreenEnabled = true;
+		std::string screenName; // QScreen::name(). 비면 주 화면이 아닌 첫 화면
+		// DeckLink
+		bool deckLinkEnabled = false;
+		std::string deviceHash, deviceName;
+		int64_t modeId = -1;
+		std::string modeName;
+		int keyer = 0; // 0 끔, 1 외부, 2 내부 (decklink 플러그인 값)
+	};
+
+	struct DeckLinkMode {
+		int64_t id = 0;
+		std::string name;
+	};
+	struct DeckLinkDevice {
+		std::string hash, name;
+		std::vector<DeckLinkMode> modes; // 지금 프로젝트 fps와 같은 모드만 (플러그인 규칙)
+		std::vector<std::pair<int, std::string>> keyers;
+	};
+
+	explicit ExternalOutputs(MainThreadPoster post);
+	~ExternalOutputs();
+	ExternalOutputs(const ExternalOutputs &) = delete;
+	ExternalOutputs &operator=(const ExternalOutputs &) = delete;
+
+	const Settings &settings() const { return settings_; }
+	void setSettings(const Settings &settings);
+
+	// DeckLink 플러그인이 로드됐는지 (드라이버 설치 여부)
+	static bool deckLinkAvailable();
+	static std::vector<DeckLinkDevice> deckLinkDevices();
+
+	bool startDeckLink(std::string &error);
+	void stopDeckLink();
+	bool deckLinkActive() const { return deckLinkActive_; }
+	const std::string &deckLinkError() const { return deckLinkError_; }
+
+	// 상태가 바뀐 뒤 (메인 스레드)
+	std::function<void()> onStateChanged;
+
+private:
+	struct DeckLink;
+	void notify();
+
+	MainThreadPoster post_;
+	std::shared_ptr<bool> alive_;
+	Settings settings_;
+	std::unique_ptr<DeckLink> deckLink_;
+	bool deckLinkActive_ = false;
+	std::string deckLinkError_;
+};
+
+} // namespace goyo::core

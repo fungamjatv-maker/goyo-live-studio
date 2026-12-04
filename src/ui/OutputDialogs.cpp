@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ui/OutputDialogs.h"
 
+#include "core/ExternalOutputs.h"
 #include "core/Outputs.h"
+#include "ui/ProjectorWindow.h"
 #include "ui/Theme.h"
 
 #include <QAction>
@@ -13,6 +15,9 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QGroupBox>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -306,6 +311,137 @@ void RecordSettingsDialog::accept()
 		QMessageBox::warning(this, windowTitle(), QStringLiteral("녹화 중에는 바꿀 수 없습니다."));
 		return;
 	}
+	QDialog::accept();
+}
+
+// ---- 외부 출력 설정 ----
+ExternalOutputDialog::ExternalOutputDialog(core::ExternalOutputs &external, QWidget *parent)
+	: QDialog(parent), external_(external)
+{
+	setWindowTitle(QStringLiteral("외부 출력 설정"));
+	setMinimumWidth(500);
+	const core::ExternalOutputs::Settings &s = external_.settings();
+	auto *root = new QVBoxLayout(this);
+	root->setContentsMargins(16, 14, 16, 12);
+	root->setSpacing(10);
+	root->addWidget(helpLabel(QStringLiteral("하단 툴바의 외부 출력 버튼을 누르면 아래에서 켠 출력이 함께 켜집니다. "
+						 "출력되는 화면은 PROGRAM(오버레이 포함)입니다."),
+				  this));
+
+	// 전체화면 출력
+	auto *fsBox = new QGroupBox(QStringLiteral("전체화면 출력 (모니터·프로젝터·HDMI)"), this);
+	auto *fsForm = new QFormLayout(fsBox);
+	fsForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+	fullscreen_ = new QCheckBox(QStringLiteral("사용"), fsBox);
+	fullscreen_->setChecked(s.fullscreenEnabled);
+	fsForm->addRow(fullscreen_);
+	screen_ = new QComboBox(fsBox);
+	screen_->addItem(QStringLiteral("자동 (주 화면이 아닌 첫 화면, 없으면 창)"), QString());
+	for (QScreen *sc : QGuiApplication::screens())
+		screen_->addItem(ProjectorWindow::screenLabel(sc), sc->name());
+	const int found = screen_->findData(QString::fromStdString(s.screenName));
+	if (found >= 0) {
+		screen_->setCurrentIndex(found);
+	} else if (!s.screenName.empty()) {
+		// 저장된 화면이 지금 연결돼 있지 않음: 이름을 남겨 둔다
+		screen_->addItem(QStringLiteral("%1 (연결 안 됨)").arg(QString::fromStdString(s.screenName)),
+				 QString::fromStdString(s.screenName));
+		screen_->setCurrentIndex(screen_->count() - 1);
+	}
+	fsForm->addRow(QStringLiteral("화면"), screen_);
+	root->addWidget(fsBox);
+
+	// DeckLink
+	auto *dlBox = new QGroupBox(QStringLiteral("Blackmagic DeckLink (SDI·HDMI 카드)"), this);
+	auto *dlForm = new QFormLayout(dlBox);
+	dlForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+	deckLink_ = new QCheckBox(QStringLiteral("사용"), dlBox);
+	deckLink_->setChecked(s.deckLinkEnabled);
+	dlForm->addRow(deckLink_);
+	device_ = new QComboBox(dlBox);
+	mode_ = new QComboBox(dlBox);
+	keyer_ = new QComboBox(dlBox);
+	dlForm->addRow(QStringLiteral("장치"), device_);
+	dlForm->addRow(QStringLiteral("모드"), mode_);
+	dlForm->addRow(QStringLiteral("키어"), keyer_);
+	const bool available = core::ExternalOutputs::deckLinkAvailable();
+	if (available)
+		devices_ = core::ExternalOutputs::deckLinkDevices();
+	for (const auto &d : devices_)
+		device_->addItem(QString::fromStdString(d.name), QString::fromStdString(d.hash));
+	if (!s.deviceHash.empty() && device_->findData(QString::fromStdString(s.deviceHash)) < 0)
+		device_->addItem(QStringLiteral("%1 (연결 안 됨)").arg(QString::fromStdString(s.deviceName)),
+				 QString::fromStdString(s.deviceHash));
+	device_->setCurrentIndex(std::max(0, device_->findData(QString::fromStdString(s.deviceHash))));
+	connect(device_, &QComboBox::currentIndexChanged, this, &ExternalOutputDialog::fillModes);
+	fillModes();
+	if (!available) {
+		dlForm->addRow(helpLabel(QStringLiteral("Blackmagic Desktop Video 드라이버가 설치되어 있지 않아 쓸 수 없습니다."),
+					 dlBox));
+	} else if (devices_.empty()) {
+		dlForm->addRow(helpLabel(QStringLiteral("연결된 DeckLink 장치가 없습니다."), dlBox));
+	} else {
+		dlForm->addRow(helpLabel(QStringLiteral("모드 목록에는 지금 프로젝트와 같은 프레임레이트만 나옵니다."), dlBox));
+	}
+	if (external_.deckLinkActive()) {
+		dlForm->addRow(helpLabel(QStringLiteral("DeckLink 출력 중에는 바꿀 수 없습니다."), dlBox));
+		dlBox->setEnabled(false);
+	} else if (!available || device_->count() == 0) {
+		deckLink_->setEnabled(s.deckLinkEnabled); // 켜져 있던 값은 끌 수 있게
+		device_->setEnabled(false);
+		mode_->setEnabled(false);
+		keyer_->setEnabled(false);
+	}
+	root->addWidget(dlBox);
+
+	root->addWidget(okCancel(this));
+}
+
+void ExternalOutputDialog::fillModes()
+{
+	const core::ExternalOutputs::Settings &s = external_.settings();
+	mode_->clear();
+	keyer_->clear();
+	const std::string hash = device_->currentData().toString().toStdString();
+	auto it = std::find_if(devices_.begin(), devices_.end(), [&](const auto &d) { return d.hash == hash; });
+	if (it == devices_.end()) {
+		// 연결 안 된 장치: 저장된 값만 보여 준다
+		if (!s.modeName.empty())
+			mode_->addItem(QString::fromStdString(s.modeName), qlonglong(s.modeId));
+		keyer_->addItem(QStringLiteral("끔"), 0);
+		return;
+	}
+	for (const auto &m : it->modes)
+		mode_->addItem(QString::fromStdString(m.name), qlonglong(m.id));
+	for (const auto &[value, text] : it->keyers)
+		keyer_->addItem(QString::fromStdString(text), value);
+	mode_->setCurrentIndex(std::max(0, mode_->findData(qlonglong(s.modeId))));
+	keyer_->setCurrentIndex(std::max(0, keyer_->findData(s.keyer)));
+}
+
+void ExternalOutputDialog::accept()
+{
+	core::ExternalOutputs::Settings s = external_.settings();
+	s.fullscreenEnabled = fullscreen_->isChecked();
+	s.screenName = screen_->currentData().toString().toStdString();
+	if (!external_.deckLinkActive()) {
+		s.deckLinkEnabled = deckLink_->isChecked();
+		if (device_->count() > 0) {
+			s.deviceHash = device_->currentData().toString().toStdString();
+			auto it = std::find_if(devices_.begin(), devices_.end(),
+					       [&](const auto &d) { return d.hash == s.deviceHash; });
+			if (it != devices_.end())
+				s.deviceName = it->name;
+			s.modeId = mode_->count() > 0 ? mode_->currentData().toLongLong() : -1;
+			s.modeName = mode_->currentText().toStdString();
+			s.keyer = keyer_->count() > 0 ? keyer_->currentData().toInt() : 0;
+		}
+		if (s.deckLinkEnabled && (s.deviceHash.empty() || s.modeId < 0)) {
+			QMessageBox::warning(this, windowTitle(), QStringLiteral("DeckLink 장치와 모드를 고르세요."));
+			return;
+		}
+	}
+	external_.setSettings(s);
 	QDialog::accept();
 }
 

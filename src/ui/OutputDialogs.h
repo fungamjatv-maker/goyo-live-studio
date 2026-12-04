@@ -3,11 +3,15 @@
 // - ChannelDialog: 송출 채널 하나 (플랫폼, 이름, 서버 주소, 스트림 키). 키는 키체인/자격 증명 관리자에만 저장
 // - StreamSettingsDialog: 모든 채널이 함께 쓰는 인코더 비트레이트
 // - RecordSettingsDialog: 녹화 폴더, 형식(MP4/MKV), 품질
+// - ExternalOutputDialog: 외부 출력 (전체화면 화면 선택, DeckLink 장치·모드·키어) (7단계, D-028)
 #pragma once
 
 #include <QDialog>
 
 #include <string>
+#include <vector>
+
+#include "core/ExternalOutputs.h"
 
 class QCheckBox;
 class QComboBox;
@@ -17,6 +21,7 @@ class QSpinBox;
 
 namespace goyo::core {
 class Outputs;
+class ExternalOutputs;
 }
 
 namespace goyo::ui {
@@ -75,6 +80,26 @@ private:
 	QLineEdit *folder_ = nullptr;
 	QComboBox *format_ = nullptr;
 	QComboBox *quality_ = nullptr;
+};
+
+class ExternalOutputDialog : public QDialog {
+	Q_OBJECT
+
+public:
+	ExternalOutputDialog(core::ExternalOutputs &external, QWidget *parent = nullptr);
+	void accept() override;
+
+private:
+	void fillModes();
+
+	core::ExternalOutputs &external_;
+	std::vector<core::ExternalOutputs::DeckLinkDevice> devices_;
+	QCheckBox *fullscreen_ = nullptr;
+	QComboBox *screen_ = nullptr;
+	QCheckBox *deckLink_ = nullptr;
+	QComboBox *device_ = nullptr;
+	QComboBox *mode_ = nullptr;
+	QComboBox *keyer_ = nullptr;
 };
 
 } // namespace goyo::ui

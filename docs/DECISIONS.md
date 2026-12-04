@@ -305,3 +305,24 @@
   70 ms면 남은 오차가 ±20 ms 안(1프레임 33 ms의 절반 이내). 소리가 빠른 쪽이 더 잘 느껴지므로(ITU-R BT.1359)
   조금 늦는 쪽으로 맞춤.
 - 측정용 실행 인자 `--record-for <초>`: 프로젝트를 열고 그 시간만큼 녹화한 뒤 파일 경로를 로그에 남기고 종료.
+
+## D-028 외부 출력 (7단계)
+- 전체화면 출력 = `ui::ProjectorWindow`: OBS 프론트엔드 OBSProjector와 같은 방식(고른 화면 geometry → showFullScreen,
+  Esc로 닫기, 닫아도 앱은 끝나지 않음). 화면은 기존 `DisplayWidget`(obs_display)을 그대로 써서 프로그램은
+  ProgramOutput, 프리뷰는 Source 모드. 전체화면이면 커서를 숨김(vMix 외부 출력처럼). 한 화면에는 출력 창 하나.
+- 하단 툴바 "외부 출력" 버튼(vMix External과 같은 역할): 설정에서 켠 출력(전체화면, DeckLink)을 한 번에 켜고 끈다.
+  ▼ 메뉴에서 출력별 켜기·끄기, 프로그램/프리뷰 화면을 원하는 화면이나 창으로 띄우기. 모니터 패널의 모니터 버튼도 같은 메뉴.
+  화면 "자동" = 메인 창이 있는 화면이 아닌 첫 화면, 없으면 창으로 (운영 화면을 덮지 않게).
+- DeckLink = OBS 공식 decklink 플러그인의 `decklink_output`. 영상 공급은 OBS decklink-output-ui 플러그인과 같게
+  (`obs_add_main_rendered_callback`에서 메인 텍스처를 장치 모드 크기 BGRA로 그려 스테이지 표면 3개로 읽고 별도
+  video_output 큐에 넣음, 소리는 `obs_get_audio()`). decklink-output-ui 자체는 OBS 프론트엔드 API가 필요해 쓰지 않는다.
+  드라이버가 없으면 모듈 로드가 실패하므로 `decklink_output` 형식이 있는지로 사용 가능 여부를 판단.
+  모드 목록은 플러그인 규칙대로 프로젝트 fps와 같은 모드만.
+- 설정은 프로젝트 "external"(fullscreen_enabled, screen(QScreen 이름), decklink_*)에 저장.
+  켜짐 상태는 저장하지 않음(열자마자 화면을 덮지 않게).
+- 확인(Apple M1, 모니터 1대): 프로그램·프리뷰 출력 창이 실시간으로 그려짐(오버레이 포함), 툴바 "외부 출력 중" 표시,
+  끄면 창이 닫히고 종료 코드 0. DeckLink는 드라이버·장치가 없어 "드라이버 없음" 경로만 확인.
+  두 번째 모니터 전체화면은 이 PC에 모니터가 하나라 사용자 확인 필요.
+- 함께 고친 버그(D-027 오디오 지연 필터): filter_audio에서 `audio->data` 포인터를 우리 버퍼로 바꿨는데, 이 버퍼는
+  소스가 bmalloc으로 가진 것이라 libobs가 종료 때 bfree하면서 크래시(SIGABRT). 제자리 처리로 바꿈.
+  싱크 측정 결과는 같음(+14.5 ms).

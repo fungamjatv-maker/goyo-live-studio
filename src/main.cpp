@@ -62,7 +62,8 @@ int main(int argc, char *argv[])
 			return 2;
 		}
 		for (int i = 1; i < args.size(); ++i) {
-			if (args[i].startsWith(QLatin1String("--soak-")) || args[i] == QLatin1String("--record-for")) {
+			if (args[i].startsWith(QLatin1String("--soak-")) || args[i] == QLatin1String("--record-for") ||
+			    args[i] == QLatin1String("--external-test")) {
 				++i; // 값 건너뛰기
 				continue;
 			}
@@ -77,6 +78,11 @@ int main(int argc, char *argv[])
 			QTimer::singleShot(2000, &window, [&window, seconds]() {
 				window.startRecordingForTest(seconds);
 			});
+		}
+		// --external-test <초>: 외부 출력(프로그램)과 프리뷰 출력 창을 띄우고 DeckLink 시작을 시도한 뒤 정한 시간 뒤 종료
+		if (const int idx = args.indexOf(QStringLiteral("--external-test")); idx > 0 && idx + 1 < args.size()) {
+			const int seconds = std::max(1, args[idx + 1].toInt());
+			QTimer::singleShot(2000, &window, [&window, seconds]() { window.startExternalForTest(seconds); });
 		}
 		// --crash-test: 크래시 로그가 남는지 확인하는 시험용 (3초 뒤 잘못된 메모리 접근)
 		if (args.contains(QStringLiteral("--crash-test")))

@@ -1,0 +1,337 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// DeckLink 출력의 영상 공급은 obs-studio/plugins/decklink-output-ui/decklink-ui-main.cpp
+// (output_start / output_stop / decklink_ui_render / decklink_ui_tick)의 프로그램 출력 경로와 같다.
+#include "core/ExternalOutputs.h"
+
+#include <obs.hpp>
+#include <media-io/video-frame.h>
+#include <media-io/video-io.h>
+#include <util/platform.h>
+
+#include <array>
+#include <cstring>
+
+namespace goyo::core {
+
+namespace {
+
+constexpr const char *kDeckLinkOutputId = "decklink_output";
+// decklink 플러그인 const.h 의 설정 키
+constexpr const char *kDeviceHash = "device_hash";
+constexpr const char *kDeviceName = "device_name";
+constexpr const char *kModeId = "mode_id";
+constexpr const char *kModeName = "mode_name";
+constexpr const char *kKeyer = "keyer";
+
+constexpr size_t kStageCount = 3; // decklink-ui-main.cpp STAGE_BUFFER_COUNT
+
+const char *keyerText(int value)
+{
+	switch (value) {
+	case 1:
+		return "외부 키";
+	case 2:
+		return "내부 키";
+	default:
+		return "끔";
+	}
+}
+
+} // namespace
+
+// ---- DeckLink 출력 하나 (decklink-ui-main.cpp 의 decklink_ui_output 과 같은 구성) ----
+struct ExternalOutputs::DeckLink {
+	ExternalOutputs *owner = nullptr;
+	OBSOutputAutoRelease output;
+	OBSSignal sigStop;
+
+	video_t *videoQueue = nullptr;
+	gs_texrender_t *texrender = nullptr;
+	std::array<gs_stagesurf_t *, kStageCount> stages{};
+	std::array<bool, kStageCount> written{};
+	size_t stageIndex = 0;
+	obs_video_info ovi = {};
+	uint32_t width = 0, height = 0;
+	bool running = false;
+
+	~DeckLink() { stop(); }
+
+	bool start(obs_data_t *settings, std::string &error)
+	{
+		output = obs_output_create(kDeckLinkOutputId, "goyo_decklink_output", settings, nullptr);
+		if (!output) {
+			error = "DeckLink 출력을 만들 수 없습니다";
+			return false;
+		}
+		// 장치 모드 크기는 플러그인이 정한다 (모드를 못 찾으면 nullptr)
+		const video_scale_info *conversion = obs_output_get_video_conversion(output);
+		if (!conversion) {
+			error = "선택한 DeckLink 장치나 모드를 쓸 수 없습니다";
+			output = nullptr;
+			return false;
+		}
+		width = conversion->width;
+		height = conversion->height;
+
+		sigStop.Connect(obs_output_get_signal_handler(output), "stop", &DeckLink::onStop, this);
+
+		obs_add_tick_callback(&DeckLink::tick, this);
+		obs_get_video_info(&ovi);
+
+		obs_enter_graphics();
+		texrender = gs_texrender_create(GS_BGRA, GS_ZS_NONE);
+		for (auto &s : stages)
+			s = gs_stagesurface_create(width, height, GS_BGRA);
+		obs_leave_graphics();
+		written.fill(false);
+		stageIndex = 0;
+
+		video_output_info vi = {};
+		vi.format = VIDEO_FORMAT_BGRA;
+		vi.width = width;
+		vi.height = height;
+		vi.fps_den = ovi.fps_den;
+		vi.fps_num = ovi.fps_num;
+		vi.cache_size = 16;
+		vi.colorspace = VIDEO_CS_DEFAULT;
+		vi.range = VIDEO_RANGE_FULL;
+		vi.name = "goyo_decklink_output";
+		video_output_open(&videoQueue, &vi);
+
+		running = true;
+		obs_add_main_rendered_callback(&DeckLink::render, this);
+
+		obs_output_set_media(output, videoQueue, obs_get_audio());
+		if (!obs_output_start(output)) {
+			const char *last = obs_output_get_last_error(output);
+			error = last && *last ? last : "DeckLink 출력을 시작하지 못했습니다";
+			stop();
+			return false;
+		}
+		blog(LOG_INFO, "[external] DeckLink 출력 시작 %ux%u", width, height);
+		return true;
+	}
+
+	void stop()
+	{
+		if (!output && !videoQueue)
+			return;
+		// decklink-ui-main.cpp output_stop() 과 같은 순서
+		obs_remove_main_rendered_callback(&DeckLink::render, this);
+		running = false;
+		sigStop.Disconnect();
+		if (output) {
+			obs_output_stop(output);
+			output = nullptr;
+		}
+		obs_enter_graphics();
+		for (auto &s : stages) {
+			gs_stagesurface_destroy(s);
+			s = nullptr;
+		}
+		gs_texrender_destroy(texrender);
+		texrender = nullptr;
+		obs_leave_graphics();
+		if (videoQueue) {
+			video_output_close(videoQueue);
+			videoQueue = nullptr;
+		}
+		obs_remove_tick_callback(&DeckLink::tick, this);
+		blog(LOG_INFO, "[external] DeckLink 출력 멈춤");
+	}
+
+	// 그래픽 스레드
+	static void tick(void *p, float)
+	{
+		auto *self = static_cast<DeckLink *>(p);
+		if (self->texrender)
+			gs_texrender_reset(self->texrender);
+	}
+
+	// 그래픽 스레드: 메인 텍스처(프로그램 화면)를 모드 크기로 그려 스테이지 표면으로 읽는다
+	static void render(void *p)
+	{
+		auto *self = static_cast<DeckLink *>(p);
+		if (!self->running)
+			return;
+		gs_texture_t *tex = obs_get_main_texture();
+		if (!tex)
+			return;
+
+		const video_scale_info *conversion = obs_output_get_video_conversion(self->output);
+		if (!conversion)
+			return;
+		const uint32_t cx = conversion->width;
+		const uint32_t cy = conversion->height;
+		if (!gs_texrender_begin(self->texrender, cx, cy))
+			return;
+
+		const bool previous = gs_framebuffer_srgb_enabled();
+		const bool sourceHdr = self->ovi.colorspace == VIDEO_CS_2100_PQ || self->ovi.colorspace == VIDEO_CS_2100_HLG;
+		const bool targetHdr = sourceHdr && conversion->colorspace == VIDEO_CS_2100_PQ;
+		gs_enable_framebuffer_srgb(!targetHdr);
+		gs_enable_blending(false);
+
+		gs_effect_t *effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
+		gs_effect_set_texture_srgb(gs_effect_get_param_by_name(effect, "image"), tex);
+		const char *tech = targetHdr ? "DrawAlphaDivideR10L" : (sourceHdr ? "DrawAlphaDivideTonemap" : "DrawAlphaDivide");
+		while (gs_effect_loop(effect, tech)) {
+			gs_effect_set_float(gs_effect_get_param_by_name(effect, "multiplier"),
+					    obs_get_video_sdr_white_level() / 10000.f);
+			gs_draw_sprite(tex, 0, 0, 0);
+		}
+
+		gs_enable_blending(true);
+		gs_enable_framebuffer_srgb(previous);
+		gs_texrender_end(self->texrender);
+
+		const size_t writeIndex = self->stageIndex;
+		gs_stage_texture(self->stages[writeIndex], gs_texrender_get_texture(self->texrender));
+		self->written[writeIndex] = true;
+
+		// 2프레임 전에 읽기 요청한 표면을 꺼낸다 (GPU 대기 없이)
+		const size_t readIndex = (writeIndex + 1) % kStageCount;
+		if (self->written[readIndex]) {
+			video_frame frame;
+			if (video_output_lock_frame(self->videoQueue, &frame, 1, os_gettime_ns())) {
+				uint8_t *data = nullptr;
+				uint32_t linesize = 0;
+				if (gs_stagesurface_map(self->stages[readIndex], &data, &linesize)) {
+					const uint32_t dstLine = frame.linesize[0];
+					for (uint32_t y = 0; y < cy; ++y)
+						std::memcpy(frame.data[0] + size_t(dstLine) * y, data + size_t(linesize) * y, dstLine);
+					gs_stagesurface_unmap(self->stages[readIndex]);
+				}
+				video_output_unlock_frame(self->videoQueue);
+			}
+		}
+		self->stageIndex = readIndex;
+	}
+
+	// 시그널 스레드: 장치가 빠지는 등으로 출력이 멈춤
+	static void onStop(void *p, calldata_t *cd)
+	{
+		auto *self = static_cast<DeckLink *>(p);
+		ExternalOutputs *o = self->owner;
+		const long long code = calldata_int(cd, "code");
+		std::weak_ptr<bool> alive = o->alive_;
+		o->post_([o, alive, code]() {
+			if (alive.expired() || !o->deckLinkActive_)
+				return;
+			blog(LOG_WARNING, "[external] DeckLink 출력이 멈춤 (code %lld)", code);
+			o->deckLink_.reset();
+			o->deckLinkActive_ = false;
+			o->deckLinkError_ = code == OBS_OUTPUT_SUCCESS ? "" : "DeckLink 출력이 멈췄습니다";
+			o->notify();
+		});
+	}
+};
+
+ExternalOutputs::ExternalOutputs(MainThreadPoster post) : post_(std::move(post)), alive_(std::make_shared<bool>(true)) {}
+
+ExternalOutputs::~ExternalOutputs()
+{
+	alive_.reset();
+	deckLink_.reset();
+}
+
+void ExternalOutputs::setSettings(const Settings &settings)
+{
+	settings_ = settings;
+	notify();
+}
+
+bool ExternalOutputs::deckLinkAvailable()
+{
+	const char *id = nullptr;
+	for (size_t i = 0; obs_enum_output_types(i, &id); ++i)
+		if (std::strcmp(id, kDeckLinkOutputId) == 0)
+			return true;
+	return false;
+}
+
+std::vector<ExternalOutputs::DeckLinkDevice> ExternalOutputs::deckLinkDevices()
+{
+	std::vector<DeckLinkDevice> result;
+	if (!deckLinkAvailable())
+		return result;
+	obs_properties_t *props = obs_get_output_properties(kDeckLinkOutputId);
+	if (!props)
+		return result;
+	obs_property_t *deviceList = obs_properties_get(props, kDeviceHash);
+	const size_t count = deviceList ? obs_property_list_item_count(deviceList) : 0;
+	for (size_t i = 0; i < count; ++i) {
+		DeckLinkDevice device;
+		device.hash = obs_property_list_item_string(deviceList, i);
+		device.name = obs_property_list_item_name(deviceList, i);
+		result.push_back(device);
+	}
+	// 장치마다 모드·키어 목록: 플러그인의 장치 변경 콜백이 채운다
+	for (DeckLinkDevice &device : result) {
+		OBSDataAutoRelease settings = obs_data_create();
+		obs_data_set_string(settings, kDeviceHash, device.hash.c_str());
+		obs_data_set_string(settings, kDeviceName, device.name.c_str());
+		obs_property_modified(deviceList, settings);
+		obs_property_t *modes = obs_properties_get(props, kModeId);
+		for (size_t m = 0; modes && m < obs_property_list_item_count(modes); ++m)
+			device.modes.push_back({obs_property_list_item_int(modes, m), obs_property_list_item_name(modes, m)});
+		obs_property_t *keyers = obs_properties_get(props, kKeyer);
+		for (size_t k = 0; keyers && k < obs_property_list_item_count(keyers); ++k) {
+			const int value = int(obs_property_list_item_int(keyers, k));
+			device.keyers.emplace_back(value, keyerText(value));
+		}
+	}
+	obs_properties_destroy(props);
+	return result;
+}
+
+bool ExternalOutputs::startDeckLink(std::string &error)
+{
+	if (deckLinkActive_)
+		return true;
+	if (!deckLinkAvailable()) {
+		error = "DeckLink 드라이버(Blackmagic Desktop Video)가 설치되어 있지 않습니다";
+		return false;
+	}
+	if (settings_.deviceHash.empty() || settings_.modeId < 0) {
+		error = "외부 출력 설정에서 DeckLink 장치와 모드를 고르세요";
+		return false;
+	}
+	OBSDataAutoRelease settings = obs_data_create();
+	obs_data_set_string(settings, kDeviceHash, settings_.deviceHash.c_str());
+	obs_data_set_string(settings, kDeviceName, settings_.deviceName.c_str());
+	obs_data_set_int(settings, kModeId, settings_.modeId);
+	obs_data_set_string(settings, kModeName, settings_.modeName.c_str());
+	obs_data_set_int(settings, kKeyer, settings_.keyer);
+
+	auto dl = std::make_unique<DeckLink>();
+	dl->owner = this;
+	if (!dl->start(settings, error)) {
+		deckLinkError_ = error;
+		blog(LOG_WARNING, "[external] DeckLink 시작 실패: %s", error.c_str());
+		notify();
+		return false;
+	}
+	deckLink_ = std::move(dl);
+	deckLinkActive_ = true;
+	deckLinkError_.clear();
+	notify();
+	return true;
+}
+
+void ExternalOutputs::stopDeckLink()
+{
+	if (!deckLink_)
+		return;
+	deckLink_.reset();
+	deckLinkActive_ = false;
+	notify();
+}
+
+void ExternalOutputs::notify()
+{
+	if (onStateChanged)
+		onStateChanged();
+}
+
+} // namespace goyo::core

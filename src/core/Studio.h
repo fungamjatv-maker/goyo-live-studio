@@ -5,6 +5,7 @@
 #pragma once
 
 #include "core/AudioMixer.h"
+#include "core/ExternalOutputs.h"
 #include "core/Input.h"
 #include "core/MainThread.h"
 #include "core/Outputs.h"
@@ -67,6 +68,8 @@ public:
 	Overlays &overlays() { return *overlays_; }
 	// 녹화·송출 (D-025). 송출 채널과 녹화·송출 설정은 프로젝트 파일에 저장 (스트림 키는 키체인)
 	Outputs &outputs() { return *outputs_; }
+	// 외부 출력 (7단계, D-028): 전체화면 출력·DeckLink. 설정은 프로젝트 파일에 저장
+	ExternalOutputs &external() { return *external_; }
 
 	// 프로젝트 파일(JSON) 저장/열기. 실패하면 false와 오류 설명
 	bool saveProject(const std::string &path, std::string &error) const;
@@ -91,6 +94,7 @@ private:
 	std::unique_ptr<Overlays> overlays_;
 	std::unique_ptr<AudioMixer> audio_; // 입력보다 먼저 파괴 (장면 항목·모니터링 정리)
 	std::unique_ptr<Outputs> outputs_;  // 가장 먼저 파괴 (출력이 멈춘 뒤 장면을 정리)
+	std::unique_ptr<ExternalOutputs> external_; // outputs_와 함께 먼저 파괴
 };
 
 } // namespace goyo::core

@@ -63,6 +63,9 @@ build/app/GoyoLiveStudio.app/Contents/MacOS/GoyoLiveStudio
 - 싱크 측정: 입력 추가 › 싱크 테스트(플래시·비프)를 프로그램에 올려 녹화한 뒤 `scripts/sync-check.py <파일>`
   - 자동 측정: `GoyoLiveStudio <프로젝트.goyo> --record-for 8` (녹화 후 종료, 로그에 "[test] 녹화 끝: <경로>")
   - 보정 값: 메뉴 오디오 › 오디오 싱크 보정… (기본 70 ms, D-027)
+- 외부 출력 확인: `GoyoLiveStudio <프로젝트.goyo> --external-test 8` (프로그램·프리뷰 출력 창을 띄우고 DeckLink 시작을 시도한 뒤 종료, 로그에 "[test] …")
+- DeckLink: OBS 빌드에서 `ENABLE_DECKLINK=ON` (scripts/build-obs-macos.sh). 장치 드라이버(Blackmagic Desktop Video)는
+  사용자가 설치하며, 없으면 decklink 모듈이 로드되지 않고 설정 창에 안내가 나온다
 
 ## Windows (예정)
 - Visual Studio 2022 이상, CMake, Git

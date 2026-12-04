@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // 하단 툴바 (docs/design.png): 입력 추가 ▼, 녹화, 방송 송출 ▼, 외부 출력, 개별 녹화, 리플레이,
-// 플레이리스트, 타이틀, 매크로. 5단계: 녹화·방송 송출 동작. 나머지는 이후 단계.
+// 플레이리스트, 타이틀, 매크로. 5단계: 녹화·방송 송출, 7단계: 외부 출력 동작. 나머지는 이후 단계.
 #pragma once
 
 #include <QWidget>
@@ -28,6 +28,10 @@ public:
 	void setStreamState(const QString &text, const QString &tone, const QString &tooltip);
 	// 방송 송출 ▼ 메뉴 (MainWindow가 열 때마다 채널 목록으로 채운다)
 	QMenu *streamMenu() const { return streamMenu_; }
+	// 외부 출력 버튼 표시. tone: "" / "live"
+	void setExternalState(const QString &text, const QString &tone, const QString &tooltip);
+	// 외부 출력 ▼ 메뉴 (MainWindow가 열 때마다 채운다)
+	QMenu *externalMenu() const { return externalMenu_; }
 
 signals:
 	// core::Input::Kind 값
@@ -36,11 +40,15 @@ signals:
 	void recordSettingsRequested();
 	void streamClicked();
 	void streamSettingsRequested();
+	void externalClicked();
+	void externalSettingsRequested();
 
 private:
 	QPushButton *record_ = nullptr;
 	QPushButton *stream_ = nullptr;
 	QMenu *streamMenu_ = nullptr;
+	QPushButton *external_ = nullptr;
+	QMenu *externalMenu_ = nullptr;
 };
 
 } // namespace goyo::ui

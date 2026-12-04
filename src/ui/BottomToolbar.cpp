@@ -111,6 +111,13 @@ void BottomToolbar::setStreamState(const QString &text, const QString &tone, con
 	setTone(stream_, tone);
 }
 
+void BottomToolbar::setExternalState(const QString &text, const QString &tone, const QString &tooltip)
+{
+	external_->setText(text);
+	external_->setToolTip(tooltip);
+	setTone(external_, tone);
+}
+
 void BottomToolbar::fillAddInputMenu(QMenu *menu, QObject *context, const std::function<void(int)> &onAdd)
 {
 	struct Item {
@@ -184,8 +191,19 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	streamGear->setToolTip(QStringLiteral("송출 설정"));
 	connect(stream_, &QPushButton::clicked, this, &BottomToolbar::streamClicked);
 	connect(streamGear, &QToolButton::clicked, this, &BottomToolbar::streamSettingsRequested);
-	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("monitor")), QStringLiteral("외부 출력"),
-			       later.arg(QStringLiteral("외부 출력")), true), 1);
+	// ---- 외부 출력 (7단계): 누르면 설정에서 켠 출력(전체화면·DeckLink)을 함께 켜고 끈다 ----
+	QToolButton *externalGear = nullptr;
+	QToolButton *externalDrop = nullptr;
+	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("monitor")), QStringLiteral("외부 출력"), external_,
+				 externalGear, &externalDrop),
+		     1);
+	external_->setObjectName(QStringLiteral("ExternalButton"));
+	externalMenu_ = new QMenu(externalDrop);
+	externalDrop->setMenu(externalMenu_);
+	externalDrop->setToolTip(QStringLiteral("출력별 켜기·끄기"));
+	externalGear->setToolTip(QStringLiteral("외부 출력 설정"));
+	connect(external_, &QPushButton::clicked, this, &BottomToolbar::externalClicked);
+	connect(externalGear, &QToolButton::clicked, this, &BottomToolbar::externalSettingsRequested);
 	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("camera")), QStringLiteral("개별 녹화"),
 			       QStringLiteral("개별 녹화 (확장 기능)"), false, true), 1);
 	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("replay")), QStringLiteral("리플레이"),

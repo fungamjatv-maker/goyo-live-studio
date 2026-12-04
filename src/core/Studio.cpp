@@ -22,13 +22,15 @@ Studio::Studio(MainThreadPoster post)
 	: switcher_(std::make_unique<Switcher>(post)),
 	  overlays_(std::make_unique<Overlays>()),
 	  audio_(std::make_unique<AudioMixer>()),
-	  outputs_(std::make_unique<Outputs>(std::move(post)))
+	  outputs_(std::make_unique<Outputs>(post)),
+	  external_(std::make_unique<ExternalOutputs>(std::move(post)))
 {
 }
 
 Studio::~Studio()
 {
 	// 녹화·송출을 먼저 멈추고, 출력 채널에서 오버레이와 전환을 뗀 뒤 입력을 해제한다
+	external_.reset();
 	outputs_.reset();
 	audio_.reset();
 	overlays_.reset();
@@ -319,6 +321,19 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	obs_data_set_int(outputs, "record_quality", outputs_->recordSettings().quality);
 	obs_data_set_obj(root, "outputs", outputs);
 
+	// 외부 출력 설정
+	const ExternalOutputs::Settings &es = external_->settings();
+	OBSDataAutoRelease external = obs_data_create();
+	obs_data_set_bool(external, "fullscreen_enabled", es.fullscreenEnabled);
+	obs_data_set_string(external, "screen", es.screenName.c_str());
+	obs_data_set_bool(external, "decklink_enabled", es.deckLinkEnabled);
+	obs_data_set_string(external, "decklink_device_hash", es.deviceHash.c_str());
+	obs_data_set_string(external, "decklink_device_name", es.deviceName.c_str());
+	obs_data_set_int(external, "decklink_mode_id", es.modeId);
+	obs_data_set_string(external, "decklink_mode_name", es.modeName.c_str());
+	obs_data_set_int(external, "decklink_keyer", es.keyer);
+	obs_data_set_obj(root, "external", external);
+
 	// OBS 프론트엔드와 같이 임시 파일에 쓴 뒤 교체하고, 이전 파일은 .bak으로 남긴다
 	if (!obs_data_save_json_pretty_safe(root, path.c_str(), "tmp", "bak")) {
 		error = "파일을 쓸 수 없습니다: " + path;
@@ -427,6 +442,22 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		rs.format = obs_data_get_string(outputs, "record_format");
 		rs.quality = int(obs_data_get_int(outputs, "record_quality"));
 		outputs_->setRecordSettings(rs);
+	}
+
+	OBSDataAutoRelease external = obs_data_get_obj(root, "external");
+	if (external) {
+		ExternalOutputs::Settings es;
+		obs_data_set_default_bool(external, "fullscreen_enabled", es.fullscreenEnabled);
+		obs_data_set_default_int(external, "decklink_mode_id", es.modeId);
+		es.fullscreenEnabled = obs_data_get_bool(external, "fullscreen_enabled");
+		es.screenName = obs_data_get_string(external, "screen");
+		es.deckLinkEnabled = obs_data_get_bool(external, "decklink_enabled");
+		es.deviceHash = obs_data_get_string(external, "decklink_device_hash");
+		es.deviceName = obs_data_get_string(external, "decklink_device_name");
+		es.modeId = obs_data_get_int(external, "decklink_mode_id");
+		es.modeName = obs_data_get_string(external, "decklink_mode_name");
+		es.keyer = int(obs_data_get_int(external, "decklink_keyer"));
+		external_->setSettings(es);
 	}
 
 	OBSDataAutoRelease transition = obs_data_get_obj(root, "transition");

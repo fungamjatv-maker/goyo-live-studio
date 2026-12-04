@@ -175,9 +175,13 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 	});
 	fl->addStretch(1);
 
-	auto *external = iconButton(QStringLiteral("monitor"), QStringLiteral("외부 모니터 출력 (이후 단계)"), footer);
+	auto *external = iconButton(QStringLiteral("monitor"),
+				    kind_ == Kind::Program ? QStringLiteral("프로그램 화면을 외부 모니터로 출력")
+							   : QStringLiteral("프리뷰 화면을 외부 모니터로 출력"),
+				    footer);
 	external->setProperty("role", "boxed");
-	external->setEnabled(false);
+	connect(external, &QToolButton::clicked, this,
+		[this, external]() { emit projectorRequested(external->mapToGlobal(QPoint(0, external->height()))); });
 	fl->addWidget(external);
 	auto *footerGear = iconButton(QStringLiteral("gear"), QStringLiteral("설정 (이후 단계)"), footer);
 	footerGear->setEnabled(false);
