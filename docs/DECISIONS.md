@@ -594,3 +594,11 @@
 - 확인: 로컬 http 서버로 0.1.0 복사본 → 0.1.1 설치(내려받기·검사·교체·다시 실행, 이전 앱 종료 시 남은 메모리 할당 0, 다음 실행에 "0.1.0 → 0.1.1 성공"),
   되돌리기 0.1.1 → 0.1.0, SHA-256이 틀린 정보 파일은 설치하지 않음, 버전 올리기 스크립트. 시험 파일·설정은 지움.
 - 남은 것: Windows 설치(사용자 지시로 나중에), Developer ID 서명 후 서명자 확인.
+
+## D-047 업데이트 파일은 GitHub 릴리스에
+- 사용자 선택: GitHub 릴리스. 공개 저장소 https://github.com/fungamjatv-maker/goyo-live-studio (GPL 오픈소스라 공개,
+  공개 저장소여야 앱이 로그인 없이 내려받을 수 있음).
+- 앱의 기본 업데이트 주소(CMake `GOYO_UPDATE_FEED`) = `…/releases/latest/download/goyo-update.json`.
+  GitHub가 "최신 릴리스"의 파일로 돌려보내므로 주소는 늘 같고, 새 릴리스만 올리면 된다. 설정에서 다른 주소로 바꿀 수도 있다.
+- GitHub 내려받기는 다른 호스트로 리다이렉트되므로, 정보 파일 안의 상대 주소는 리다이렉트된 최종 주소 기준으로 푼다.
+- 릴리스: `scripts/make-release.sh --bump patch --publish --notes "…"` → 버전 커밋·push, 태그 v<버전>, zip과 정보 파일을 올림.

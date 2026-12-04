@@ -2,11 +2,17 @@
 
 앱의 **설정 › 업데이트…** 에서 새 버전을 확인하고 설치한다. 새 버전은 아래 순서로 만든다.
 
-## 1. 새 버전 만들기 (기능·레이아웃을 바꿨을 때)
+## 1. 새 버전 만들고 올리기 (기능·레이아웃을 바꿨을 때)
+
+저장소: https://github.com/fungamjatv-maker/goyo-live-studio (D-047). 바뀐 코드를 모두 커밋한 뒤:
 
 ```bash
-scripts/make-release.sh --bump patch --notes "바뀐 내용"
+scripts/make-release.sh --bump patch --publish --notes "바뀐 내용"
 ```
+
+버전을 올려 빌드하고, 버전 커밋을 push한 뒤 GitHub 릴리스(태그 v<버전>)에 두 파일을 올린다. `gh` 로그인이 필요하다 (`gh auth status`).
+앱은 기본으로 `https://github.com/fungamjatv-maker/goyo-live-studio/releases/latest/download/goyo-update.json` 을 보므로
+따로 주소를 정할 필요가 없다. `--publish` 를 빼면 `dist/` 에 파일만 만든다 (다른 곳에 올릴 때).
 
 - `--bump`: `patch`(고침·레이아웃), `minor`(기능 추가), `major`(큰 변화). CMakeLists.txt의 버전을 올리고 빌드한다.
 - 결과: `dist/GoyoLiveStudio-<버전>-macos-arm64.zip` 와 `dist/goyo-update.json`.
@@ -25,7 +31,7 @@ scripts/make-release.sh --bump patch --notes "바뀐 내용"
 
 ## 3. 앱에서 적용
 
-1. 설정 › 업데이트… › 업데이트 주소에 `goyo-update.json` 주소(또는 폴더)를 넣는다. 한 번만 하면 된다.
+1. 업데이트 주소는 기본으로 GitHub 릴리스다. 다른 곳을 쓸 때만 설정 › 업데이트… › 업데이트 주소에 `goyo-update.json` 주소(또는 폴더)를 넣는다.
 2. [업데이트 확인] → 새 버전·엔진 버전·바뀐 내용 표시 → [내려받아 설치].
 3. 앱이 닫히고 바꿔 끼운 뒤 다시 열린다. 열려 있던 프로젝트도 다시 연다.
 4. 문제가 있으면 같은 창의 **[이전 버전으로 되돌리기]**. 되돌린 뒤 다시 바꾸는 것도 된다.
