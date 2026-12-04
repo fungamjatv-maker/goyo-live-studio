@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // 하단 툴바 (docs/design.png): 입력 추가 ▼, 녹화, 방송 송출 ▼, 외부 출력, 개별 녹화, 리플레이,
-// 플레이리스트, 타이틀, 매크로. 3단계에서는 "입력 추가"만 동작하고 나머지는 이후 단계.
+// 플레이리스트, 타이틀, 매크로. 5단계: 녹화·방송 송출 동작. 나머지는 이후 단계.
 #pragma once
 
 #include <QWidget>
@@ -8,6 +8,8 @@
 #include <functional>
 
 class QMenu;
+class QPushButton;
+class QToolButton;
 
 namespace goyo::ui {
 
@@ -20,9 +22,25 @@ public:
 	// 입력 추가 메뉴 항목 채우기 (툴바 버튼과 macOS 메뉴 막대가 같이 사용)
 	static void fillAddInputMenu(QMenu *menu, QObject *context, const std::function<void(int)> &onAdd);
 
+	// 녹화 버튼 표시. tone: "" (대기), "live" (녹화 중), "warn" (시작·멈추는 중)
+	void setRecordState(const QString &text, const QString &tone, const QString &tooltip);
+	// 방송 송출 버튼 표시. tone: "" / "live" / "warn" (재접속 중 등)
+	void setStreamState(const QString &text, const QString &tone, const QString &tooltip);
+	// 방송 송출 ▼ 메뉴 (MainWindow가 열 때마다 채널 목록으로 채운다)
+	QMenu *streamMenu() const { return streamMenu_; }
+
 signals:
 	// core::Input::Kind 값
 	void addInputRequested(int kind);
+	void recordClicked();
+	void recordSettingsRequested();
+	void streamClicked();
+	void streamSettingsRequested();
+
+private:
+	QPushButton *record_ = nullptr;
+	QPushButton *stream_ = nullptr;
+	QMenu *streamMenu_ = nullptr;
 };
 
 } // namespace goyo::ui

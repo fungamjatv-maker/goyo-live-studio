@@ -5,6 +5,7 @@
 #include "core/Input.h"
 #include "core/Studio.h"
 #include "ui/LevelMeter.h"
+#include "ui/ChannelList.h"
 #include "ui/Theme.h"
 
 #include <obs.h>
@@ -15,6 +16,7 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QStackedWidget>
 #include <QSettings>
 #include <QSlider>
 #include <QStyle>
@@ -324,7 +326,7 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	root->setContentsMargins(8, 8, 8, 8);
 	root->setSpacing(8);
 
-	// ---- 위 탭 (design.png). 송출 채널은 5단계, 모바일·채팅은 이후 ----
+	// ---- 위 탭 (design.png): 오디오 믹서 · 송출 채널. 모바일·채팅은 이후 단계 ----
 	auto *tabs = new QHBoxLayout();
 	tabs->setSpacing(6);
 	const struct {
@@ -332,22 +334,38 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 		const char *tip;
 	} tabItems[] = {
 		{"오디오 믹서", ""},
-		{"송출 채널", "송출 채널 (5단계)"},
+		{"송출 채널", ""},
 		{"모바일", "모바일 (이후 단계)"},
 		{"채팅", "채팅 (이후 단계)"},
 	};
+	auto *tabGroup = new QButtonGroup(this);
+	tabGroup->setExclusive(true);
 	for (int i = 0; i < 4; ++i) {
 		auto *t = new QPushButton(QString::fromUtf8(tabItems[i].text), this);
 		t->setProperty("role", "panelTab");
 		t->setCheckable(true);
 		t->setChecked(i == 0);
-		t->setEnabled(i == 0);
+		t->setEnabled(i < 2);
 		t->setFocusPolicy(Qt::NoFocus);
 		if (*tabItems[i].tip)
 			t->setToolTip(QString::fromUtf8(tabItems[i].tip));
+		tabGroup->addButton(t, i);
 		tabs->addWidget(t, 1);
 	}
 	root->addLayout(tabs);
+
+	pages_ = new QStackedWidget(this);
+	root->addWidget(pages_, 1);
+	connect(tabGroup, &QButtonGroup::idToggled, this, [this](int id, bool on) {
+		if (on && id < pages_->count())
+			pages_->setCurrentIndex(id);
+	});
+	tabGroup_ = tabGroup;
+	auto *mixerPage = new QWidget(pages_);
+	pages_->addWidget(mixerPage);
+	auto *page = new QVBoxLayout(mixerPage);
+	page->setContentsMargins(0, 0, 0, 0);
+	page->setSpacing(8);
 
 	// ---- 채널 스트립 (가로 스크롤) + 버스 스트립 ----
 	auto *mixer = new QHBoxLayout();
@@ -372,7 +390,7 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	emptyHint_->setAttribute(Qt::WA_TransparentForMouseEvents);
 	bus_ = new BusStrip(studio_, this);
 	mixer->addWidget(bus_);
-	root->addLayout(mixer, 1);
+	page->addLayout(mixer, 1);
 
 	// ---- 버스 라우팅 줄: 버스 스트립에 보일 버스 선택, 헤드폰 장치, 믹스마이너스(이후) ----
 	auto *routing = new QHBoxLayout();
@@ -413,14 +431,18 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	mixMinus->setEnabled(false);
 	mixMinus->setToolTip(QStringLiteral("믹스마이너스 설정 (원격 게스트 단계에서)"));
 	routing->addWidget(mixMinus);
-	root->addLayout(routing);
+	page->addLayout(routing);
 
-	// ---- 송출 채널 목록 자리 (5단계) ----
-	auto *outputs = new QLabel(QStringLiteral("송출 채널 목록 (5단계)"), this);
-	outputs->setObjectName(QStringLiteral("OutputsPlaceholder"));
-	outputs->setAlignment(Qt::AlignCenter);
-	outputs->setFixedHeight(84);
-	root->addWidget(outputs);
+	// ---- 송출 채널 목록 (짧은 목록). 추가·삭제·채널별 시작은 "송출 채널" 탭 ----
+	channels_ = new ChannelList(studio_, false, mixerPage);
+	channels_->setFixedHeight(90);
+	page->addWidget(channels_);
+
+	// ---- 송출 채널 탭 ----
+	channelsFull_ = new ChannelList(studio_, true, pages_);
+	pages_->addWidget(channelsFull_);
+	connect(channels_, &ChannelList::edited, this, &AudioMixerPanel::outputsEdited);
+	connect(channelsFull_, &ChannelList::edited, this, &AudioMixerPanel::outputsEdited);
 
 	updateHeadphonesButton();
 	syncInputs();
@@ -549,6 +571,18 @@ void AudioMixerPanel::restoreHeadphones()
 	const QString name = settings.value(QString::fromLatin1(kHeadphoneNameKey)).toString();
 	if (!id.isEmpty())
 		setHeadphones(name, id);
+}
+
+void AudioMixerPanel::refreshOutputs()
+{
+	channels_->refresh();
+	channelsFull_->refresh();
+}
+
+void AudioMixerPanel::showChannelsTab()
+{
+	if (QAbstractButton *b = tabGroup_->button(1))
+		b->setChecked(true);
 }
 
 } // namespace goyo::ui

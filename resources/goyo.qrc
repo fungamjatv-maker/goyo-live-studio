@@ -37,5 +37,9 @@
     <file>icons/record.svg</file>
     <file>icons/mic.svg</file>
     <file>icons/headphones.svg</file>
+    <file>icons/youtube.svg</file>
+    <file>icons/chzzk.svg</file>
+    <file>icons/globe.svg</file>
+    <file>icons/trash.svg</file>
   </qresource>
 </RCC>

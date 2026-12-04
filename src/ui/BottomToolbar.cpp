@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QPushButton>
+#include <QStyle>
 #include <QToolButton>
 
 namespace goyo::ui {
@@ -52,7 +53,63 @@ QWidget *toolGroup(QWidget *parent, const QIcon &icon, const QString &text, cons
 	return box;
 }
 
+// 동작하는 툴바 항목: 버튼 [+ ▼] + 톱니
+QWidget *activeGroup(QWidget *parent, const QIcon &icon, const QString &text, QPushButton *&button, QToolButton *&gear,
+		     QToolButton **drop = nullptr)
+{
+	auto *box = new QWidget(parent);
+	box->setObjectName(QStringLiteral("ToolGroup"));
+	box->setAttribute(Qt::WA_StyledBackground);
+	auto *l = new QHBoxLayout(box);
+	l->setContentsMargins(0, 0, 0, 0);
+	l->setSpacing(0);
+	button = new QPushButton(icon, text, box);
+	button->setProperty("role", "tool");
+	button->setIconSize(QSize(18, 18));
+	button->setFocusPolicy(Qt::NoFocus);
+	l->addWidget(button, 1);
+	if (drop) {
+		*drop = new QToolButton(box);
+		(*drop)->setProperty("role", "toolDrop");
+		(*drop)->setIcon(theme::icon(QStringLiteral("chevron-down")));
+		(*drop)->setIconSize(QSize(12, 12));
+		(*drop)->setPopupMode(QToolButton::InstantPopup);
+		(*drop)->setFocusPolicy(Qt::NoFocus);
+		l->addWidget(*drop);
+	}
+	gear = new QToolButton(box);
+	gear->setProperty("role", "toolGear");
+	gear->setIcon(theme::icon(QStringLiteral("gear")));
+	gear->setIconSize(QSize(16, 16));
+	gear->setFocusPolicy(Qt::NoFocus);
+	l->addWidget(gear);
+	return box;
+}
+
+void setTone(QWidget *w, const QString &tone)
+{
+	if (w->property("tone").toString() == tone)
+		return;
+	w->setProperty("tone", tone);
+	w->style()->unpolish(w);
+	w->style()->polish(w);
+}
+
 } // namespace
+
+void BottomToolbar::setRecordState(const QString &text, const QString &tone, const QString &tooltip)
+{
+	record_->setText(text);
+	record_->setToolTip(tooltip);
+	setTone(record_, tone);
+}
+
+void BottomToolbar::setStreamState(const QString &text, const QString &tone, const QString &tooltip)
+{
+	stream_->setText(text);
+	stream_->setToolTip(tooltip);
+	setTone(stream_, tone);
+}
 
 void BottomToolbar::fillAddInputMenu(QMenu *menu, QObject *context, const std::function<void(int)> &onAdd)
 {
@@ -103,10 +160,25 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	l->addWidget(add);
 
 	const QString later = QStringLiteral("%1 (이후 단계에서 구현)");
-	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("record")), QStringLiteral("녹화"),
-			       later.arg(QStringLiteral("녹화")), true), 1);
-	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("broadcast")), QStringLiteral("방송 송출"),
-			       later.arg(QStringLiteral("방송 송출")), true), 1);
+	QToolButton *recordGear = nullptr;
+	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("record")), QStringLiteral("녹화"), record_, recordGear), 1);
+	record_->setObjectName(QStringLiteral("RecordButton"));
+	recordGear->setToolTip(QStringLiteral("녹화 설정"));
+	connect(record_, &QPushButton::clicked, this, &BottomToolbar::recordClicked);
+	connect(recordGear, &QToolButton::clicked, this, &BottomToolbar::recordSettingsRequested);
+
+	QToolButton *streamGear = nullptr;
+	QToolButton *streamDrop = nullptr;
+	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("broadcast")), QStringLiteral("방송 송출"), stream_,
+				 streamGear, &streamDrop),
+		     1);
+	stream_->setObjectName(QStringLiteral("StreamButton"));
+	streamMenu_ = new QMenu(streamDrop);
+	streamDrop->setMenu(streamMenu_);
+	streamDrop->setToolTip(QStringLiteral("채널별 송출"));
+	streamGear->setToolTip(QStringLiteral("송출 설정"));
+	connect(stream_, &QPushButton::clicked, this, &BottomToolbar::streamClicked);
+	connect(streamGear, &QToolButton::clicked, this, &BottomToolbar::streamSettingsRequested);
 	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("monitor")), QStringLiteral("외부 출력"),
 			       later.arg(QStringLiteral("외부 출력")), true), 1);
 	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("camera")), QStringLiteral("개별 녹화"),

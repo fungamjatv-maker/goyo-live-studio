@@ -213,3 +213,42 @@
   - 프로젝트 파일: 입력에 `afv`, `buses`, 루트에 `audio.master_volume`. 솔로는 저장하지 않음.
   - "버스 라우팅" 줄: MASTER/BUS A/BUS B 중 오른쪽 버스 스트립에 보일 버스 선택. 믹스마이너스는 원격 게스트 단계로 미룸.
   - 화면 갱신: Studio의 setInput…/setMasterVolume → onAudioChanged → 믹서·타일·모니터 표시 갱신.
+
+## D-025 녹화와 동시 송출 (2026-12-04, 5단계)
+- 확인한 사실 (obs-studio 33.0.1 소스):
+  - 프론트엔드 `BasicOutputHandler GetStreamOutputType`: 서비스 프로토콜 RTMP/RTMPS → `rtmp_output`, SRT/RIST → `ffmpeg_mpegts_muxer`.
+  - 송출 시작 전 `obs_output_set_reconnect_settings(out, 25, 2)`(기본: 재접속 켬, 2초, 25회).
+    출력 시그널 `reconnect`(timeout_sec) / `reconnect_success` / `stop`(code).
+  - 단순 모드 녹화: Apple VT는 rate_control CRF, profile high, quality 50(높은 품질)/70.
+    하이브리드 MP4 = `mp4_output`, 그 밖 = `ffmpeg_muxer`(별도 실행 파일 `obs-ffmpeg-mux`를 실행 파일과 같은 폴더에서 찾음).
+  - 종료할 때 OBS는 동작 중인 출력이 있으면 확인 창을 띄우고, 출력 해제(강제 정지)로 끝낸다.
+- 결정:
+  - `core::Outputs`(Studio가 소유, 가장 먼저 파괴)가 채널·녹화를 관리. UI는 공개 함수와 onChanged만 쓴다.
+  - **인코더 공유**: 송출 채널이 모두 영상·오디오 인코더 한 벌을 함께 쓴다(채널마다 출력·서비스만 따로).
+    송출 중 인코더 설정은 바꾸지 않는다(`obs_encoder_active`면 그대로). 녹화는 품질 기준이라 따로 인코더 한 벌.
+  - **하드웨어 인코더 자동 선택**: Mac VideoToolbox H.264. Windows는 NVENC(tex→ffmpeg) → AMF → QSV 순서. 없으면 x264.
+    오디오 AAC: Mac CoreAudio AAC, 없으면 ffmpeg_aac. 믹서 0(MASTER 버스, 트랙 1).
+  - 채널 서비스는 `rtmp_custom`(server + key)로 통일하고, YouTube/치지직은 services.json 주소를 프리셋으로 채운다.
+    주소를 직접 고치면 프리셋은 "사용자 지정"으로 바뀐다.
+  - 상태: 준비됨 / 연결 중 / 송출 중 / 재접속 중(n초 뒤) / 멈추는 중 / 오류. 출력 스레드 시그널은 값만 복사해
+    MainThreadPoster로 넘기고, `alive_` weak_ptr로 파괴 뒤 실행을 막는다.
+  - 채널 정지: 연결 중·재접속 중·멈추는 중이면 force stop(프론트엔드와 같음).
+  - **스트림 키**: SecretStore(macOS 키체인 일반 암호, 서비스 `studio.goyo.live.secrets`, 계정 `stream-key/<채널 ID>` /
+    Windows 자격 증명 관리자 `GOYO LIVE STUDIO/stream-key/<ID>`). 프로젝트 파일엔 채널 ID·이름·주소만 저장.
+    설정 창은 저장된 키를 불러오지 않는다(바꿀 때만 입력). 키 존재 확인은 값을 읽지 않는 질의라 접근 허용 창이 뜨지 않는다.
+    채널을 지우면 키도 지운다.
+  - 프로젝트 파일 `outputs`: channels[], video_bitrate, audio_bitrate, record_folder(빈 값 = 기본 동영상 폴더), record_format, record_quality.
+    `outputs`가 없는 옛 파일을 열거나 새 프로젝트를 만들면 지금 채널을 그대로 둔다.
+  - 녹화 파일 이름 `GOYO yyyy-MM-dd HH-mm-ss.mp4|mkv`. 기본 형식은 하이브리드 MP4(갑자기 꺼져도 복구 가능).
+  - `obs-ffmpeg-mux`를 BundleObs.cmake로 Contents/MacOS에 넣는다(MKV 녹화).
+  - 화면: 오른쪽 패널 "송출 채널" 탭(추가·삭제·사용 체크·채널별 시작/정지·오류), 오디오 믹서 탭 아래 짧은 목록(design.png),
+    툴바 녹화(녹화 중 hh:mm:ss, 빨강) / 방송 송출(방송 중 hh:mm:ss · n채널, 재접속이면 주황, ▼ 채널별 메뉴), 톱니 = 설정.
+    메뉴 막대 "방송"에도 같은 명령. 종료할 때 송출·녹화 중이면 확인.
+- 실행 확인 (2026-12-04, 로컬 ffmpeg RTMP 서버):
+  - 송출 → 서버가 H.264 1920x1080 + AAC FLV 수신. 녹화와 동시 진행.
+  - 서버를 끄면 "재접속 중", 다시 켜면 자동으로 "송출 중"으로 돌아오고 새 파일에 이어서 수신.
+  - 녹화 MP4(28초)·MKV(25.8초) 모두 ffprobe로 H.264 1080p30 + AAC 확인. 종료 시 libobs 남은 메모리 할당 0.
+- 한계·주의:
+  - 개발 빌드는 ad-hoc 서명이라 다시 빌드하면 코드 서명이 바뀌어, 저장된 키를 읽을 때 macOS가 키체인 접근 허용을 묻는다
+    (이때 앱이 대답을 기다림). 배포 빌드는 고정 서명(Developer ID)으로 해결 예정.
+  - 채널마다 다른 비트레이트·해상도는 지원하지 않음(인코더 공유). BUS A/B 트랙 송출은 이후.

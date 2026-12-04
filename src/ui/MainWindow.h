@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+class QMenu;
 class QTimer;
 
 namespace goyo::core {
@@ -18,6 +19,7 @@ class Studio;
 namespace goyo::ui {
 
 class AudioMixerPanel;
+class BottomToolbar;
 class InputPanel;
 class MonitorPanel;
 class TopBar;
@@ -50,6 +52,13 @@ private:
 	void removeInput(core::Input *input);
 	void renameInput(core::Input *input);
 
+	// ---- 녹화·송출 (D-025) ----
+	void toggleRecording();
+	void toggleStreaming();
+	void editRecordSettings();
+	void fillStreamMenu(QMenu *menu);
+	void refreshOutputs();
+
 	// ---- 프로젝트 파일 ----
 	void newProject();
 	void openProject();
@@ -72,7 +81,10 @@ private:
 	TransitionPanel *transitions_ = nullptr;
 	InputPanel *inputs_ = nullptr;
 	AudioMixerPanel *mixer_ = nullptr;
+	BottomToolbar *toolbar_ = nullptr;
 	QTimer *meterTimer_ = nullptr;
+	QTimer *outputsTimer_ = nullptr;
+	int lastRecordState_ = 0;
 
 	QString projectPath_;
 	bool modified_ = false;

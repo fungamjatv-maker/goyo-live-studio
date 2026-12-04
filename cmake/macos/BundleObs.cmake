@@ -46,6 +46,13 @@ foreach(_p IN LISTS _obs_plugins)
   _sync("${_p}" "${_plugins}/")
 endforeach()
 
+# 2-1) MKV 녹화(ffmpeg_muxer)가 띄우는 도우미 프로그램: libobs는 실행 파일과 같은 폴더(Contents/MacOS)에서 찾는다
+if(EXISTS "${OBS_BUILD_DIR}/plugins/obs-ffmpeg/ffmpeg-mux/${OBS_CONFIG}/obs-ffmpeg-mux")
+  _sync("${OBS_BUILD_DIR}/plugins/obs-ffmpeg/ffmpeg-mux/${OBS_CONFIG}/obs-ffmpeg-mux" "${_contents}/MacOS/")
+else()
+  message(WARNING "obs-ffmpeg-mux 없음: MKV 녹화가 동작하지 않음")
+endif()
+
 # 3) obs-deps 의 dylib (FFmpeg, x264, mbedTLS, SRT, RIST, FreeType 등)
 file(GLOB _dylibs "${OBS_DEPS_DIR}/lib/*.dylib")
 foreach(_d IN LISTS _dylibs)

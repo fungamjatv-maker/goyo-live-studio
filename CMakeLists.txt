@@ -36,6 +36,9 @@ add_library(goyo-core STATIC
   src/core/ObsCore.h
   src/core/Overlays.cpp
   src/core/Overlays.h
+  src/core/Outputs.cpp
+  src/core/Outputs.h
+  src/core/SecretStore.h
   src/core/Studio.cpp
   src/core/Studio.h
   src/core/Switcher.cpp
@@ -45,6 +48,14 @@ add_library(goyo-core STATIC
 )
 target_include_directories(goyo-core PUBLIC src)
 target_link_libraries(goyo-core PUBLIC OBS::libobs)
+# 스트림 키 보관: macOS 키체인 / Windows 자격 증명 관리자 (D-025)
+if(APPLE)
+  target_sources(goyo-core PRIVATE src/core/SecretStore_mac.cpp)
+  target_link_libraries(goyo-core PRIVATE "-framework Security" "-framework CoreFoundation")
+elseif(WIN32)
+  target_sources(goyo-core PRIVATE src/core/SecretStore_win.cpp)
+  target_link_libraries(goyo-core PRIVATE Advapi32)
+endif()
 set_target_properties(goyo-core PROPERTIES AUTOMOC OFF)
 
 # ---- ui + 앱 ----
@@ -52,6 +63,10 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   resources/goyo.qrc
   src/main.cpp
   src/ui/AudioMixerPanel.cpp
+  src/ui/ChannelList.cpp
+  src/ui/ChannelList.h
+  src/ui/OutputDialogs.cpp
+  src/ui/OutputDialogs.h
   src/ui/BottomToolbar.cpp
   src/ui/BottomToolbar.h
   src/ui/DisplayWidget.cpp

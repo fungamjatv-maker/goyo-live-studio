@@ -547,12 +547,66 @@ QToolButton#Headphones::menu-indicator {
 	image: none;
 	width: 0;
 }
-QLabel#OutputsPlaceholder {
-	color: #5d6372;
-	font-size: 12px;
-	border: 1px dashed #2e3240;
+/* ---------- 송출 채널 목록 (D-025) ---------- */
+QFrame#ChannelList {
+	background-color: #14151c;
+	border: 1px solid #2b2e3a;
 	border-radius: 5px;
 }
+QScrollArea#ChannelScroll, QWidget#ChannelBody { background: transparent; }
+QFrame#ChannelRow { background: transparent; border-bottom: 1px solid #23262f; }
+QFrame#ChannelRow[full="true"] {
+	background-color: #1d1f27;
+	border: 1px solid #2f3340;
+	border-radius: 5px;
+}
+QLabel#ChannelName { font-size: 13px; font-weight: 600; }
+QLabel#ChannelState { font-size: 12px; font-weight: 700; color: #3fcf5a; }
+QLabel#ChannelState[tone="live"] { color: #ff4d4f; }
+QLabel#ChannelState[tone="warn"] { color: #f5a524; }
+QLabel#ChannelState[tone="off"] { color: #6b7180; }
+QLabel#ChannelDetail { color: #b8bdca; font-size: 12px; }
+QLabel#ChannelDetail[sub="true"] { color: #8a90a0; font-size: 11px; padding-left: 52px; }
+QLabel#ChannelError { color: #ff8a8a; font-size: 11px; padding-left: 26px; }
+QToolButton[role="channelGear"] { background: transparent; border: none; padding: 2px 4px; }
+QToolButton[role="channelGear"]:hover { background-color: #2a2d38; border-radius: 3px; }
+QPushButton[role="channelToggle"] {
+	background-color: #26402c;
+	border: 1px solid #2ea03c;
+	border-radius: 4px;
+	color: #d6f5dc;
+	font-weight: 700;
+	padding: 3px 12px;
+}
+QPushButton[role="channelToggle"][live="true"] {
+	background-color: #4a1d22;
+	border-color: #e5484d;
+	color: #ffd9da;
+}
+QPushButton[role="channelAdd"] {
+	background-color: #7a4dff;
+	border: 1px solid #9a78ff;
+	border-radius: 4px;
+	color: #ffffff;
+	font-weight: 700;
+	padding: 4px 12px;
+}
+QPushButton[role="channelAdd"]:hover { background-color: #8d63ff; }
+
+/* 툴바: 녹화 / 방송 송출 상태 */
+QPushButton#StreamButton { color: #e6dcff; }
+QPushButton#RecordButton[tone="live"] { background-color: #8e1f24; color: #ffffff; font-weight: 700; }
+QPushButton#StreamButton[tone="live"] { background-color: #5b2bd6; color: #ffffff; font-weight: 700; }
+QPushButton#RecordButton[tone="warn"], QPushButton#StreamButton[tone="warn"] {
+	background-color: #6b4a10; color: #ffffff; font-weight: 700;
+}
+QToolButton[role="toolDrop"] {
+	background: transparent;
+	border: none;
+	border-left: 1px solid #343844;
+	padding: 4px 6px;
+}
+QToolButton[role="toolDrop"]::menu-indicator { image: none; width: 0; }
 QFrame#CategoryLine { background-color: #8a8f9c; border: none; }
 QFrame#CategoryLine[tag="red"] { background-color: #d93a3a; }
 QFrame#CategoryLine[tag="green"] { background-color: #2ea03c; }

@@ -4,6 +4,11 @@
 #include "core/Studio.h"
 #include "ui/AudioMixerPanel.h"
 #include "ui/BottomToolbar.h"
+#include <util/platform.h>
+#include <QUrl>
+#include <QDesktopServices>
+#include "ui/ChannelList.h"
+#include "ui/OutputDialogs.h"
 #include "ui/InputPanel.h"
 #include "ui/MonitorPanel.h"
 #include "ui/PropertiesDialog.h"
@@ -139,6 +144,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	auto *toolbar = new BottomToolbar(content);
 	toolbar->setFixedHeight(40);
 	cl->addWidget(toolbar);
+	toolbar_ = toolbar;
 
 	root->addWidget(content, 1);
 
@@ -173,8 +179,20 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 			setModified(true);
 	};
 
+	// 녹화·송출 상태 (출력 스레드 시그널 → core가 메인 스레드로 넘겨 호출)
+	studio_->outputs().onChanged = [this]() { refreshOutputs(); };
+
 	// ---- 동작 연결 ----
 	connect(toolbar, &BottomToolbar::addInputRequested, this, &MainWindow::addInput);
+	connect(toolbar, &BottomToolbar::recordClicked, this, &MainWindow::toggleRecording);
+	connect(toolbar, &BottomToolbar::recordSettingsRequested, this, &MainWindow::editRecordSettings);
+	connect(toolbar, &BottomToolbar::streamClicked, this, &MainWindow::toggleStreaming);
+	connect(toolbar, &BottomToolbar::streamSettingsRequested, this, [this]() { mixer_->channelList()->editStreamSettings(); });
+	connect(toolbar->streamMenu(), &QMenu::aboutToShow, this, [this]() { fillStreamMenu(toolbar_->streamMenu()); });
+	connect(mixer_, &AudioMixerPanel::outputsEdited, this, [this]() {
+		if (!loading_)
+			setModified(true);
+	});
 	connect(inputs_, &InputPanel::settingsRequested, this, &MainWindow::editInput);
 	connect(inputs_, &InputPanel::addRequested, this, &MainWindow::showAddMenu);
 	connect(inputs_, &InputPanel::filesDropped, this, [this](const QStringList &paths) { addFiles(paths); });
@@ -226,6 +244,10 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	QMenu *hpMenu = audioMenu->addMenu(QStringLiteral("헤드폰 장치"));
 	connect(hpMenu, &QMenu::aboutToShow, this, [this, hpMenu]() { mixer_->fillHeadphonesMenu(hpMenu); });
 	mixer_->fillHeadphonesMenu(hpMenu); // 메뉴 막대는 열기 전에도 항목이 있어야 한다
+	// 방송: 녹화·송출 (툴바 버튼과 같음)
+	QMenu *liveMenu = menuBar()->addMenu(QStringLiteral("방송"));
+	connect(liveMenu, &QMenu::aboutToShow, this, [this, liveMenu]() { fillStreamMenu(liveMenu); });
+	fillStreamMenu(liveMenu);
 #ifndef Q_OS_MACOS
 	menuBar()->hide(); // 다른 OS는 design.png처럼 상단 바의 파일 버튼과 단축키만 사용
 #endif
@@ -240,6 +262,11 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		mixer_->tick();
 	});
 	meterTimer_->start();
+	// 송출·녹화 경과 시간 표시
+	outputsTimer_ = new QTimer(this);
+	outputsTimer_->setInterval(1000);
+	connect(outputsTimer_, &QTimer::timeout, this, &MainWindow::refreshOutputs);
+	outputsTimer_->start();
 
 	QSettings settings;
 	topBar_->setRecentProjects(settings.value(QLatin1String(kRecentKey)).toStringList());
@@ -249,6 +276,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	if (!options.projectPath.isEmpty())
 		openProjectFile(options.projectPath);
 	onSwitcherChanged();
+	refreshOutputs();
 	setModified(false);
 }
 
@@ -256,6 +284,8 @@ MainWindow::~MainWindow()
 {
 	// 화면 위젯(obs_display, 볼륨미터)을 먼저 없애고, 그다음 입력·전환(libobs 소스)을 해제한다
 	meterTimer_->stop();
+	outputsTimer_->stop();
+	studio_->outputs().onChanged = nullptr;
 	studio_->switcher().onChanged = nullptr;
 	studio_->overlays().onChanged = nullptr;
 	studio_->onInputRemoving = nullptr;
@@ -267,6 +297,19 @@ MainWindow::~MainWindow()
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+	// OBS 프론트엔드처럼 출력이 동작 중이면 먼저 확인한다 (종료하면 모두 멈춤)
+	core::Outputs &out = studio_->outputs();
+	if (out.isStreaming() || out.isRecording()) {
+		const QString what = out.isStreaming() && out.isRecording() ? QStringLiteral("방송 송출과 녹화가")
+				     : out.isStreaming()			    ? QStringLiteral("방송 송출이")
+										    : QStringLiteral("녹화가");
+		if (!askConfirm(this, QStringLiteral("종료"),
+				QStringLiteral("%1 진행 중입니다.\n종료하면 모두 멈춥니다. 종료할까요?").arg(what),
+				QStringLiteral("종료"))) {
+			event->ignore();
+			return;
+		}
+	}
 	if (maybeSave())
 		event->accept();
 	else
@@ -551,6 +594,186 @@ void MainWindow::addRecent(const QString &path)
 		recent.removeLast();
 	settings.setValue(QLatin1String(kRecentKey), recent);
 	topBar_->setRecentProjects(recent);
+}
+
+// ---------------------------------------------------------------- 녹화·송출
+
+namespace {
+
+QString clockText(int64_t startedNs)
+{
+	if (startedNs <= 0)
+		return QStringLiteral("00:00:00");
+	const int64_t sec = (int64_t(os_gettime_ns()) - startedNs) / 1000000000;
+	return QStringLiteral("%1:%2:%3")
+		.arg(sec / 3600, 2, 10, QLatin1Char('0'))
+		.arg((sec / 60) % 60, 2, 10, QLatin1Char('0'))
+		.arg(sec % 60, 2, 10, QLatin1Char('0'));
+}
+
+} // namespace
+
+void MainWindow::toggleRecording()
+{
+	core::Outputs &out = studio_->outputs();
+	const auto st = out.recordingState();
+	if (st == core::Outputs::State::Live || st == core::Outputs::State::Starting ||
+	    st == core::Outputs::State::Stopping) {
+		out.stopRecording();
+		return;
+	}
+	std::string error;
+	// 출력이 시작하다 실패하면(Error 상태) refreshOutputs가 알리므로 여기서는 그 전 단계의 실패만 알린다
+	if (!out.startRecording(error) && out.recordingState() != core::Outputs::State::Error)
+		QMessageBox::warning(this, QStringLiteral("녹화"), QString::fromStdString(error));
+}
+
+void MainWindow::toggleStreaming()
+{
+	core::Outputs &out = studio_->outputs();
+	if (out.isStreaming()) {
+		if (askConfirm(this, QStringLiteral("방송 송출"), QStringLiteral("모든 채널의 송출을 멈출까요?"),
+			       QStringLiteral("송출 정지")))
+			out.stopStreaming();
+		return;
+	}
+	if (out.channels().empty()) {
+		mixer_->showChannelsTab();
+		mixer_->channelList()->addChannel();
+		return;
+	}
+	std::string error;
+	const bool started = out.startStreaming(error);
+	if (!error.empty())
+		QMessageBox::warning(this, QStringLiteral("방송 송출"),
+				     started ? QStringLiteral("일부 채널을 시작하지 못했습니다.\n\n%1").arg(QString::fromStdString(error))
+					     : QString::fromStdString(error));
+}
+
+void MainWindow::editRecordSettings()
+{
+	RecordSettingsDialog dialog(studio_->outputs(), this);
+	if (dialog.exec() == QDialog::Accepted)
+		setModified(true);
+}
+
+void MainWindow::fillStreamMenu(QMenu *menu)
+{
+	menu->clear();
+	core::Outputs &out = studio_->outputs();
+	using State = core::Outputs::State;
+
+	const bool recording = out.isRecording() || out.recordingState() == State::Stopping;
+	menu->addAction(recording ? QStringLiteral("녹화 정지") : QStringLiteral("녹화 시작"), this,
+			&MainWindow::toggleRecording);
+	menu->addAction(out.isStreaming() ? QStringLiteral("방송 송출 정지 (모든 채널)") : QStringLiteral("방송 송출 시작"),
+			this, &MainWindow::toggleStreaming);
+	menu->addSeparator();
+	// 채널별 시작/정지
+	for (const core::Outputs::Channel &c : out.channels()) {
+		const core::Outputs::ChannelStatus st = out.status(c.id);
+		const bool busy = st.state != State::Idle && st.state != State::Error;
+		QAction *a = menu->addAction(QStringLiteral("%1 — %2")
+						     .arg(QString::fromStdString(c.name),
+							  QString::fromUtf8(core::Outputs::stateText(st.state))));
+		a->setCheckable(true);
+		a->setChecked(busy);
+		const std::string id = c.id;
+		connect(a, &QAction::triggered, this, [this, id, busy]() {
+			core::Outputs &o = studio_->outputs();
+			if (busy) {
+				o.stopChannel(id);
+				return;
+			}
+			std::string error;
+			if (!o.startChannel(id, error) && !error.empty())
+				QMessageBox::warning(this, QStringLiteral("방송 송출"), QString::fromStdString(error));
+		});
+	}
+	if (!out.channels().empty())
+		menu->addSeparator();
+	menu->addAction(QStringLiteral("송출 채널 추가…"), this, [this]() {
+		mixer_->showChannelsTab();
+		mixer_->channelList()->addChannel();
+	});
+	menu->addAction(QStringLiteral("송출 채널 보기"), this, [this]() { mixer_->showChannelsTab(); });
+	menu->addAction(QStringLiteral("송출 설정…"), this, [this]() { mixer_->channelList()->editStreamSettings(); });
+	menu->addAction(QStringLiteral("녹화 설정…"), this, &MainWindow::editRecordSettings);
+	menu->addAction(QStringLiteral("녹화 폴더 열기"), this, [this]() {
+		const QString folder = QString::fromStdString(studio_->outputs().recordFolder());
+		QDir().mkpath(folder);
+		QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+	});
+}
+
+void MainWindow::refreshOutputs()
+{
+	if (!toolbar_ || !mixer_)
+		return;
+	core::Outputs &out = studio_->outputs();
+	using State = core::Outputs::State;
+	mixer_->refreshOutputs();
+
+	// ---- 녹화 버튼 ----
+	const State rs = out.recordingState();
+	const QString path = QString::fromStdString(out.recordingPath());
+	switch (rs) {
+	case State::Live:
+		toolbar_->setRecordState(QStringLiteral("녹화 중  %1").arg(clockText(out.recordingStartedNs())),
+					 QStringLiteral("live"), QStringLiteral("눌러서 녹화 정지\n%1").arg(path));
+		break;
+	case State::Starting:
+		toolbar_->setRecordState(QStringLiteral("녹화 시작 중"), QStringLiteral("warn"), path);
+		break;
+	case State::Stopping:
+		toolbar_->setRecordState(QStringLiteral("녹화 마무리 중"), QStringLiteral("warn"), path);
+		break;
+	default:
+		toolbar_->setRecordState(QStringLiteral("녹화"), QString(),
+					 rs == State::Error ? QStringLiteral("마지막 녹화 오류: %1")
+								      .arg(QString::fromStdString(out.recordingError()))
+							    : QStringLiteral("눌러서 녹화 시작 (%1)")
+								      .arg(QString::fromStdString(out.recordFolder())));
+		break;
+	}
+	if (rs == State::Error && lastRecordState_ != int(State::Error))
+		QTimer::singleShot(0, this, [this]() {
+			QMessageBox::warning(this, QStringLiteral("녹화"),
+					     QStringLiteral("녹화가 멈췄습니다.\n%1")
+						     .arg(QString::fromStdString(studio_->outputs().recordingError())));
+		});
+	if (rs == State::Idle && lastRecordState_ == int(State::Stopping) && !path.isEmpty())
+		blog(LOG_INFO, "[record] 저장됨: %s", out.recordingPath().c_str());
+	lastRecordState_ = int(rs);
+
+	// ---- 방송 송출 버튼: 송출 중 채널 수, 재접속 중이면 주황 ----
+	int live = 0, busy = 0, reconnecting = 0;
+	int64_t since = 0;
+	for (const core::Outputs::Channel &c : out.channels()) {
+		const core::Outputs::ChannelStatus st = out.status(c.id);
+		if (st.state == State::Live) {
+			++live;
+			if (!since || (st.startedNs && st.startedNs < since))
+				since = st.startedNs;
+		}
+		if (st.state == State::Reconnecting)
+			++reconnecting;
+		if (st.state != State::Idle && st.state != State::Error)
+			++busy;
+	}
+	if (busy == 0) {
+		toolbar_->setStreamState(QStringLiteral("방송 송출"), QString(),
+					 out.channels().empty() ? QStringLiteral("눌러서 송출 채널 추가")
+								: QStringLiteral("눌러서 사용 중인 채널 모두 송출 시작"));
+	} else if (reconnecting > 0) {
+		toolbar_->setStreamState(QStringLiteral("재접속 중 (%1/%2)").arg(live).arg(busy), QStringLiteral("warn"),
+					 QStringLiteral("연결이 끊긴 채널을 다시 연결하는 중"));
+	} else if (live > 0) {
+		toolbar_->setStreamState(QStringLiteral("방송 중  %1  · %2채널").arg(clockText(since)).arg(live),
+					 QStringLiteral("live"), QStringLiteral("눌러서 모든 채널 송출 정지"));
+	} else {
+		toolbar_->setStreamState(QStringLiteral("연결 중…"), QStringLiteral("warn"), QString());
+	}
 }
 
 } // namespace goyo::ui

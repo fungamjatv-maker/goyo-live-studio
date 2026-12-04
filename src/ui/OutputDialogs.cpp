@@ -1,0 +1,312 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "ui/OutputDialogs.h"
+
+#include "core/Outputs.h"
+#include "ui/Theme.h"
+
+#include <QAction>
+
+#include <algorithm>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QVBoxLayout>
+
+namespace goyo::ui {
+
+namespace {
+
+QDialogButtonBox *okCancel(QDialog *dialog)
+{
+	auto *buttons = new QDialogButtonBox(dialog);
+	buttons->addButton(QStringLiteral("취소"), QDialogButtonBox::RejectRole);
+	QPushButton *ok = buttons->addButton(QStringLiteral("확인"), QDialogButtonBox::AcceptRole);
+	ok->setDefault(true);
+	QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+	QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+	return buttons;
+}
+
+QLabel *helpLabel(const QString &text, QWidget *parent)
+{
+	auto *l = new QLabel(text, parent);
+	l->setObjectName(QStringLiteral("DialogHelp"));
+	l->setWordWrap(true);
+	return l;
+}
+
+const struct {
+	const char *key;
+	const char *label;
+	const char *name;
+} kPresets[] = {
+	{"youtube", "YouTube", "YouTube"},
+	{"chzzk", "치지직 (CHZZK)", "CHZZK"},
+	{"custom", "사용자 지정 (RTMP · SRT)", "사용자 지정"},
+};
+
+} // namespace
+
+bool askConfirm(QWidget *parent, const QString &title, const QString &text, const QString &yesText)
+{
+	QMessageBox box(QMessageBox::Question, title, text, QMessageBox::NoButton, parent);
+	QPushButton *yes = box.addButton(yesText, QMessageBox::AcceptRole);
+	QPushButton *no = box.addButton(QStringLiteral("취소"), QMessageBox::RejectRole);
+	box.setDefaultButton(no);
+	box.exec();
+	return box.clickedButton() == yes;
+}
+
+// ---------------------------------------------------------------- 채널
+
+ChannelDialog::ChannelDialog(core::Outputs &outputs, const std::string &channelId, QWidget *parent)
+	: QDialog(parent), outputs_(outputs), id_(channelId)
+{
+	const core::Outputs::Channel *existing = outputs_.channel(id_);
+	if (!existing)
+		id_.clear();
+	setWindowTitle(existing ? QStringLiteral("송출 채널 설정") : QStringLiteral("송출 채널 추가"));
+	setMinimumWidth(460);
+
+	auto *root = new QVBoxLayout(this);
+	root->setContentsMargins(16, 14, 16, 12);
+	root->setSpacing(10);
+
+	auto *form = new QFormLayout();
+	form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+	form->setHorizontalSpacing(12);
+	form->setVerticalSpacing(8);
+	preset_ = new QComboBox(this);
+	for (const auto &p : kPresets)
+		preset_->addItem(QString::fromUtf8(p.label), QString::fromLatin1(p.key));
+	form->addRow(QStringLiteral("플랫폼"), preset_);
+
+	name_ = new QLineEdit(this);
+	name_->setMaxLength(32);
+	form->addRow(QStringLiteral("이름"), name_);
+
+	server_ = new QLineEdit(this);
+	server_->setPlaceholderText(QStringLiteral("rtmp://…  ·  rtmps://…  ·  srt://…"));
+	form->addRow(QStringLiteral("서버 주소"), server_);
+
+	key_ = new QLineEdit(this);
+	key_->setEchoMode(QLineEdit::Password);
+	// 입력 중인 값만 잠깐 볼 수 있다 (저장된 키는 화면에 불러오지 않음)
+	QAction *reveal = key_->addAction(theme::icon(QStringLiteral("search"), theme::kTextDim), QLineEdit::TrailingPosition);
+	reveal->setToolTip(QStringLiteral("입력한 키 보기"));
+	connect(reveal, &QAction::triggered, this, [this]() {
+		key_->setEchoMode(key_->echoMode() == QLineEdit::Password ? QLineEdit::Normal : QLineEdit::Password);
+	});
+	form->addRow(QStringLiteral("스트림 키"), key_);
+	root->addLayout(form);
+
+	keyHint_ = helpLabel(QString(), this);
+	root->addWidget(keyHint_);
+
+	enabled_ = new QCheckBox(QStringLiteral("‘방송 송출’ 버튼을 누르면 이 채널도 함께 시작"), this);
+	root->addWidget(enabled_);
+	root->addWidget(okCancel(this));
+
+	const bool hasKey = existing && outputs_.hasStreamKey(id_);
+	keyHint_->setText(hasKey ? QStringLiteral("스트림 키가 키체인에 저장되어 있습니다. 바꿀 때만 새 키를 입력하세요.")
+				 : QStringLiteral("스트림 키는 프로젝트 파일이 아니라 운영체제 키체인(자격 증명 관리자)에 저장됩니다."));
+	key_->setPlaceholderText(hasKey ? QStringLiteral("저장됨 · 바꿀 때만 입력") : QStringLiteral("방송 플랫폼에서 받은 키"));
+
+	if (existing) {
+		const int idx = preset_->findData(QString::fromStdString(existing->preset));
+		preset_->setCurrentIndex(idx >= 0 ? idx : 2);
+		name_->setText(QString::fromStdString(existing->name));
+		server_->setText(QString::fromStdString(existing->server));
+		enabled_->setChecked(existing->enabled);
+	} else {
+		preset_->setCurrentIndex(0);
+		enabled_->setChecked(true);
+	}
+	lastPresetName_ = name_->text();
+	connect(preset_, &QComboBox::currentIndexChanged, this, &ChannelDialog::presetChanged);
+	// 주소를 직접 고치면 사용자 지정으로 (YouTube 백업 서버 같은 다른 주소도 쓸 수 있게)
+	connect(server_, &QLineEdit::textChanged, this, [this](const QString &text) {
+		const std::string preset = preset_->currentData().toString().toStdString();
+		if (preset != "custom" && core::Outputs::presetServer(preset) != text.trimmed().toStdString()) {
+			const QSignalBlocker block(preset_);
+			preset_->setCurrentIndex(preset_->findData(QStringLiteral("custom")));
+		}
+	});
+	if (!existing)
+		presetChanged();
+}
+
+void ChannelDialog::presetChanged()
+{
+	const int i = std::max(0, preset_->currentIndex());
+	const std::string key = preset_->currentData().toString().toStdString();
+	// 이름을 손대지 않았으면 플랫폼 이름으로 바꾼다
+	if (name_->text().isEmpty() || name_->text() == lastPresetName_ ||
+	    std::any_of(std::begin(kPresets), std::end(kPresets),
+			[&](const auto &p) { return name_->text() == QString::fromUtf8(p.name); }))
+		name_->setText(QString::fromUtf8(kPresets[i].name));
+	lastPresetName_ = name_->text();
+	const std::string server = core::Outputs::presetServer(key);
+	if (!server.empty())
+		server_->setText(QString::fromStdString(server));
+	else if (core::Outputs::presetServer("youtube") == server_->text().toStdString() ||
+		 core::Outputs::presetServer("chzzk") == server_->text().toStdString())
+		server_->clear();
+}
+
+void ChannelDialog::accept()
+{
+	core::Outputs::Channel c;
+	c.id = id_;
+	c.preset = preset_->currentData().toString().toStdString();
+	c.name = name_->text().trimmed().toStdString();
+	c.server = server_->text().trimmed().toStdString();
+	c.enabled = enabled_->isChecked();
+	if (c.name.empty())
+		c.name = preset_->currentText().toStdString();
+	if (c.server.empty()) {
+		QMessageBox::warning(this, windowTitle(), QStringLiteral("서버 주소를 입력하세요."));
+		return;
+	}
+	const QString server = QString::fromStdString(c.server);
+	if (!server.startsWith(QLatin1String("rtmp://")) && !server.startsWith(QLatin1String("rtmps://")) &&
+	    !server.startsWith(QLatin1String("srt://")) && !server.startsWith(QLatin1String("rist://"))) {
+		QMessageBox::warning(this, windowTitle(),
+				     QStringLiteral("서버 주소는 rtmp://, rtmps://, srt:// 중 하나로 시작해야 합니다."));
+		return;
+	}
+	const std::string key = key_->text().trimmed().toStdString();
+	const bool isNew = id_.empty();
+	if (isNew && key.empty() && !server.startsWith(QLatin1String("srt://"))) {
+		QMessageBox::warning(this, windowTitle(), QStringLiteral("스트림 키를 입력하세요."));
+		return;
+	}
+
+	if (isNew) {
+		id_ = outputs_.addChannel(c);
+	} else if (!outputs_.updateChannel(c)) {
+		QMessageBox::warning(this, windowTitle(), QStringLiteral("송출 중인 채널은 바꿀 수 없습니다. 먼저 멈추세요."));
+		return;
+	}
+	if (!key.empty()) {
+		std::string error;
+		if (!outputs_.setStreamKey(id_, key, error)) {
+			QMessageBox::warning(this, windowTitle(),
+					     QStringLiteral("스트림 키를 키체인에 저장하지 못했습니다.\n%1")
+						     .arg(QString::fromStdString(error)));
+			return;
+		}
+	}
+	key_->clear();
+	QDialog::accept();
+}
+
+// ---------------------------------------------------------------- 송출 설정
+
+StreamSettingsDialog::StreamSettingsDialog(core::Outputs &outputs, QWidget *parent) : QDialog(parent), outputs_(outputs)
+{
+	setWindowTitle(QStringLiteral("송출 설정"));
+	auto *root = new QVBoxLayout(this);
+	root->setContentsMargins(16, 14, 16, 12);
+	root->setSpacing(10);
+	root->addWidget(helpLabel(QStringLiteral("모든 송출 채널이 인코더 한 벌을 함께 씁니다 (같은 화질·비트레이트).\n"
+						 "영상 인코더: %1 · 출력 %2")
+					  .arg(QString::fromStdString(outputs_.videoEncoderName()),
+					       QString::fromStdString(core::Outputs::videoSummary())),
+				  this));
+	auto *form = new QFormLayout();
+	form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+	video_ = new QSpinBox(this);
+	video_->setRange(500, 51000);
+	video_->setSingleStep(500);
+	video_->setSuffix(QStringLiteral(" kbps"));
+	video_->setGroupSeparatorShown(true);
+	video_->setValue(outputs_.streamSettings().videoBitrate);
+	form->addRow(QStringLiteral("영상 비트레이트"), video_);
+	audio_ = new QComboBox(this);
+	for (int b : {96, 128, 160, 192, 256, 320})
+		audio_->addItem(QStringLiteral("%1 kbps").arg(b), b);
+	audio_->setCurrentIndex(std::max(0, audio_->findData(outputs_.streamSettings().audioBitrate)));
+	form->addRow(QStringLiteral("오디오 비트레이트"), audio_);
+	root->addLayout(form);
+	root->addWidget(okCancel(this));
+}
+
+void StreamSettingsDialog::accept()
+{
+	core::Outputs::StreamSettings s;
+	s.videoBitrate = video_->value();
+	s.audioBitrate = audio_->currentData().toInt();
+	if (!outputs_.setStreamSettings(s)) {
+		QMessageBox::warning(this, windowTitle(), QStringLiteral("송출 중에는 바꿀 수 없습니다. 모든 채널을 멈춘 뒤 바꾸세요."));
+		return;
+	}
+	QDialog::accept();
+}
+
+// ---------------------------------------------------------------- 녹화 설정
+
+RecordSettingsDialog::RecordSettingsDialog(core::Outputs &outputs, QWidget *parent) : QDialog(parent), outputs_(outputs)
+{
+	setWindowTitle(QStringLiteral("녹화 설정"));
+	setMinimumWidth(480);
+	auto *root = new QVBoxLayout(this);
+	root->setContentsMargins(16, 14, 16, 12);
+	root->setSpacing(10);
+	root->addWidget(helpLabel(QStringLiteral("프로그램 화면과 MASTER 버스 소리를 녹화합니다. 영상 인코더: %1")
+					  .arg(QString::fromStdString(outputs_.videoEncoderName())),
+				  this));
+	auto *form = new QFormLayout();
+	form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+	auto *folderRow = new QHBoxLayout();
+	folder_ = new QLineEdit(QString::fromStdString(outputs_.recordFolder()), this);
+	auto *browse = new QPushButton(QStringLiteral("찾아보기…"), this);
+	connect(browse, &QPushButton::clicked, this, [this]() {
+		const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("녹화 폴더"), folder_->text());
+		if (!dir.isEmpty())
+			folder_->setText(QDir::toNativeSeparators(dir));
+	});
+	folderRow->addWidget(folder_, 1);
+	folderRow->addWidget(browse);
+	form->addRow(QStringLiteral("폴더"), folderRow);
+	format_ = new QComboBox(this);
+	format_->addItem(QStringLiteral("MP4 (하이브리드 · 갑자기 꺼져도 복구 가능)"), QStringLiteral("mp4"));
+	format_->addItem(QStringLiteral("MKV"), QStringLiteral("mkv"));
+	format_->setCurrentIndex(outputs_.recordSettings().format == "mkv" ? 1 : 0);
+	form->addRow(QStringLiteral("형식"), format_);
+	quality_ = new QComboBox(this);
+	quality_->addItem(QStringLiteral("높은 품질 (보통 파일 크기)"), 50);
+	quality_->addItem(QStringLiteral("매우 높은 품질 (큰 파일)"), 70);
+	quality_->setCurrentIndex(outputs_.recordSettings().quality >= 70 ? 1 : 0);
+	form->addRow(QStringLiteral("품질"), quality_);
+	root->addLayout(form);
+	root->addWidget(okCancel(this));
+}
+
+void RecordSettingsDialog::accept()
+{
+	core::Outputs::RecordSettings s;
+	const QString folder = folder_->text().trimmed();
+	// 기본 폴더 그대로면 빈 값으로 저장 (다른 컴퓨터에서 열어도 그 컴퓨터의 동영상 폴더)
+	const bool keepDefault = outputs_.recordSettings().folder.empty() &&
+				 folder == QString::fromStdString(outputs_.recordFolder());
+	s.folder = keepDefault ? std::string() : folder.toStdString();
+	s.format = format_->currentData().toString().toStdString();
+	s.quality = quality_->currentData().toInt();
+	if (!outputs_.setRecordSettings(s)) {
+		QMessageBox::warning(this, windowTitle(), QStringLiteral("녹화 중에는 바꿀 수 없습니다."));
+		return;
+	}
+	QDialog::accept();
+}
+
+} // namespace goyo::ui

@@ -15,6 +15,7 @@ class QHBoxLayout;
 class QLabel;
 class QMenu;
 class QScrollArea;
+class QStackedWidget;
 class QToolButton;
 
 namespace goyo::core {
@@ -24,6 +25,7 @@ class Studio;
 
 namespace goyo::ui {
 
+class ChannelList;
 class MixerStrip;
 class BusStrip;
 
@@ -43,10 +45,20 @@ public:
 	// 미터 갱신 (메인 스레드 타이머)
 	void tick();
 
+	// 송출 채널 목록 갱신 (상태·채널 변경, 1초마다)
+	void refreshOutputs();
+	// "송출 채널" 탭으로
+	void showChannelsTab();
+	ChannelList *channelList() const { return channelsFull_; }
+
 	// 헤드폰 장치를 앱 설정에서 다시 적용 (시작할 때)
 	void restoreHeadphones();
 	// 헤드폰 장치 메뉴 채우기 ("사용 안 함" + 장치 목록). 메뉴 막대에서도 쓴다
 	void fillHeadphonesMenu(QMenu *menu);
+
+signals:
+	// 프로젝트에 저장되는 송출 채널·설정이 바뀜
+	void outputsEdited();
 
 private:
 	void relayout();
@@ -61,6 +73,10 @@ private:
 	BusStrip *bus_ = nullptr;
 	QButtonGroup *busGroup_ = nullptr;
 	QToolButton *headphones_ = nullptr;
+	QStackedWidget *pages_ = nullptr;
+	QButtonGroup *tabGroup_ = nullptr;
+	ChannelList *channels_ = nullptr;
+	ChannelList *channelsFull_ = nullptr;
 	QString headphoneName_;
 	std::map<core::Input *, MixerStrip *> inputStrips_;
 };

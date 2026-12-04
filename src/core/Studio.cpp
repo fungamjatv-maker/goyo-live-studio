@@ -19,15 +19,17 @@ int numberOf(const Input *input)
 } // namespace
 
 Studio::Studio(MainThreadPoster post)
-	: switcher_(std::make_unique<Switcher>(std::move(post))),
+	: switcher_(std::make_unique<Switcher>(post)),
 	  overlays_(std::make_unique<Overlays>()),
-	  audio_(std::make_unique<AudioMixer>())
+	  audio_(std::make_unique<AudioMixer>()),
+	  outputs_(std::make_unique<Outputs>(std::move(post)))
 {
 }
 
 Studio::~Studio()
 {
-	// 출력 채널에서 오버레이와 전환을 먼저 떼고, 그다음 입력을 해제한다
+	// 녹화·송출을 먼저 멈추고, 출력 채널에서 오버레이와 전환을 뗀 뒤 입력을 해제한다
+	outputs_.reset();
 	audio_.reset();
 	overlays_.reset();
 	switcher_.reset();
@@ -288,6 +290,26 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	obs_data_set_double(audio, "master_volume", audio_->masterVolume());
 	obs_data_set_obj(root, "audio", audio);
 
+	// 녹화·송출 설정 (스트림 키는 넣지 않는다: 키체인에 채널 ID로 보관)
+	OBSDataAutoRelease outputs = obs_data_create();
+	OBSDataArrayAutoRelease channels = obs_data_array_create();
+	for (const Outputs::Channel &c : outputs_->channels()) {
+		OBSDataAutoRelease item = obs_data_create();
+		obs_data_set_string(item, "id", c.id.c_str());
+		obs_data_set_string(item, "name", c.name.c_str());
+		obs_data_set_string(item, "preset", c.preset.c_str());
+		obs_data_set_string(item, "server", c.server.c_str());
+		obs_data_set_bool(item, "enabled", c.enabled);
+		obs_data_array_push_back(channels, item);
+	}
+	obs_data_set_array(outputs, "channels", channels);
+	obs_data_set_int(outputs, "video_bitrate", outputs_->streamSettings().videoBitrate);
+	obs_data_set_int(outputs, "audio_bitrate", outputs_->streamSettings().audioBitrate);
+	obs_data_set_string(outputs, "record_folder", outputs_->recordSettings().folder.c_str());
+	obs_data_set_string(outputs, "record_format", outputs_->recordSettings().format.c_str());
+	obs_data_set_int(outputs, "record_quality", outputs_->recordSettings().quality);
+	obs_data_set_obj(root, "outputs", outputs);
+
 	// OBS 프론트엔드와 같이 임시 파일에 쓴 뒤 교체하고, 이전 파일은 .bak으로 남긴다
 	if (!obs_data_save_json_pretty_safe(root, path.c_str(), "tmp", "bak")) {
 		error = "파일을 쓸 수 없습니다: " + path;
@@ -362,6 +384,38 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 	if (audio) {
 		obs_data_set_default_double(audio, "master_volume", 1.0);
 		audio_->setMasterVolume(float(obs_data_get_double(audio, "master_volume")));
+	}
+
+	// 송출 설정이 없는 파일(4단계 이전)이면 지금 채널을 그대로 둔다
+	OBSDataAutoRelease outputs = obs_data_get_obj(root, "outputs");
+	if (outputs && !outputs_->isStreaming()) {
+		std::vector<Outputs::Channel> list;
+		OBSDataArrayAutoRelease channels = obs_data_get_array(outputs, "channels");
+		for (size_t i = 0; channels && i < obs_data_array_count(channels); ++i) {
+			OBSDataAutoRelease item = obs_data_array_item(channels, i);
+			obs_data_set_default_bool(item, "enabled", true);
+			Outputs::Channel c;
+			c.id = obs_data_get_string(item, "id");
+			c.name = obs_data_get_string(item, "name");
+			c.preset = obs_data_get_string(item, "preset");
+			c.server = obs_data_get_string(item, "server");
+			c.enabled = obs_data_get_bool(item, "enabled");
+			list.push_back(c);
+		}
+		outputs_->setChannels(list);
+		Outputs::StreamSettings ss;
+		obs_data_set_default_int(outputs, "video_bitrate", ss.videoBitrate);
+		obs_data_set_default_int(outputs, "audio_bitrate", ss.audioBitrate);
+		ss.videoBitrate = int(obs_data_get_int(outputs, "video_bitrate"));
+		ss.audioBitrate = int(obs_data_get_int(outputs, "audio_bitrate"));
+		outputs_->setStreamSettings(ss);
+		Outputs::RecordSettings rs;
+		obs_data_set_default_string(outputs, "record_format", rs.format.c_str());
+		obs_data_set_default_int(outputs, "record_quality", rs.quality);
+		rs.folder = obs_data_get_string(outputs, "record_folder");
+		rs.format = obs_data_get_string(outputs, "record_format");
+		rs.quality = int(obs_data_get_int(outputs, "record_quality"));
+		outputs_->setRecordSettings(rs);
 	}
 
 	OBSDataAutoRelease transition = obs_data_get_obj(root, "transition");
