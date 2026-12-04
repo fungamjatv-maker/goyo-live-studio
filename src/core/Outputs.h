@@ -213,6 +213,8 @@ public:
 		uint64_t totalBytes = 0;
 	};
 	std::vector<ChannelStats> channelStats() const;
+	// 송출 기록 (vMix Streaming Status 창): "[시:분:초] 2 치지직: 송출 중" 같은 줄, 최근 200줄
+	const std::vector<std::string> &streamLog() const { return streamLog_; }
 
 	// 사용 중인 인코더 (화면 표시용)
 	std::string videoEncoderName() const;
@@ -248,6 +250,7 @@ private:
 	std::vector<Profile> profiles_ = {Profile{"기본", {}, {}}}; // 쓰는 프로필의 목적지·품질은 channels_·streamSettings_가 최신
 	int activeProfile_ = 0;
 	std::vector<std::unique_ptr<EncoderSet>> encoderSets_;
+	std::vector<std::string> streamLog_;
 
 	RecordSettings recordSettings_;
 	std::unique_ptr<Recorder> recorder_;

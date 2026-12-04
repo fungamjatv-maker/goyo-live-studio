@@ -6,7 +6,8 @@
 // - QualityDialog: vMix "Streaming Quality" (영상 비트레이트 · 인코딩 크기 · 오디오 비트레이트 / 영상 / 오디오 /
 //   모든 목적지 공통 설정)
 // - StreamAuthDialog: vMix "Advanced" (RTMP 인증 사용자 이름 · 비밀번호)
-// - StreamStatusDialog: 목적지별 상태 · 송출 시간 · 비트레이트 · 버린 프레임 · 재접속 횟수 (1초마다)
+// - StreamStatusDialog: vMix "Streaming Status" 글자 창 (목적지별 상태 · 송출 시간 · 비트레이트 · 버린 프레임 · 재접속,
+//   그 아래 송출 기록) + 로그 파일 보기 · 닫기
 #pragma once
 
 #include "core/Outputs.h"
@@ -26,7 +27,7 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QSpinBox;
-class QTableWidget;
+class QPlainTextEdit;
 
 namespace goyo::ui {
 
@@ -112,7 +113,6 @@ private:
 	QComboBox *codec_ = nullptr;
 	QComboBox *profile_ = nullptr;
 	QComboBox *speed_ = nullptr;
-	QComboBox *fps_ = nullptr;
 	QComboBox *aspect_ = nullptr;
 	QComboBox *source_ = nullptr;
 	QComboBox *track_ = nullptr;
@@ -146,8 +146,7 @@ private:
 	void tick();
 
 	core::Outputs &outputs_;
-	QTableWidget *table_ = nullptr;
-	QLabel *summary_ = nullptr;
+	QPlainTextEdit *text_ = nullptr; // vMix Streaming Status: 글자 창
 	struct Sample {
 		uint64_t bytes = 0;
 		int64_t ns = 0;

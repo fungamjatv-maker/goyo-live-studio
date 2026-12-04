@@ -647,6 +647,7 @@ QPushButton#StreamDest[state="live"]:checked { border: 2px solid #2fb24c; }
 QPushButton#StreamDest[state="retry"] { background: #b45309; border-color: #f59e0b; color: #ffffff; }
 QPushButton#StreamDest[state="error"] { background: #5a1f1f; border-color: #aa3333; color: #ffffff; }
 QPushButton#StreamDest[state="empty"] { color: #777777; }
+QPlainTextEdit#StreamStatusText { background: #0d1013; color: #d8d8d8; border: 1px solid #2c2c2c; font-family: Menlo, monospace; font-size: 12px; }
 QPushButton#StreamDest[state="empty"]:checked { color: #ffffff; }
 QPushButton#StreamDest:disabled { color: #444444; background: #1e1e1e; border-color: #2c2c2c; }
 QPushButton#StreamStartAll[live="true"], QPushButton#StreamStartOne[live="true"] { background: #c62828; border-color: #e53935; color: #ffffff; font-weight: 700; }

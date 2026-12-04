@@ -898,6 +898,19 @@ void Outputs::setChannelState(const std::string &id, State state, const std::str
 	const Channel *c = channel(id);
 	blog(state == State::Error ? LOG_WARNING : LOG_INFO, "[stream] %s: %s %s", c ? c->name.c_str() : id.c_str(),
 	     stateText(state), error.c_str());
+	// 상태 창 기록
+	const std::time_t now = std::time(nullptr);
+	char stamp[16];
+	std::strftime(stamp, sizeof(stamp), "%H:%M:%S", std::localtime(&now));
+	std::string line = std::string("[") + stamp + "] " + (c ? std::to_string(c->slot + 1) + " " + c->name : id) + ": " +
+			   stateText(state);
+	if (state == State::Reconnecting && retry > 0)
+		line += " (" + std::to_string(retry) + "초 뒤)";
+	if (!error.empty())
+		line += " — " + error;
+	streamLog_.push_back(line);
+	if (streamLog_.size() > 200)
+		streamLog_.erase(streamLog_.begin(), streamLog_.begin() + long(streamLog_.size() - 200));
 	notify();
 }
 
