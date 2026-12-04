@@ -242,9 +242,6 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	content_ = content;
 	content->onResize = [this]() { updateRowHeights(); };
 
-	// 모니터와 아래 영역 사이 빈 곳 (vMix: 창이 커져도 아래 영역은 늘지 않고, 모니터는 폭에 맞춘 16:9까지만 커진다)
-	cl->addStretch(1);
-
 	// 아래 영역 (vMix): 입력 | 오디오 믹서. 높이 = 입력 타일 줄 수 (구분선을 끌어 바꿈, D-044)
 	divider_ = new RowDivider(content);
 	static_cast<RowDivider *>(divider_)->onDrag = [this](int globalY) { dragRows(globalY); };
@@ -259,7 +256,9 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	mixer_ = new AudioMixerPanel(*studio_, lowerBox_);
 	// 믹서 폭은 패널이 스트립 수에 맞춰 스스로 정한다 (AudioMixerPanel::fitWidth)
 	lower->addWidget(mixer_);
-	cl->addWidget(lowerBox_);
+	// 아래 영역은 남는 높이를 모두 쓴다 (입력 타일은 고정 크기라 줄이 더 보이고, 믹서만 고정 높이로 위에 붙음)
+	lower->setAlignment(mixer_, Qt::AlignTop);
+	cl->addWidget(lowerBox_, 1);
 	inputRows_ = std::clamp(QSettings().value(QStringLiteral("ui/inputRows"), 1).toInt(), 1, 6);
 
 	auto *toolbar = new BottomToolbar(content);
@@ -591,7 +590,8 @@ void MainWindow::dockPanel(QWidget *panel, QWidget *window, const QString &geome
 		window->hide();
 	}
 	panel->setParent(lowerBox_);
-	lower_->insertWidget(index, panel, stretch);
+	// 믹서는 위에 붙여 고정 높이로 (D-045)
+	lower_->insertWidget(index, panel, stretch, panel == mixer_ ? Qt::AlignTop : Qt::Alignment());
 	panel->show();
 }
 
@@ -621,12 +621,18 @@ void MainWindow::updateRowHeights()
 	int lowerH = 0;
 	if (!(inputs_->isDetached() && mixer_->isDetached())) {
 		// 들어가는 만큼만 줄을 쓴다 (모니터 최소 높이는 남김)
+		// 구분선으로 정한 줄 수는 최소한 보이게 (모니터 최소 높이는 남김). 남는 높이는 아래 영역이 쓴다
 		int rows = inputRows_;
 		while (rows > 1 && inputs_->heightForRows(rows) + divider_->height() > avail - kMinMonitor)
 			--rows;
-		lowerH = inputs_->heightForRows(rows);
-		lowerBox_->setFixedHeight(lowerH);
-		lowerH += divider_->height();
+		lowerH = inputs_->heightForRows(rows) + divider_->height();
+	}
+	// vMix처럼 믹서는 고정 높이 (입력 한 줄 높이, vMix 믹서 약 230px). 창을 키워도 페이더가 늘어나지 않는다
+	if (!mixer_->isDetached())
+		mixer_->setFixedHeight(inputs_->heightForRows(1));
+	else {
+		mixer_->setMinimumHeight(0);
+		mixer_->setMaximumHeight(QWIDGETSIZE_MAX);
 	}
 	const int videoW = (content_->width() - 12 - 124 - 12) / 2;
 	const int ideal = videoW * 9 / 16 + kMonitorChrome;
@@ -636,7 +642,7 @@ void MainWindow::updateRowHeights()
 void MainWindow::dragRows(int globalY)
 {
 	// 구분선 위치에서 아래 영역 높이를 구해 가장 가까운 줄 수로 맞춘다
-	const int bottom = lowerBox_->mapToGlobal(QPoint(0, lowerBox_->height())).y();
+	const int bottom = toolbar_->mapToGlobal(QPoint(0, 0)).y() - 6;
 	const int wanted = bottom - globalY;
 	const int base = inputs_->heightForRows(1);
 	const int rows = std::clamp(1 + int(std::lround(double(wanted - base) / InputPanel::rowStep())), 1, 6);
@@ -656,6 +662,8 @@ void MainWindow::setMixerDetached(bool detach, bool remember)
 	if (detach) {
 		const QSize size(mixer_->fittedWidth(), std::max(mixer_->height(), 300));
 		mixer_->setDetached(true);
+		mixer_->setMinimumHeight(0);
+		mixer_->setMaximumHeight(QWIDGETSIZE_MAX);
 		undockPanel(mixer_, mixerWindow_, QStringLiteral("오디오 믹서"), QStringLiteral("ui/mixerWindowGeometry"), size,
 			    [this](bool remember) { setMixerDetached(false, remember); });
 	} else {
