@@ -69,6 +69,8 @@ signals:
 
 private:
 	void relayout();
+	// 보이는 스트립 수에 맞춰 패널 폭을 정한다 (vMix처럼 남는 폭은 입력 영역으로)
+	void fitWidth();
 	// interactive: 사용자가 메뉴에서 고름 (실패하면 알림, 앱 설정에 저장)
 	void setHeadphones(const QString &name, const QString &id, bool interactive);
 	void updateHeadphonesButton();

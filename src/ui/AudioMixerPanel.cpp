@@ -34,8 +34,8 @@ namespace goyo::ui {
 
 namespace {
 
-constexpr int kStripWidth = 96;    // 입력 스트립
-constexpr int kBusStripWidth = 62; // 출력(버스) 스트립
+constexpr int kStripWidth = 100;   // 입력 스트립 (vMix와 같은 폭)
+constexpr int kBusStripWidth = 72; // BUS A·B 스트립 (MASTER는 버튼 열이 있어 kStripWidth)
 constexpr int kFaderSteps = 1000;
 constexpr const char *kHeadphoneNameKey = "audio/headphonesName";
 constexpr const char *kHeadphoneIdKey = "audio/headphonesId";
@@ -174,7 +174,7 @@ QHBoxLayout *faderBlock(QWidget *parent, QSlider *&fader, LevelMeter *&level)
 	body->addWidget(new FaderTicks(true, parent));
 	body->addSpacing(1);
 	level = new LevelMeter(Qt::Vertical, parent);
-	level->setFixedWidth(7);
+	level->setFixedWidth(10); // vMix처럼 L/R 두 줄이 또렷하게
 	body->addWidget(level);
 	return body;
 }
@@ -184,7 +184,7 @@ class SideLabel : public QWidget {
 public:
 	SideLabel(const QString &text, QWidget *parent) : QWidget(parent), text_(text)
 	{
-		setFixedWidth(16);
+		setFixedWidth(22);
 		setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
 	}
 
@@ -194,9 +194,9 @@ protected:
 		QPainter p(this);
 		p.fillRect(rect(), QColor(0x1d, 0x5f, 0xa8));
 		QFont f = font();
-		f.setPixelSize(12);
+		f.setPixelSize(15);
 		f.setBold(true);
-		f.setLetterSpacing(QFont::AbsoluteSpacing, 3);
+		f.setLetterSpacing(QFont::AbsoluteSpacing, 10);
 		p.setFont(f);
 		p.setPen(QColor(0xf0, 0xf4, 0xfa));
 		p.translate(0, height());
@@ -451,7 +451,7 @@ public:
 		setObjectName(QStringLiteral("MixerStrip"));
 		setProperty("bus", true);
 		setAttribute(Qt::WA_StyledBackground);
-		setFixedWidth(bus == 0 ? kBusStripWidth + 28 : kBusStripWidth);
+		setFixedWidth(bus == 0 ? kStripWidth : kBusStripWidth);
 
 		auto *l = new QVBoxLayout(this);
 		l->setContentsMargins(0, 0, 0, 4);
@@ -730,6 +730,7 @@ void AudioMixerPanel::relayout()
 	}
 	stripLayout_->addStretch(1);
 	emptyHint_->setVisible(count == 0);
+	fitWidth();
 	emptyHint_->setGeometry(QRect(QPoint(0, 0), scroll_->viewport()->size()));
 }
 
@@ -739,6 +740,33 @@ void AudioMixerPanel::refresh()
 		strip->refresh();
 	for (BusStrip *b : buses_)
 		b->refresh();
+	// vMix처럼 BUS A·B는 쓰일 때만 보인다: 출력 장치가 정해졌거나, 어떤 입력이 그 버스로 보내고 있을 때
+	const uint32_t bits[3] = {0, core::Input::BusA, core::Input::BusB};
+	for (int bus = 1; bus <= 2; ++bus) {
+		bool used = !studio_.audio().busOutput(bus).deviceId().empty();
+		for (const auto &in : studio_.inputs())
+			used = used || (in->hasAudio() && (in->buses() & bits[bus]));
+		if (buses_[bus]->isVisibleTo(this) != used)
+			buses_[bus]->setVisible(used);
+	}
+	fitWidth();
+}
+
+void AudioMixerPanel::fitWidth()
+{
+	// vMix처럼 믹서 폭 = 스트립이 들어가는 만큼 (남는 폭은 입력 영역으로). 너무 넓으면 가로 스크롤
+	constexpr int kMargins = 6 + 6, kSpacing = 4, kSide = 22, kMaxWidth = 900, kMinWidth = 300;
+	int w = kMargins + kSide + kSpacing + kStripWidth; // [출력] MASTER
+	for (int bus = 1; bus <= 2; ++bus)
+		if (buses_[bus]->isVisibleTo(this))
+			w += kSpacing + kBusStripWidth;
+	w += kSpacing + 4 + kSide + kSpacing; // 사이 간격 + [입력]
+	const int n = int(inputStrips_.size());
+	w += n > 0 ? n * kStripWidth + (n - 1) * kSpacing : 180; // 입력이 없으면 안내 글자 자리
+	w += 8; // 스크롤 영역·테두리 여유 (모자라면 가로 스크롤 막대가 생김)
+	w = std::clamp(w, kMinWidth, kMaxWidth);
+	if (width() != w)
+		setFixedWidth(w);
 }
 
 void AudioMixerPanel::tick()
@@ -929,6 +957,7 @@ bool AudioMixerPanel::setBusDevice(int bus, const QString &name, const QString &
 		settings.setValue(busKey(bus, "DeviceId"), ok ? id : QString());
 	}
 	updateBusDeviceButton(bus);
+	refresh();
 	return ok;
 }
 

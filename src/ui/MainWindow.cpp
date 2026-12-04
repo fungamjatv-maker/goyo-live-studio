@@ -30,6 +30,7 @@
 #include <memory>
 
 #include <QAction>
+#include <QResizeEvent>
 #include <QCloseEvent>
 #include <QDir>
 #include <QFileDialog>
@@ -54,6 +55,24 @@
 #include <QVBoxLayout>
 
 namespace goyo::ui {
+
+namespace {
+// 크기가 바뀌면 onResize를 부르는 빈 위젯 (모니터 영역 높이를 폭에 맞추는 데 씀)
+class ResizeWatcher : public QWidget {
+public:
+	using QWidget::QWidget;
+	std::function<void()> onResize;
+
+protected:
+	void resizeEvent(QResizeEvent *event) override
+	{
+		QWidget::resizeEvent(event);
+		if (onResize)
+			onResize();
+	}
+};
+} // namespace
+
 
 namespace {
 
@@ -138,22 +157,34 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	topBar_ = new TopBar(central);
 	root->addWidget(topBar_);
 
-	auto *content = new QWidget(central);
+	auto *content = new ResizeWatcher(central);
 	auto *cl = new QVBoxLayout(content);
 	cl->setContentsMargins(6, 6, 6, 4);
 	cl->setSpacing(6);
 
 	// 상단 모니터 영역 (vMix): PREVIEW | 전환 버튼 열 | OUTPUT
-	auto *monitors = new QHBoxLayout();
+	// 높이는 vMix처럼 화면 폭에 맞춘 16:9 (좌우 검은 띠 없이). 남은 높이가 아래 입력·믹서 영역 (D-041)
+	auto *monitorRow = new QWidget(content);
+	auto *monitors = new QHBoxLayout(monitorRow);
+	monitors->setContentsMargins(0, 0, 0, 0);
 	monitors->setSpacing(6);
-	preview_ = new MonitorPanel(*studio_, MonitorPanel::Kind::Preview, content);
-	program_ = new MonitorPanel(*studio_, MonitorPanel::Kind::Program, content);
-	transitions_ = new TransitionPanel(*studio_, content);
+	preview_ = new MonitorPanel(*studio_, MonitorPanel::Kind::Preview, monitorRow);
+	program_ = new MonitorPanel(*studio_, MonitorPanel::Kind::Program, monitorRow);
+	transitions_ = new TransitionPanel(*studio_, monitorRow);
 	transitions_->setFixedWidth(124);
 	monitors->addWidget(preview_, 1);
 	monitors->addWidget(transitions_);
 	monitors->addWidget(program_, 1);
-	cl->addLayout(monitors, 44);
+	cl->addWidget(monitorRow);
+	content->onResize = [monitorRow, content]() {
+		constexpr int kMonitorChrome = 22 + 28; // 모니터 머리줄 + 아래 조작줄 (MonitorPanel)
+		constexpr int kMinLower = 220;          // 아래 영역 최소 (입력 탭 + 타일 한 줄)
+		constexpr int kOtherRows = 32 + 6 * 3 + 10; // 하단 툴바 + 간격 + 여백
+		const int videoW = (content->width() - 12 - 124 - 12) / 2;
+		const int ideal = videoW * 9 / 16 + kMonitorChrome;
+		const int maxH = std::max(200, content->height() - kOtherRows - kMinLower);
+		monitorRow->setFixedHeight(std::clamp(ideal, 200, maxH));
+	};
 
 	// 아래 영역 (vMix): 입력 | 오디오 믹서
 	auto *lower = new QHBoxLayout();
@@ -161,9 +192,9 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	inputs_ = new InputPanel(*studio_, content);
 	lower->addWidget(inputs_, 1);
 	mixer_ = new AudioMixerPanel(*studio_, content);
-	mixer_->setFixedWidth(640);
+	// 믹서 폭은 패널이 스트립 수에 맞춰 스스로 정한다 (AudioMixerPanel::fitWidth)
 	lower->addWidget(mixer_);
-	cl->addLayout(lower, 40);
+	cl->addLayout(lower, 1);
 
 	auto *toolbar = new BottomToolbar(content);
 	toolbar->setFixedHeight(32);
