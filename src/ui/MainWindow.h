@@ -66,6 +66,9 @@ public:
 	// 시험용 (--bus-fade-test): BUS A가 켜진 첫 입력을 AFV로 두고 페이드 전환·FTB·오버레이를 durationMs로 실행하며
 	// MASTER·BUS A 레벨을 0.1초마다 잰다 (둘이 같은 곡선으로 페이드되는지)
 	void runBusFadeTest(int durationMs);
+	// 시험용 (--headphone-test): 헤드폰 믹스를 기본 출력으로 -50 dB 이하로 내보내며 단계마다 seconds초씩
+	// MASTER 트랙과 헤드폰으로 나간 소리의 최고 레벨을 잰다 (앱 설정은 바꾸지 않음)
+	void runHeadphoneTest(int seconds);
 
 protected:
 	void closeEvent(QCloseEvent *event) override;

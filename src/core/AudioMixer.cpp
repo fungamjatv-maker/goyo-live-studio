@@ -152,6 +152,7 @@ AudioMixer::AudioMixer()
 		obs_add_raw_audio_callback(mix, nullptr, &AudioMixer::rawAudio, this);
 	busOutputs_[0] = std::make_unique<BusOutput>(1);
 	busOutputs_[1] = std::make_unique<BusOutput>(2);
+	headphones_ = std::make_unique<BusOutput>(kHeadphoneMix);
 }
 
 AudioMixer::~AudioMixer()
@@ -159,6 +160,7 @@ AudioMixer::~AudioMixer()
 	// 장치 출력을 먼저 멈춘다 (트랙 콜백 해제)
 	for (auto &out : busOutputs_)
 		out.reset();
+	headphones_.reset();
 	for (size_t mix = 0; mix < size_t(kBusCount); ++mix)
 		obs_remove_raw_audio_callback(mix, &AudioMixer::rawAudio, this);
 
@@ -233,7 +235,8 @@ struct AudioMixer::BusSend {
 	OBSSourceAutoRelease source;     // 보내기 소스 (소유)
 	obs_sceneitem_t *item = nullptr;      // 오디오 버스 장면 항목 (AFV 꺼짐일 때 보임, 장면이 소유)
 	obs_sceneitem_t *inputItem = nullptr; // 입력 장면 항목 (항상 보임: 프로그램·오버레이 전환과 함께 페이드, 장면이 소유)
-	std::atomic<bool> open{false};   // 입력의 A/B 버튼이 켜져 있음
+	// 소리는 끊지 않고 늘 넘긴다. 들릴지는 보내기 소스의 음소거로 정한다 (syncSends):
+	// 넘기기를 멈췄다 다시 시작하면 libobs가 늦게 온 소리로 보고 전체 오디오 버퍼(지연)를 늘리기 때문 (D-040)
 	speaker_layout speakers = SPEAKERS_STEREO;
 	uint32_t sampleRate = 48000;
 };
@@ -245,19 +248,21 @@ void AudioMixer::addSends(Input *input)
 	obs_audio_info oai = {};
 	obs_get_audio_info(&oai);
 	auto &pair = sends_[input];
-	for (int i = 0; i < 2; ++i) {
+	for (int i = 0; i < kSendCount; ++i) {
 		auto send = std::make_unique<BusSend>();
 		send->input = input;
 		send->content = input->content();
 		send->speakers = oai.speakers;
 		send->sampleRate = oai.samples_per_sec;
-		const std::string name = input->name() + (i == 0 ? " → BUS A" : " → BUS B");
+		static const char *suffix[kSendCount] = {" → BUS A", " → BUS B", " → 헤드폰"};
+		const std::string name = input->name() + suffix[i];
 		send->source = obs_source_create_private(kBusSendId, name.c_str(), nullptr);
 		if (!send->source) {
 			blog(LOG_WARNING, "[audio] 버스 보내기 소스를 만들지 못함: %s", name.c_str());
 			continue;
 		}
-		obs_source_set_audio_mixers(send->source, 1u << (i + 1)); // 트랙 2 = BUS A, 트랙 3 = BUS B
+		// 트랙 2 = BUS A, 트랙 3 = BUS B, 트랙 4 = 헤드폰
+		obs_source_set_audio_mixers(send->source, i < 2 ? 1u << (i + 1) : 1u << kHeadphoneMix);
 		obs_source_set_monitoring_enabled(send->source, false);
 		// 입력 내용 소스와 똑같이 두 곳에 넣는다 (D-039):
 		// - 입력 장면: 프로그램·오버레이 전환이 이 장면을 페이드하므로 BUS A·B도 MASTER와 같은 곡선으로 페이드된다
@@ -299,19 +304,36 @@ void AudioMixer::syncSends(Input *input)
 		BusSend *send = it->second[i].get();
 		if (!send)
 			continue;
-		send->open = (input->buses() & bits[i]) != 0;
+		obs_source_set_muted(send->source, (input->buses() & bits[i]) == 0 || input->isMuted());
 		if (send->item)
 			obs_sceneitem_set_visible(send->item, !input->isAfv());
 		obs_source_set_volume(send->source, input->volume() * busVolume_[i + 1]);
 	}
+	// 헤드폰 (D-040)
+	if (BusSend *hp = it->second[2].get()) {
+		if (anySolo()) {
+			// 솔로(AFL): 솔로 입력만, 페이더 뒤, 음소거여도 들림. 프로그램에 없어도 들리게 항상 믹스
+			obs_source_set_muted(hp->source, !input->isSolo()); // 입력 음소거는 무시 (AFL)
+			if (hp->item)
+				obs_sceneitem_set_visible(hp->item, !input->isAfv() || input->isSolo());
+			obs_source_set_volume(hp->source, input->volume());
+		} else {
+			// MASTER와 같은 소리: MASTER 버튼, AFV, 마스터 페이더·음소거를 따른다
+			obs_source_set_muted(hp->source,
+					     (input->buses() & Input::BusMaster) == 0 || masterMuted_ || input->isMuted());
+			if (hp->item)
+				obs_sceneitem_set_visible(hp->item, !input->isAfv());
+			obs_source_set_volume(hp->source, input->volume() * master_);
+		}
+	}
 }
 
 // 오디오(소스) 스레드: 입력의 소리(필터·싱크 보정 뒤, 볼륨 전)를 보내기 소스로 그대로 넘긴다
-void AudioMixer::sendAudio(void *param, obs_source_t *, const struct audio_data *data, bool muted)
+void AudioMixer::sendAudio(void *param, obs_source_t *, const struct audio_data *data, bool)
 {
 	auto *send = static_cast<BusSend *>(param);
-	// 음소거, 버스 버튼 꺼짐이면 보내지 않는다. 믹스에 들어갈지(AFV·전환 페이드)는 장면 항목을 따라 libobs가 정한다
-	if (muted || !send->open.load() || !data)
+	// 음소거·버튼은 보내기 소스의 음소거로, 믹스 여부(AFV·전환 페이드)는 장면 항목으로 libobs가 정한다
+	if (!data)
 		return;
 	obs_source_audio out = {};
 	for (size_t c = 0; c < MAX_AV_PLANES; ++c)
@@ -351,18 +373,9 @@ bool AudioMixer::anySolo() const
 
 void AudioMixer::updateMonitoring()
 {
-	// libobs 모니터링은 활성(출력에 매달린) 소스만 재생하고, 음소거를 무시한다 (coreaudio-output.c)
-	const bool solo = anySolo();
-	for (auto &[input, item] : items_) {
-		bool monitor = false;
-		if (!monitorId_.empty()) {
-			if (solo)
-				monitor = input->isSolo();
-			else
-				monitor = !input->isMuted() && (input->buses() & Input::BusMaster);
-		}
-		obs_source_set_monitoring_enabled(input->content(), monitor);
-	}
+	// 솔로가 하나라도 바뀌면 모든 입력의 헤드폰 보내기가 달라진다
+	for (auto &[input, pair] : sends_)
+		syncSends(input);
 }
 
 void AudioMixer::setMasterVolume(float mul)
@@ -370,6 +383,8 @@ void AudioMixer::setMasterVolume(float mul)
 	master_ = std::max(0.0f, mul);
 	for (auto &[input, item] : items_)
 		input->setOutputGain(masterMuted_ ? 0.0f : master_);
+	for (auto &[input, pair] : sends_)
+		syncSends(input); // 헤드폰은 마스터 페이더·음소거를 따른다
 }
 
 void AudioMixer::setMasterMuted(bool muted)
@@ -388,33 +403,12 @@ void AudioMixer::setSyncOffsetMs(int ms)
 	blog(LOG_INFO, "[audio] 싱크 보정: 소리 %+d ms", syncOffsetMs_);
 }
 
-std::vector<AudioMixer::Device> AudioMixer::monitoringDevices()
-{
-	std::vector<Device> devices;
-	obs_enum_audio_monitoring_devices(
-		[](void *data, const char *name, const char *id) -> bool {
-			static_cast<std::vector<Device> *>(data)->push_back({name ? name : "", id ? id : ""});
-			return true;
-		},
-		&devices);
-	return devices;
-}
 
-bool AudioMixer::setMonitoringDevice(const std::string &name, const std::string &id)
+bool AudioMixer::setMonitoringDevice(const std::string &name, const std::string &id, std::string &error)
 {
-	if (!id.empty()) {
-		if (!obs_audio_monitoring_available()) {
-			blog(LOG_WARNING, "[audio] 이 시스템에서는 오디오 모니터링을 쓸 수 없음");
-			return false;
-		}
-		if (!obs_set_audio_monitoring_device(name.c_str(), id.c_str())) {
-			blog(LOG_WARNING, "[audio] 헤드폰 장치 설정 실패: %s", name.c_str());
-			return false;
-		}
-	}
-	monitorId_ = id;
+	if (!headphones_->setDevice(name, id, error))
+		return false;
 	blog(LOG_INFO, "[audio] 헤드폰: %s", id.empty() ? "끔" : name.c_str());
-	updateMonitoring();
 	return true;
 }
 

@@ -101,6 +101,7 @@ struct BusOutput::Impl {
 	std::vector<float> scratch; // 오디오 스레드 전용
 	std::atomic<size_t> underruns{0};
 	std::atomic<float> outPeak{0.0f};
+	std::atomic<float> gain{1.0f};
 	std::atomic<long long> playedSamples{0}; // 장치가 가져간 샘플 수 (인터리브)
 	std::unique_ptr<QAudioSink> sink;
 
@@ -114,9 +115,10 @@ struct BusOutput::Impl {
 		self->scratch.resize(size_t(frames) * kChannels);
 		const auto *l = reinterpret_cast<const float *>(data->data[0]);
 		const auto *r = (self->obsChannels > 1 && data->data[1]) ? reinterpret_cast<const float *>(data->data[1]) : l;
+		const float g = self->gain.load();
 		for (uint32_t i = 0; i < frames; ++i) {
-			self->scratch[i * 2] = l[i];
-			self->scratch[i * 2 + 1] = r[i];
+			self->scratch[i * 2] = l[i] * g;
+			self->scratch[i * 2 + 1] = r[i] * g;
 		}
 		self->ring.push(self->scratch.data(), self->scratch.size(), self->target);
 	}
@@ -148,6 +150,13 @@ std::vector<BusOutput::Device> BusOutput::devices()
 	for (const QAudioDevice &d : QMediaDevices::audioOutputs())
 		list.push_back({d.description().toStdString(), d.id().toStdString()});
 	return list;
+}
+
+void BusOutput::setGain(float gain)
+{
+	gain_ = std::max(0.0f, gain);
+	if (impl_)
+		impl_->gain = gain_;
 }
 
 size_t BusOutput::underruns() const
@@ -200,6 +209,7 @@ bool BusOutput::setDevice(const std::string &name, const std::string &id, std::s
 
 	auto impl = std::make_unique<Impl>();
 	impl->mix = mix_;
+	impl->gain = gain_;
 	impl->rate = oai.samples_per_sec;
 	impl->obsChannels = get_audio_channels(oai.speakers);
 	impl->target = size_t(oai.samples_per_sec) * kTargetMs / 1000 * kChannels;

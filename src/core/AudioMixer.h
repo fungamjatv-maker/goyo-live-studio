@@ -12,7 +12,9 @@
 //   그대로 내보낸다. 보내기 소스는 트랙 2/3에만 섞이고 볼륨 = 입력 페이더 × 버스 볼륨 (D-037).
 //   libobs에 트랙별 볼륨이 없어서 이렇게 버스 볼륨을 만든다. 마스터 페이더·음소거는 버스에 걸리지 않는다 (vMix와 같음)
 // - 마스터 페이더 = 입력 내용 소스 볼륨에 곱한다 (libobs에 마스터 볼륨 API 없음)
-// - 헤드폰 = libobs 오디오 모니터링. 솔로가 있으면 솔로 입력만, 없으면 MASTER로 나가는 입력 전체
+// - 헤드폰 = 우리 헤드폰 믹스 (트랙 4, D-040). 입력마다 헤드폰 보내기 소스를 두어
+//   솔로가 없으면 MASTER로 나가는 입력 전체(마스터 페이더·음소거 따름), 솔로가 있으면 솔로 입력만 (AFL: 페이더 뒤, 음소거여도 들림).
+//   트랙 4를 BusOutput으로 헤드폰 장치에 재생하고, 헤드폰 볼륨은 그 출력에만 곱한다 (libobs 모니터링은 쓰지 않음)
 // 모든 공개 함수는 메인 스레드에서 호출한다. 버스 미터 값은 오디오 스레드가 원자 변수에만 쓴다.
 #pragma once
 
@@ -37,6 +39,8 @@ public:
 	// 오디오 버스 장면을 올리는 libobs 출력 채널 (0 = 프로그램, 1~8 = 오버레이)
 	static constexpr uint32_t kChannel = 9;
 	static constexpr int kBusCount = 3; // MASTER, BUS A, BUS B (= 트랙 1~3)
+	static constexpr size_t kHeadphoneMix = 3; // 헤드폰 믹스 = 트랙 4 (녹화·송출에는 쓰지 않음)
+	static constexpr int kSendCount = 3;       // 입력마다 보내기: BUS A, BUS B, 헤드폰
 	static constexpr float kSilenceDb = -100.0f;
 
 	AudioMixer();
@@ -69,14 +73,15 @@ public:
 	bool isMasterMuted() const { return masterMuted_; }
 	void setMasterMuted(bool muted);
 
-	// 헤드폰(모니터링) 장치. id가 비어 있으면 끔
-	struct Device {
-		std::string name;
-		std::string id;
-	};
-	static std::vector<Device> monitoringDevices();
-	const std::string &monitoringDeviceId() const { return monitorId_; }
-	bool setMonitoringDevice(const std::string &name, const std::string &id);
+	// 헤드폰 장치 (BusOutput과 같은 장치 목록). id가 비어 있으면 끔. 실패하면 false, error에 까닭
+	using Device = BusOutput::Device;
+	static std::vector<Device> monitoringDevices() { return BusOutput::devices(); }
+	const std::string &monitoringDeviceId() const { return headphones_->deviceId(); }
+	bool setMonitoringDevice(const std::string &name, const std::string &id, std::string &error);
+	// 헤드폰 볼륨 (선형 배율 0~1, 헤드폰 출력에만)
+	float headphoneVolume() const { return headphones_->gain(); }
+	void setHeadphoneVolume(float mul) { headphones_->setGain(mul); }
+	BusOutput &headphoneOutput() { return *headphones_; }
 
 	// BUS A·B 출력 장치 (bus 1 = A, 2 = B). 장치 선택은 앱 설정에 저장 (UI가 맡음)
 	BusOutput &busOutput(int bus) { return *busOutputs_[bus == 2 ? 1 : 0]; }
@@ -100,13 +105,13 @@ private:
 	OBSSourceAutoRelease filter_; // 영상을 그리지 않는 필터 (소유)
 	std::map<Input *, obs_sceneitem_t *> items_; // 장면 항목은 장면이 소유
 	std::map<Input *, OBSSourceAutoRelease> delays_; // 입력마다 오디오 지연 필터 (소유)
-	std::map<Input *, std::array<std::unique_ptr<BusSend>, 2>> sends_; // 입력마다 BUS A·B 보내기 (소유)
+	std::map<Input *, std::array<std::unique_ptr<BusSend>, kSendCount>> sends_; // 입력마다 BUS A·B·헤드폰 보내기 (소유)
 	std::array<float, kBusCount> busVolume_ = {1.0f, 1.0f, 1.0f};
 	std::array<std::unique_ptr<BusOutput>, 2> busOutputs_;
+	std::unique_ptr<BusOutput> headphones_;
 	float master_ = 1.0f;
 	bool masterMuted_ = false;
 	int syncOffsetMs_ = kDefaultSyncOffsetMs;
-	std::string monitorId_; // 빈 문자열 = 헤드폰 끔
 	std::array<std::array<std::atomic<float>, 2>, kBusCount> peaks_;
 };
 

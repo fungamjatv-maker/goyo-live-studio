@@ -66,7 +66,7 @@ int main(int argc, char *argv[])
 			    args[i] == QLatin1String("--external-test") || args[i] == QLatin1String("--title-editor-test") ||
 			    args[i] == QLatin1String("--playlist-test") || args[i] == QLatin1String("--macro-test") ||
 			    args[i] == QLatin1String("--bus-test") || args[i] == QLatin1String("--bus-out-test") ||
-			    args[i] == QLatin1String("--bus-fade-test") ||
+			    args[i] == QLatin1String("--bus-fade-test") || args[i] == QLatin1String("--headphone-test") ||
 			    args[i] == QLatin1String("--window-rect")) {
 				++i; // 값 건너뛰기
 				continue;
@@ -123,6 +123,11 @@ int main(int argc, char *argv[])
 		if (const int idx = args.indexOf(QStringLiteral("--bus-fade-test")); idx > 0 && idx + 1 < args.size()) {
 			const int ms = std::max(500, args[idx + 1].toInt());
 			QTimer::singleShot(3000, &window, [&window, ms]() { window.runBusFadeTest(ms); });
+		}
+		// --headphone-test <초>: 헤드폰을 시스템 기본 출력으로 아주 작게 내보내며 볼륨·솔로·음소거 단계마다 레벨을 로그에 남기고 종료
+		if (const int idx = args.indexOf(QStringLiteral("--headphone-test")); idx > 0 && idx + 1 < args.size()) {
+			const int seconds = std::max(2, args[idx + 1].toInt());
+			QTimer::singleShot(3000, &window, [&window, seconds]() { window.runHeadphoneTest(seconds); });
 		}
 		// --crash-test: 크래시 로그가 남는지 확인하는 시험용 (3초 뒤 잘못된 메모리 접근)
 		if (args.contains(QStringLiteral("--crash-test")))

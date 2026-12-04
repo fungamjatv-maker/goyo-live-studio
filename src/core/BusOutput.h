@@ -32,6 +32,9 @@ public:
 	bool setDevice(const std::string &name, const std::string &id, std::string &error);
 	const std::string &deviceId() const { return id_; }
 	const std::string &deviceName() const { return name_; }
+	// 장치로 보내기 전에 곱하는 배율 (헤드폰 볼륨 다이얼). 장치를 바꿔도 유지된다
+	void setGain(float gain);
+	float gain() const { return gain_; }
 	// 장치 출력이 멈춘 횟수(버퍼가 비어 무음을 낸 콜백 수) — 상태 확인용
 	size_t underruns() const;
 	// 장치가 지금까지 재생한 시간(ms)과, 마지막으로 읽은 뒤 장치로 보낸 최대 피크(0~1) — 상태 확인·시험용
@@ -43,6 +46,7 @@ private:
 	size_t mix_;
 	std::string id_;
 	std::string name_;
+	float gain_ = 1.0f;
 	std::unique_ptr<Impl> impl_;
 };
 

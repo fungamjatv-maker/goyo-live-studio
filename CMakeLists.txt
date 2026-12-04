@@ -62,7 +62,6 @@ add_library(goyo-core STATIC
   src/core/Switcher.h
   src/core/VideoMonitor.cpp
   src/core/VideoMonitor.h
-  src/core/DeviceVolume.h
   src/core/BusOutput.cpp
   src/core/BusOutput.h
 )
@@ -75,14 +74,11 @@ find_package(Qt6 REQUIRED COMPONENTS Multimedia)
 target_link_libraries(goyo-core PRIVATE Qt6::Multimedia)
 # 스트림 키 보관: macOS 키체인 / Windows 자격 증명 관리자 (D-025)
 if(APPLE)
-  target_sources(goyo-core PRIVATE src/core/SecretStore_mac.cpp src/core/Performance_mac.cpp
-                                     src/core/DeviceVolume_mac.cpp)
-  target_link_libraries(goyo-core PRIVATE "-framework Security" "-framework CoreFoundation" "-framework IOKit"
-                                          "-framework CoreAudio" "-framework AudioToolbox")
+  target_sources(goyo-core PRIVATE src/core/SecretStore_mac.cpp src/core/Performance_mac.cpp)
+  target_link_libraries(goyo-core PRIVATE "-framework Security" "-framework CoreFoundation" "-framework IOKit")
 elseif(WIN32)
-  target_sources(goyo-core PRIVATE src/core/SecretStore_win.cpp src/core/Performance_win.cpp
-                                     src/core/DeviceVolume_win.cpp)
-  target_link_libraries(goyo-core PRIVATE Advapi32 pdh Ole32)
+  target_sources(goyo-core PRIVATE src/core/SecretStore_win.cpp src/core/Performance_win.cpp)
+  target_link_libraries(goyo-core PRIVATE Advapi32 pdh)
 endif()
 set_target_properties(goyo-core PROPERTIES AUTOMOC OFF)
 

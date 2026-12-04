@@ -3,7 +3,7 @@
 // [출력] MASTER · BUS A · BUS B 스트립 | [입력] 입력마다 스트립 (가로 스크롤)
 // 입력 스트립: 이름 / 좌우 균형 / 왼쪽 버튼 열(설정·솔로·AFV·소리 켜짐) + 양쪽 눈금 페이더 + L/R 미터 / M·A·B 버스
 // MASTER 스트립: 설정(오디오 메뉴) · i(오디오 상태) · 소리 켜기/끄기 버튼, 마스터 페이더,
-//              아래 줄 헤드폰 장치 버튼 + 헤드폰 볼륨 다이얼(장치 자체 볼륨, D-036). BUS A·B 페이더 = 버스 볼륨 (D-037)
+//              아래 줄 헤드폰 장치 버튼 + 헤드폰 볼륨 다이얼(헤드폰 믹스에만, D-040). BUS A·B 페이더 = 버스 볼륨 (D-037)
 // dB 값은 페이더 툴팁으로 (vMix처럼 글자 없이)
 #pragma once
 
@@ -69,9 +69,10 @@ signals:
 
 private:
 	void relayout();
-	void setHeadphones(const QString &name, const QString &id);
+	// interactive: 사용자가 메뉴에서 고름 (실패하면 알림, 앱 설정에 저장)
+	void setHeadphones(const QString &name, const QString &id, bool interactive);
 	void updateHeadphonesButton();
-	// 헤드폰 볼륨 다이얼: 고른 헤드폰 장치의 볼륨을 다시 읽어 표시 (지원 안 하면 흐리게)
+	// 헤드폰 볼륨 다이얼 툴팁·켜짐 갱신 (헤드폰 장치가 없으면 흐리게)
 	void updateHeadphoneKnob();
 	// BUS A·B 출력 장치 (bus 1 = A, 2 = B). interactive: 사용자가 고름 (실패하면 알림, 앱 설정에 저장)
 	void fillBusDeviceMenu(QMenu *menu, int bus);

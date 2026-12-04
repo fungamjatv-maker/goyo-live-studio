@@ -2,7 +2,6 @@
 #include "ui/AudioMixerPanel.h"
 
 #include "core/AudioMeter.h"
-#include "core/DeviceVolume.h"
 #include "core/Input.h"
 #include "core/Studio.h"
 #include "ui/LevelMeter.h"
@@ -40,6 +39,16 @@ constexpr int kBusStripWidth = 62; // 출력(버스) 스트립
 constexpr int kFaderSteps = 1000;
 constexpr const char *kHeadphoneNameKey = "audio/headphonesName";
 constexpr const char *kHeadphoneIdKey = "audio/headphonesId";
+constexpr const char *kHeadphoneVolumeKey = "audio/headphonesVolume"; // 다이얼 값 0~100
+
+// 헤드폰 다이얼 0~100 → 배율. 0 = 무음, 1~100 = -60 dB ~ 0 dB (dB로 고르게, 귀에 자연스럽게)
+float knobToMul(int v)
+{
+	if (v <= 0)
+		return 0.0f;
+	const float db = -60.0f + 60.0f * float(std::min(v, 100)) / 100.0f;
+	return std::pow(10.0f, db / 20.0f);
+}
 
 // OBS 믹서와 같은 로그 페이더 눈금 (obs_fader, OBS_FADER_LOG: -96 ~ 0 dB)
 class FaderScale {
@@ -618,12 +627,9 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	buses_[0]->addBottomWidget(headphones_);
 	hpKnob_ = new Knob(buses_[0]);
 	connect(hpKnob_, &QDial::valueChanged, this, [this](int v) {
-		const std::string id = studio_.audio().monitoringDeviceId();
-		if (!id.empty())
-			core::setDeviceVolume(id, float(v) / 100.0f);
-		hpKnob_->setToolTip(QStringLiteral("헤드폰 볼륨 %1%\n헤드폰으로 고른 장치 자체의 볼륨을 바꿉니다 "
-						   "(같은 장치를 쓰는 다른 프로그램 소리도 함께 바뀜)")
-					    .arg(v));
+		studio_.audio().setHeadphoneVolume(knobToMul(v));
+		QSettings().setValue(QString::fromLatin1(kHeadphoneVolumeKey), v);
+		updateHeadphoneKnob();
 	});
 	buses_[0]->addBottomWidget(hpKnob_);
 	buses_[0]->finishBottom();
@@ -798,8 +804,7 @@ QString AudioMixerPanel::audioInfoText()
 	html += row.arg(QStringLiteral("싱크 보정"), QStringLiteral("%1 ms").arg(audio.syncOffsetMs()));
 	html += row.arg(QStringLiteral("헤드폰"), hp ? headphoneName_.toHtmlEscaped() : QStringLiteral("사용 안 함"));
 	if (hp)
-		html += row.arg(QStringLiteral("헤드폰 볼륨"),
-				hpKnob_->isEnabled() ? QStringLiteral("%1%").arg(hpKnob_->value()) : QStringLiteral("조절 안 됨"));
+		html += row.arg(QStringLiteral("헤드폰 볼륨"), dbText(audio.headphoneVolume()));
 	html += row.arg(QStringLiteral("오디오 입력"), QStringLiteral("%1개 (꺼짐 %2)").arg(count).arg(muted));
 	html += row.arg(QStringLiteral("솔로"), solo.isEmpty() ? QStringLiteral("없음") : solo.join(QStringLiteral(", ")).toHtmlEscaped());
 	html += row.arg(QStringLiteral("트랙"), QStringLiteral("MASTER 1 · BUS A 2 · BUS B 3"));
@@ -833,7 +838,7 @@ void AudioMixerPanel::fillHeadphonesMenu(QMenu *menu)
 	QAction *off = menu->addAction(QStringLiteral("사용 안 함"));
 	off->setCheckable(true);
 	off->setChecked(current.isEmpty());
-	connect(off, &QAction::triggered, this, [this]() { setHeadphones(QString(), QString()); });
+	connect(off, &QAction::triggered, this, [this]() { setHeadphones(QString(), QString(), true); });
 	menu->addSeparator();
 	for (const auto &dev : core::AudioMixer::monitoringDevices()) {
 		const QString name = QString::fromStdString(dev.name);
@@ -841,37 +846,35 @@ void AudioMixerPanel::fillHeadphonesMenu(QMenu *menu)
 		QAction *a = menu->addAction(name);
 		a->setCheckable(true);
 		a->setChecked(id == current);
-		connect(a, &QAction::triggered, this, [this, name, id]() { setHeadphones(name, id); });
+		connect(a, &QAction::triggered, this, [this, name, id]() { setHeadphones(name, id, true); });
 	}
 }
 
-void AudioMixerPanel::setHeadphones(const QString &name, const QString &id)
+void AudioMixerPanel::setHeadphones(const QString &name, const QString &id, bool interactive)
 {
-	if (!studio_.audio().setMonitoringDevice(name.toStdString(), id.toStdString()))
-		return;
-	headphoneName_ = name;
+	std::string error;
+	const bool ok = studio_.audio().setMonitoringDevice(name.toStdString(), id.toStdString(), error);
+	if (!ok) {
+		blog(LOG_WARNING, "[audio] 헤드폰 장치: %s", error.c_str());
+		if (interactive)
+			QMessageBox::warning(this, QStringLiteral("헤드폰 장치"), QString::fromStdString(error));
+	}
+	headphoneName_ = ok ? name : QString();
 	updateHeadphonesButton();
-	QSettings settings;
-	settings.setValue(QString::fromLatin1(kHeadphoneNameKey), name);
-	settings.setValue(QString::fromLatin1(kHeadphoneIdKey), id);
+	if (interactive || ok) {
+		QSettings settings;
+		settings.setValue(QString::fromLatin1(kHeadphoneNameKey), ok ? name : QString());
+		settings.setValue(QString::fromLatin1(kHeadphoneIdKey), ok ? id : QString());
+	}
 }
 
 void AudioMixerPanel::updateHeadphoneKnob()
 {
-	// 끄는 중에는 장치 값을 다시 읽지 않는다 (손잡이가 튀지 않게)
-	if (hpKnob_->isSliderDown())
-		return;
-	float v = 0.0f;
-	const std::string id = studio_.audio().monitoringDeviceId();
-	const bool ok = !id.empty() && core::getDeviceVolume(id, v);
-	hpKnob_->setEnabled(ok);
-	const QSignalBlocker block(hpKnob_);
-	hpKnob_->setValue(ok ? int(std::lround(v * 100.0f)) : 0);
-	hpKnob_->setToolTip(ok ? QStringLiteral("헤드폰 볼륨 %1%\n헤드폰으로 고른 장치 자체의 볼륨을 바꿉니다 "
-						"(같은 장치를 쓰는 다른 프로그램 소리도 함께 바뀜)")
-				       .arg(hpKnob_->value())
-			       : id.empty() ? QStringLiteral("헤드폰 볼륨: 먼저 헤드폰 장치를 고르세요")
-					    : QStringLiteral("헤드폰 볼륨: 이 장치는 볼륨 조절을 지원하지 않습니다"));
+	const bool on = !studio_.audio().monitoringDeviceId().empty();
+	hpKnob_->setEnabled(on);
+	hpKnob_->setToolTip(on ? QStringLiteral("헤드폰 볼륨 %1 (헤드폰으로 나가는 소리에만, 녹화·송출·다른 프로그램과 무관)")
+				       .arg(dbText(studio_.audio().headphoneVolume()))
+			       : QStringLiteral("헤드폰 볼륨: 먼저 헤드폰 장치를 고르세요"));
 }
 
 void AudioMixerPanel::updateHeadphonesButton()
@@ -956,15 +959,20 @@ void AudioMixerPanel::restoreHeadphones()
 	QSettings settings;
 	const QString id = settings.value(QString::fromLatin1(kHeadphoneIdKey)).toString();
 	const QString name = settings.value(QString::fromLatin1(kHeadphoneNameKey)).toString();
+	{
+		// 헤드폰 볼륨 (없으면 0 dB). 장치보다 먼저 맞춰 켜지는 순간부터 그 볼륨
+		const int v = std::clamp(settings.value(QString::fromLatin1(kHeadphoneVolumeKey), 100).toInt(), 0, 100);
+		const QSignalBlocker block(hpKnob_);
+		hpKnob_->setValue(v);
+		studio_.audio().setHeadphoneVolume(knobToMul(v));
+	}
 	if (!id.isEmpty())
-		setHeadphones(name, id);
+		setHeadphones(name, id, false);
 }
 
 void AudioMixerPanel::refreshOutputs()
 {
 	channelsFull_->refresh();
-	// 헤드폰 장치 볼륨은 다른 곳(시스템 설정·키보드)에서도 바뀌므로 1초마다 다시 읽는다
-	updateHeadphoneKnob();
 }
 
 void AudioMixerPanel::showChannelsTab()

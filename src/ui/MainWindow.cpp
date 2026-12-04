@@ -1615,12 +1615,12 @@ void MainWindow::editAudioSync()
 // ---- 시험: BUS A 볼륨 (D-037) ----
 namespace {
 struct BusTestPeaks {
-	std::atomic<float> peak[2] = {0.0f, 0.0f};
+	std::atomic<float> peak[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 };
 void busTestAudio(void *param, size_t mix, struct audio_data *data)
 {
 	auto *p = static_cast<BusTestPeaks *>(param);
-	if (mix > 1 || !data)
+	if (mix > 3 || !data)
 		return;
 	float m = 0.0f;
 	for (size_t c = 0; c < 2 && data->data[c]; ++c) {
@@ -1818,6 +1818,91 @@ void MainWindow::runBusFadeTest(int durationMs)
 		*elapsed += 100;
 	});
 	timer->start();
+}
+
+void MainWindow::runHeadphoneTest(int seconds)
+{
+	core::Input *bgm = nullptr, *solo = nullptr;
+	for (const auto &in : studio_->inputs())
+		if (in->hasAudio() && (in->buses() & core::Input::BusA) && !bgm)
+			bgm = in.get();
+	for (const auto &in : studio_->inputs())
+		if (in->hasAudio() && in.get() != bgm && !solo)
+			solo = in.get();
+	if (!bgm || !solo) {
+		blog(LOG_WARNING, "[test] 오디오 입력이 둘 필요합니다 (하나는 BUS A 켜짐)");
+		QApplication::exit(1);
+		return;
+	}
+	// 준비: BGM만 MASTER로 들리게, 솔로 후보는 음소거 + AFV 켬 + 프로그램에 없음
+	for (const auto &in : studio_->inputs())
+		if (in->hasAudio())
+			studio_->setInputMuted(in.get(), in.get() != bgm);
+	studio_->setInputAfv(bgm, false);
+	studio_->setInputAfv(solo, true);
+	studio_->setMasterVolume(1.0f);
+	studio_->setMasterMuted(false);
+	core::AudioMixer &audio = studio_->audio();
+	audio.setHeadphoneVolume(0.00316f); // -50 dB: 들리지 않을 만큼
+	std::string error;
+	if (!audio.setMonitoringDevice("시스템 기본 출력", "default", error)) {
+		blog(LOG_WARNING, "[test] 헤드폰 장치 열기 실패: %s", error.c_str());
+		QApplication::exit(1);
+		return;
+	}
+	blog(LOG_INFO, "[test] 헤드폰 시험: MASTER 입력 %d '%s', 솔로 입력 %d '%s' (음소거·AFV·프로그램에 없음)", bgm->number(),
+	     bgm->name().c_str(), solo->number(), solo->name().c_str());
+
+	auto *peaks = new BusTestPeaks;
+	obs_add_raw_audio_callback(0, nullptr, busTestAudio, peaks);
+	obs_add_raw_audio_callback(core::AudioMixer::kHeadphoneMix, nullptr, busTestAudio, peaks);
+
+	struct Step {
+		const char *name;
+		std::function<void()> apply;
+	};
+	auto steps = std::make_shared<std::vector<Step>>(std::vector<Step>{
+		{"헤드폰 -50 dB (솔로 없음)", []() {}},
+		{"헤드폰 -56 dB", [&audio]() { audio.setHeadphoneVolume(0.00158f); }},
+		{"마스터 페이더 -6 dB", [this]() { studio_->setMasterVolume(0.5f); }},
+		{"마스터 음소거", [this]() { studio_->setMasterMuted(true); }},
+		{"마스터 켬 + 음소거된 입력 솔로 (AFL)", [this, solo]() {
+			 studio_->setMasterMuted(false);
+			 studio_->setInputSolo(solo, true);
+		 }},
+		{"솔로 해제", [this, solo]() { studio_->setInputSolo(solo, false); }},
+	});
+	auto index = std::make_shared<size_t>(0);
+	auto run = std::make_shared<std::function<void()>>();
+	*run = [this, steps, index, peaks, seconds, run]() {
+		auto db = [](float v) { return v > 0.0f ? 20.0f * std::log10(v) : -100.0f; };
+		core::BusOutput &hp = studio_->audio().headphoneOutput();
+		if (*index > 0) {
+			const float m = peaks->peak[0].exchange(0.0f), h = peaks->peak[3].exchange(0.0f);
+			const float dev = hp.takeOutputPeak();
+			blog(LOG_INFO, "[test] %-34s MASTER %6.1f | 헤드폰 트랙 %6.1f | 헤드폰 장치로 %6.1f dBFS",
+			     (*steps)[*index - 1].name, db(m), db(h), db(dev));
+		}
+		if (*index >= steps->size()) {
+			blog(LOG_INFO, "[test] 헤드폰 장치 재생 %lld ms, 끊김 %zu번", hp.playedMs(), hp.underruns());
+			obs_remove_raw_audio_callback(0, busTestAudio, peaks);
+			obs_remove_raw_audio_callback(core::AudioMixer::kHeadphoneMix, busTestAudio, peaks);
+			delete peaks;
+			std::string e;
+			studio_->audio().setMonitoringDevice(std::string(), std::string(), e);
+			QApplication::exit(0);
+			return;
+		}
+		(*steps)[*index].apply();
+		++*index;
+		QTimer::singleShot(500, this, [this, peaks, seconds, run]() {
+			for (auto &p : peaks->peak)
+				p = 0.0f;
+			studio_->audio().headphoneOutput().takeOutputPeak();
+			QTimer::singleShot(seconds * 1000, this, [run]() { (*run)(); });
+		});
+	};
+	(*run)();
 }
 
 } // namespace goyo::ui
