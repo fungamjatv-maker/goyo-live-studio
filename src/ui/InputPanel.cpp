@@ -29,7 +29,8 @@ namespace goyo::ui {
 
 namespace {
 
-constexpr int kColumns = 4;
+// vMix처럼 타일 폭은 창 크기와 상관없이 고정, 왼쪽부터 채우고 남는 폭은 비워 둔다 (D-042)
+constexpr int kTileWidth = 260;
 constexpr int kVisibleRows = 2;
 constexpr int kGap = 8;
 constexpr int kTileChrome = 22 + 6 + 24 + 24 + 2; // 헤더 + 미디어 막대 + 버튼 2줄 + 테두리
@@ -297,8 +298,15 @@ int InputPanel::tabAt(const QPoint &panelPos) const
 	return -1;
 }
 
+int InputPanel::columnsFor(int viewportWidth)
+{
+	const int inner = viewportWidth - 12; // 격자 여백
+	return std::max(1, (inner + kGap) / (kTileWidth + kGap));
+}
+
 void InputPanel::relayout()
 {
+	columns_ = columnsFor(scroll_->viewport()->width());
 	while (gridLayout_->count() > 0)
 		delete gridLayout_->takeAt(0);
 
@@ -312,7 +320,7 @@ void InputPanel::relayout()
 			it->second->hide();
 			continue;
 		}
-		gridLayout_->addWidget(it->second, index / kColumns, index % kColumns);
+		gridLayout_->addWidget(it->second, index / columns_, index % columns_);
 		it->second->show();
 		++index;
 	}
@@ -332,10 +340,14 @@ void InputPanel::relayout()
 
 void InputPanel::resizeTiles()
 {
-	// 4열, 높이는 2줄이 영역에 딱 맞게. 영상 비율은 화면 위젯이 맞춘다(레터박스)
+	// 폭은 고정, 높이는 2줄이 영역에 들어가게 (16:9 영상 높이보다 크게는 안 함).
+	// 영상 비율은 화면 위젯이 맞춘다(레터박스). 열 수가 바뀌면 다시 배치
 	const QSize area = scroll_->viewport()->size();
-	const int inner = area.width() - 12; // 격자 여백
-	const int w = std::max(120, (inner - kGap * (kColumns - 1)) / kColumns);
+	if (columnsFor(area.width()) != columns_) {
+		relayout();
+		return;
+	}
+	const int w = kTileWidth;
 	const int ideal = kTileChrome + w * 9 / 16;
 	const int fit = (area.height() - 12 - kGap * (kVisibleRows - 1)) / kVisibleRows;
 	const int h = std::max(110, std::min(ideal, fit));

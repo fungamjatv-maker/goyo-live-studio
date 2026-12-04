@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+class QHBoxLayout;
 class QMenu;
 class QScreen;
 class QShortcut;
@@ -133,6 +134,8 @@ private:
 	bool maybeSave();
 	void setModified(bool modified);
 	void updateTitle();
+	// 오디오 믹서 떼어 내기·제자리로 (remember: 다음 실행에도 그대로)
+	void setMixerDetached(bool detach, bool remember = true);
 	void addRecent(const QString &path);
 
 	// 소멸자에서 화면 위젯을 먼저 지운 뒤 해제한다 (libobs 객체 해제 순서)
@@ -144,6 +147,8 @@ private:
 	TransitionPanel *transitions_ = nullptr;
 	InputPanel *inputs_ = nullptr;
 	AudioMixerPanel *mixer_ = nullptr;
+	QHBoxLayout *lower_ = nullptr;   // 아래 영역 (입력 | 믹서)
+	QWidget *mixerWindow_ = nullptr; // 떼어 낸 오디오 믹서 창 (D-042)
 	BottomToolbar *toolbar_ = nullptr;
 	StatusBar *statusBar_ = nullptr;
 	SoakRunner *soak_ = nullptr;

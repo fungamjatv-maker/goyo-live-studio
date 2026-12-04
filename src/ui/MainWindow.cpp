@@ -71,6 +71,35 @@ protected:
 			onResize();
 	}
 };
+
+// 떼어 낸 오디오 믹서 창 (vMix: 핀으로 떼어 내고, 최소화하거나 닫으면 제자리로)
+class MixerWindow : public QWidget {
+public:
+	using QWidget::QWidget;
+	// remember: 사용자가 되돌림 (다음 실행에도 붙여 둠)
+	std::function<void(bool remember)> onDock;
+
+protected:
+	void closeEvent(QCloseEvent *event) override
+	{
+		// 믹서를 메인 창으로 되돌리고 창은 닫힘(숨김)을 받아들인다.
+		// 무시하면 앱 종료(⌘Q)가 이 창 때문에 취소된다.
+		// 앱 종료로 닫힐 때(spontaneous 아님)는 떼어 둔 상태를 기억해 다음 실행에 다시 떼어 낸다
+		if (onDock)
+			onDock(event->spontaneous());
+		event->accept();
+	}
+	void changeEvent(QEvent *event) override
+	{
+		QWidget::changeEvent(event);
+		if (event->type() == QEvent::WindowStateChange && isMinimized() && onDock)
+			QTimer::singleShot(0, this, [this]() {
+				// 최소화 상태 그대로 숨긴다 (먼저 되살리면 macOS가 빈 창을 다시 띄움)
+				if (onDock)
+					onDock(true);
+			});
+	}
+};
 } // namespace
 
 
@@ -188,6 +217,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 
 	// 아래 영역 (vMix): 입력 | 오디오 믹서
 	auto *lower = new QHBoxLayout();
+	lower_ = lower;
 	lower->setSpacing(6);
 	inputs_ = new InputPanel(*studio_, content);
 	lower->addWidget(inputs_, 1);
@@ -290,6 +320,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	});
 	connect(inputs_, &InputPanel::settingsRequested, this, &MainWindow::editInput);
 	connect(mixer_, &AudioMixerPanel::inputSettingsRequested, this, &MainWindow::editInput);
+	connect(mixer_, &AudioMixerPanel::detachRequested, this, [this](bool on) { setMixerDetached(on); });
 	connect(mixer_, &AudioMixerPanel::audioSettingsRequested, this, [this](const QPoint &pos) {
 		QMenu menu(this);
 		mixer_->fillHeadphonesMenu(menu.addMenu(QStringLiteral("헤드폰 장치")));
@@ -452,6 +483,9 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 
 	// ---- 시작 상태 ----
 	mixer_->restoreHeadphones();
+	// 떼어 낸 믹서 창은 메인 창이 화면에 뜬 뒤에 (위치를 메인 창 기준으로 정함)
+	if (settings.value(QStringLiteral("ui/mixerDetached")).toBool())
+		QTimer::singleShot(0, this, [this]() { setMixerDetached(true, false); });
 	if (!options.projectPath.isEmpty())
 		openProjectFile(options.projectPath);
 	onSwitcherChanged();
@@ -480,6 +514,54 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	}
 }
 
+void MainWindow::setMixerDetached(bool detach, bool remember)
+{
+	if (detach == mixer_->isDetached())
+		return;
+	QSettings settings;
+	if (remember)
+		settings.setValue(QStringLiteral("ui/mixerDetached"), detach);
+	if (detach) {
+		if (!mixerWindow_) {
+			auto *win = new MixerWindow(this, Qt::Window);
+			win->setWindowTitle(QStringLiteral("오디오 믹서"));
+			win->setObjectName(QStringLiteral("MixerWindow"));
+			win->setAttribute(Qt::WA_StyledBackground);
+			auto *layout = new QVBoxLayout(win);
+			layout->setContentsMargins(0, 0, 0, 0);
+			win->onDock = [this](bool remember) { setMixerDetached(false, remember); };
+			mixerWindow_ = win;
+		}
+		const QSize size(mixer_->fittedWidth(), std::max(mixer_->height(), 300));
+		lower_->removeWidget(mixer_);
+		mixer_->setDetached(true);
+		mixer_->setParent(mixerWindow_);
+		mixerWindow_->layout()->addWidget(mixer_);
+		mixer_->show();
+		// 크기·위치는 창을 띄운 뒤에 정한다 (macOS에서는 띄우기 전에 정한 크기가 무시됨)
+		mixerWindow_->setWindowState(mixerWindow_->windowState() & ~Qt::WindowMinimized);
+		mixerWindow_->show();
+		const QByteArray geometry = settings.value(QStringLiteral("ui/mixerWindowGeometry")).toByteArray();
+		if (geometry.isEmpty() || !mixerWindow_->restoreGeometry(geometry)) {
+			mixerWindow_->resize(size);
+			// 처음에는 메인 창 오른쪽 아래, 원래 믹서가 있던 자리 근처에
+			const QPoint corner = mapToGlobal(rect().bottomRight());
+			mixerWindow_->move(corner - QPoint(size.width() + 20, size.height() + 60));
+		}
+		mixerWindow_->raise();
+	} else {
+		if (mixerWindow_) {
+			settings.setValue(QStringLiteral("ui/mixerWindowGeometry"), mixerWindow_->saveGeometry());
+			mixerWindow_->layout()->removeWidget(mixer_);
+			mixerWindow_->hide();
+		}
+		mixer_->setParent(lower_->parentWidget());
+		mixer_->setDetached(false);
+		lower_->addWidget(mixer_);
+		mixer_->show();
+	}
+}
+
 MainWindow::~MainWindow()
 {
 	// 화면 위젯(obs_display, 볼륨미터)을 먼저 없애고, 그다음 입력·전환(libobs 소스)을 해제한다
@@ -501,6 +583,10 @@ MainWindow::~MainWindow()
 	studio_->onInputsChanged = nullptr;
 	studio_->onAudioChanged = nullptr;
 	closeAllProjectors(); // 외부 모니터 창의 obs_display와 입력 참조를 먼저 해제
+	if (mixerWindow_ && mixer_->isDetached())
+		QSettings().setValue(QStringLiteral("ui/mixerWindowGeometry"), mixerWindow_->saveGeometry());
+	delete mixerWindow_; // 떼어 낸 믹서(볼륨미터)도 studio_보다 먼저
+	mixerWindow_ = nullptr;
 	delete takeCentralWidget();
 	delete soak_; // 테스트 채널·키 정리 (studio_보다 먼저)
 	soak_ = nullptr;

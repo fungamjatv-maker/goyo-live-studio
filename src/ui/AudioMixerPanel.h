@@ -59,6 +59,12 @@ public:
 	// 헤드폰 장치 메뉴 채우기 ("사용 안 함" + 장치 목록). 메뉴 막대에서도 쓴다
 	void fillHeadphonesMenu(QMenu *menu);
 
+	// 떼어 낸 창에 있는지 (핀 버튼 표시, 폭 고정 해제)
+	void setDetached(bool detached);
+	bool isDetached() const { return detached_; }
+	// 스트립이 다 들어가는 폭 (떼어 낼 때 창 크기)
+	int fittedWidth();
+
 signals:
 	// 프로젝트에 저장되는 송출 채널·설정이 바뀜
 	void outputsEdited();
@@ -66,6 +72,8 @@ signals:
 	void inputSettingsRequested(core::Input *input);
 	// MASTER 스트립의 설정 버튼 (오디오 메뉴를 띄울 화면 좌표)
 	void audioSettingsRequested(const QPoint &globalPos);
+	// 핀 버튼: true = 떼어 내기, false = 제자리로
+	void detachRequested(bool detach);
 
 private:
 	void relayout();
@@ -97,6 +105,9 @@ private:
 	QButtonGroup *tabGroup_ = nullptr;
 	ChannelList *channelsFull_ = nullptr;
 	QString headphoneName_;
+	QToolButton *pin_ = nullptr;
+	bool detached_ = false;
+	int fitted_ = 0;
 	std::map<core::Input *, MixerStrip *> inputStrips_;
 };
 

@@ -64,6 +64,8 @@ protected:
 private:
 	void relayout();
 	void resizeTiles();
+	// 뷰포트 폭에 들어가는 고정 폭 타일 열 수
+	static int columnsFor(int viewportWidth);
 	InputTile *tileAt(const QPoint &panelPos) const;
 	// 그 위치의 색 탭 번호 (0 = 회색 전체, 1~6 = 분류 색, 7 = 검색, 없으면 -1)
 	int tabAt(const QPoint &panelPos) const;
@@ -88,6 +90,7 @@ private:
 	QScrollArea *scroll_ = nullptr;
 	QWidget *grid_ = nullptr;
 	QGridLayout *gridLayout_ = nullptr;
+	int columns_ = 1;
 	QLabel *emptyHint_ = nullptr; // 입력이 없을 때 빈 곳에 보이는 안내
 	std::map<core::Input *, InputTile *> tiles_;
 	InputTile *dropTile_ = nullptr;

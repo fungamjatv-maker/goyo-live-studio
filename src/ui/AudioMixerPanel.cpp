@@ -22,6 +22,7 @@
 #include <QSettings>
 #include <QSlider>
 #include <QStyle>
+#include <QSignalBlocker>
 #include <QToolButton>
 #include <QMouseEvent>
 #include <QPainter>
@@ -569,6 +570,17 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	auto *tabs = new QHBoxLayout(tabBar);
 	tabs->setContentsMargins(0, 0, 0, 0);
 	tabs->setSpacing(2);
+	// vMix: 믹서 왼쪽 위 핀 = 믹서를 따로 떼어 낸 창으로 (다시 누르거나 창을 닫으면 제자리로, D-042)
+	pin_ = new QToolButton(tabBar);
+	pin_->setObjectName(QStringLiteral("MixerPin"));
+	pin_->setIcon(theme::icon(QStringLiteral("pin"), QColor(0xe8, 0xe8, 0xe8)));
+	pin_->setIconSize(QSize(13, 13));
+	pin_->setFocusPolicy(Qt::NoFocus);
+	pin_->setCheckable(true);
+	pin_->setToolTip(QStringLiteral("오디오 믹서를 따로 떼어 낸 창으로"));
+	// 클릭·접근성 토글 모두 받도록 toggled (setDetached는 신호를 막고 표시만 바꿈)
+	connect(pin_, &QToolButton::toggled, this, [this](bool on) { emit detachRequested(on); });
+	tabs->addWidget(pin_);
 	tabs->addStretch(1);
 	auto *tabGroup = new QButtonGroup(this);
 	tabGroup->setExclusive(true);
@@ -765,8 +777,38 @@ void AudioMixerPanel::fitWidth()
 	w += n > 0 ? n * kStripWidth + (n - 1) * kSpacing : 180; // 입력이 없으면 안내 글자 자리
 	w += 8; // 스크롤 영역·테두리 여유 (모자라면 가로 스크롤 막대가 생김)
 	w = std::clamp(w, kMinWidth, kMaxWidth);
+	if (detached_) {
+		// 떼어 낸 창에서는 사용자가 창 크기를 정한다 (처음 떼어 낼 때의 폭만 알려 줌)
+		fitted_ = w;
+		return;
+	}
 	if (width() != w)
 		setFixedWidth(w);
+}
+
+void AudioMixerPanel::setDetached(bool detached)
+{
+	detached_ = detached;
+	{
+		const QSignalBlocker block(pin_);
+		pin_->setChecked(detached);
+	}
+	pin_->setToolTip(detached ? QStringLiteral("오디오 믹서를 메인 창으로 되돌리기")
+				  : QStringLiteral("오디오 믹서를 따로 떼어 낸 창으로"));
+	if (detached) {
+		setMinimumWidth(300);
+		setMaximumWidth(QWIDGETSIZE_MAX);
+	}
+	fitWidth();
+}
+
+int AudioMixerPanel::fittedWidth()
+{
+	const bool was = detached_;
+	detached_ = true;
+	fitWidth();
+	detached_ = was;
+	return fitted_;
 }
 
 void AudioMixerPanel::tick()
