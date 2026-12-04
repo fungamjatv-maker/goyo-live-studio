@@ -2,6 +2,7 @@
 #include "ui/MainWindow.h"
 
 #include "core/Studio.h"
+#include "ui/AudioMixerPanel.h"
 #include "ui/BottomToolbar.h"
 #include "ui/InputPanel.h"
 #include "ui/MonitorPanel.h"
@@ -79,6 +80,8 @@ QString defaultName(Kind kind)
 		return QStringLiteral("SRT 수신");
 	case Kind::Color:
 		return QStringLiteral("단색");
+	case Kind::Audio:
+		return QStringLiteral("마이크");
 	}
 	return QStringLiteral("입력");
 }
@@ -114,8 +117,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	// 상단 모니터 영역: PREVIEW | 전환 패널 | PROGRAM
 	auto *monitors = new QHBoxLayout();
 	monitors->setSpacing(14);
-	preview_ = new MonitorPanel(MonitorPanel::Kind::Preview, content);
-	program_ = new MonitorPanel(MonitorPanel::Kind::Program, content);
+	preview_ = new MonitorPanel(*studio_, MonitorPanel::Kind::Preview, content);
+	program_ = new MonitorPanel(*studio_, MonitorPanel::Kind::Program, content);
 	transitions_ = new TransitionPanel(*studio_, content);
 	transitions_->setFixedWidth(150);
 	monitors->addWidget(preview_, 1);
@@ -128,9 +131,9 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	lower->setSpacing(10);
 	inputs_ = new InputPanel(*studio_, content);
 	lower->addWidget(inputs_, 1);
-	auto *right = buildPlaceholder(QStringLiteral("오디오 믹서 · 송출 채널  (4·5단계)"));
-	right->setFixedWidth(512);
-	lower->addWidget(right);
+	mixer_ = new AudioMixerPanel(*studio_, content);
+	mixer_->setFixedWidth(512);
+	lower->addWidget(mixer_);
 	cl->addLayout(lower, 42);
 
 	auto *toolbar = new BottomToolbar(content);
@@ -148,9 +151,21 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	// ---- core → UI 알림 (모두 메인 스레드에서 호출됨) ----
 	studio_->switcher().onChanged = [this]() { onSwitcherChanged(); };
 	studio_->overlays().onChanged = [this]() { inputs_->refreshStates(); };
-	studio_->onInputRemoving = [this](core::Input *in) { inputs_->dropInput(in); };
+	studio_->onInputRemoving = [this](core::Input *in) {
+		inputs_->dropInput(in);
+		mixer_->dropInput(in);
+	};
+	studio_->onAudioChanged = [this]() {
+		mixer_->refresh();
+		inputs_->refreshStates();
+		preview_->refreshAudio();
+		program_->refreshAudio();
+		if (!loading_)
+			setModified(true);
+	};
 	studio_->onInputsChanged = [this]() {
 		inputs_->syncInputs();
+		mixer_->syncInputs();
 		preview_->refreshTitle();
 		program_->refreshTitle();
 		transitions_->refresh();
@@ -206,6 +221,11 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	BottomToolbar::fillAddInputMenu(addMenu, this, [this](int kind) { addInput(kind); });
 	// 입력 창 색 탭을 오른쪽 클릭한 것과 같음
 	inputMenu->addAction(QStringLiteral("입력 분류 이름…"), this, [this]() { inputs_->editCategories(0); });
+	// 오디오: 헤드폰(모니터) 장치 (믹서의 헤드폰 버튼과 같음)
+	QMenu *audioMenu = menuBar()->addMenu(QStringLiteral("오디오"));
+	QMenu *hpMenu = audioMenu->addMenu(QStringLiteral("헤드폰 장치"));
+	connect(hpMenu, &QMenu::aboutToShow, this, [this, hpMenu]() { mixer_->fillHeadphonesMenu(hpMenu); });
+	mixer_->fillHeadphonesMenu(hpMenu); // 메뉴 막대는 열기 전에도 항목이 있어야 한다
 #ifndef Q_OS_MACOS
 	menuBar()->hide(); // 다른 OS는 design.png처럼 상단 바의 파일 버튼과 단축키만 사용
 #endif
@@ -217,6 +237,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		preview_->tick();
 		program_->tick();
 		inputs_->tick();
+		mixer_->tick();
 	});
 	meterTimer_->start();
 
@@ -224,6 +245,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	topBar_->setRecentProjects(settings.value(QLatin1String(kRecentKey)).toStringList());
 
 	// ---- 시작 상태 ----
+	mixer_->restoreHeadphones();
 	if (!options.projectPath.isEmpty())
 		openProjectFile(options.projectPath);
 	onSwitcherChanged();
@@ -238,6 +260,7 @@ MainWindow::~MainWindow()
 	studio_->overlays().onChanged = nullptr;
 	studio_->onInputRemoving = nullptr;
 	studio_->onInputsChanged = nullptr;
+	studio_->onAudioChanged = nullptr;
 	delete takeCentralWidget();
 	studio_.reset();
 }
@@ -259,6 +282,7 @@ void MainWindow::onSwitcherChanged()
 	program_->setInput(sw.program());
 	transitions_->refresh();
 	inputs_->refreshStates();
+	mixer_->refresh(); // AFV 채널의 "소리 나감" 표시
 }
 
 QWidget *MainWindow::buildPlaceholder(const QString &text)

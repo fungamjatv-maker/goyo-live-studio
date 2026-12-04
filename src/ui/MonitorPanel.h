@@ -13,6 +13,7 @@ class QToolButton;
 
 namespace goyo::core {
 class Input;
+class Studio;
 }
 
 namespace goyo::ui {
@@ -26,7 +27,9 @@ class MonitorPanel : public QFrame {
 public:
 	enum class Kind { Preview, Program };
 
-	explicit MonitorPanel(Kind kind, QWidget *parent = nullptr);
+	MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent = nullptr);
+	// 볼륨·음소거 표시 갱신 (믹서 등 다른 곳에서 바뀌었을 때)
+	void refreshAudio();
 
 	void setInput(core::Input *input);
 	core::Input *input() const { return input_; }
@@ -51,6 +54,7 @@ private:
 	void updateTitle();
 	void updateTransport();
 
+	core::Studio &studio_;
 	Kind kind_;
 	core::Input *input_ = nullptr;
 	core::AudioMeter meter_;

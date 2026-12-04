@@ -35,5 +35,7 @@
     <file>icons/srt.svg</file>
     <file>icons/palette.svg</file>
     <file>icons/record.svg</file>
+    <file>icons/mic.svg</file>
+    <file>icons/headphones.svg</file>
   </qresource>
 </RCC>

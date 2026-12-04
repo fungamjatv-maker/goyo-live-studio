@@ -16,7 +16,7 @@ namespace goyo::core {
 class Input {
 public:
 	// 입력 종류 (프로젝트 파일에 문자열로 저장됨: kindKey)
-	enum class Kind { Camera, Screen, Media, Image, Title, Srt, Color };
+	enum class Kind { Camera, Screen, Media, Image, Title, Srt, Color, Audio };
 	// vMix식 입력 분류 색 (입력 창 왼쪽 위 색 탭). None = 분류 없음 (회색 "전체" 탭에서만 보임)
 	enum class ColorTag { None, Red, Green, Orange, Purple, Aqua, Blue };
 	static constexpr int kColorTagCount = 7;
@@ -74,13 +74,32 @@ public:
 	int64_t mediaTimeMs() const;
 	int64_t mediaDurationMs() const;
 
-	// 0.0 ~ 1.0 (선형 배율)
-	float volume() const;
+	// ---- 오디오 (UI는 Studio의 setInput… 함수를 쓴다. 믹서·화면 갱신 알림이 함께 간다) ----
+	// 오디오 버스 = libobs 오디오 트랙(믹서) 번호: MASTER = 트랙 1, BUS A = 트랙 2, BUS B = 트랙 3
+	enum Bus : uint32_t { BusMaster = 1u << 0, BusA = 1u << 1, BusB = 1u << 2 };
+	static constexpr uint32_t kAllBuses = BusMaster | BusA | BusB;
+
+	// 채널 페이더 (선형 배율 0.0 ~ 1.0)
+	float volume() const { return fader_; }
 	void setVolume(float mul);
+	// 마스터 페이더 배율. 실제 소스 볼륨 = 채널 페이더 × 마스터 (libobs에 마스터 볼륨 API가 없음, D-024)
+	void setOutputGain(float mul);
+	float outputGain() const { return outputGain_; }
 	bool isMuted() const;
 	void setMuted(bool muted);
+	// AFV(Audio Follow Video): 켜면 프로그램·오버레이에 올라가 있을 때만 소리가 난다
+	bool isAfv() const { return afv_; }
+	void setAfv(bool afv) { afv_ = afv; }
+	// 이 입력 소리를 보낼 버스 (Bus 비트 조합)
+	uint32_t buses() const { return buses_; }
+	void setBuses(uint32_t buses);
+	// 솔로: 헤드폰(모니터)에서 이 입력만 듣기 (프로젝트에 저장하지 않음)
+	bool isSolo() const { return solo_; }
+	void setSolo(bool solo) { solo_ = solo; }
 	// 오디오가 있는 입력인지 (색상·이미지 등은 false)
 	bool hasAudio() const;
+	// 종류별 기본 AFV (오디오 장치 입력은 꺼짐, 나머지는 켜짐)
+	static bool defaultAfv(Kind kind) { return kind != Kind::Audio; }
 
 private:
 	Input(int number, std::string name, Kind kind, obs_source_t *content);
@@ -91,6 +110,11 @@ private:
 	Kind kind_;
 	bool favorite_ = false;
 	ColorTag colorTag_ = ColorTag::None;
+	float fader_ = 1.0f;
+	float outputGain_ = 1.0f;
+	bool afv_ = true;
+	uint32_t buses_ = BusMaster;
+	bool solo_ = false;
 	OBSSourceAutoRelease content_; // 생성 시 받은 참조 1개를 소유
 	obs_scene_t *scene_ = nullptr;  // 소유 (소멸자에서 obs_scene_release)
 	obs_sceneitem_t *item_ = nullptr; // 장면이 소유 (빌린 포인터)

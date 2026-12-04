@@ -112,6 +112,8 @@ QString kindIconName(int kind)
 		return QStringLiteral("phone");
 	case core::Input::Kind::Color:
 		return QStringLiteral("palette");
+	case core::Input::Kind::Audio:
+		return QStringLiteral("mic");
 	}
 	return QStringLiteral("monitor");
 }
@@ -288,8 +290,7 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 	connect(gear_, &QToolButton::clicked, this, [this]() { emit settingsRequested(input_); });
 	connect(audio_, &QPushButton::toggled, this, [this](bool on) {
 		// 체크 = 오디오 켜짐 (vMix의 Audio 버튼)
-		input_->setMuted(!on);
-		refresh();
+		studio_.setInputMuted(input_, !on);
 	});
 	connect(go_, &QPushButton::clicked, this, [this]() {
 		core::Switcher &sw = studio_.switcher();

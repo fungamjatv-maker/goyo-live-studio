@@ -67,6 +67,7 @@ void BottomToolbar::fillAddInputMenu(QMenu *menu, QObject *context, const std::f
 		{Kind::Image, QStringLiteral("이미지…")},
 		{Kind::Title, QStringLiteral("타이틀 (텍스트)")},
 		{Kind::Srt, QStringLiteral("SRT 수신 (모바일·원격)")},
+		{Kind::Audio, QStringLiteral("오디오 장치 (마이크·라인 입력)")},
 		{Kind::Color, QStringLiteral("단색")},
 	};
 	for (const Item &it : items) {

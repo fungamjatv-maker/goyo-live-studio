@@ -180,3 +180,35 @@
   - vMix의 사용자 분류(최대 16개 추가)는 아직 만들지 않음. 필요하면 이후에 추가.
 - 구현 메모: 탭 오른쪽 클릭은 이벤트 필터 대신 `customContextMenuRequested`로 받는다
   (이벤트 필터로 받았을 때 시작 직후 분류 창이 저절로 뜨는 문제가 있었음).
+
+## D-024 오디오 믹서 구조 (2026-12-04, 4단계)
+- 확인한 libobs 동작 (33.0.1 소스):
+  - `obs-audio.c audio_callback`: 출력 채널(view channel)에 올라간 소스와 그 활성 트리만 믹스한다.
+    채널 소스가 root node, 장면·전환이 자식 소리를 섞는다 (`scene_audio_render`).
+  - 같은 개별 오디오 소스가 트리에 두 번 이상 나오면 `push_audio_tree2`가 중복으로 표시하고,
+    장면·전환에서는 빼고 root node로 한 번만 믹스한다 (`audio_is_duplicated`).
+  - libobs 33에는 마스터 볼륨 API가 없다 (obs.h에 없음).
+  - 모니터링은 `obs_source_set_monitoring_enabled`(set_monitoring_type은 deprecated).
+    재생은 활성 소스만, 음소거는 무시, 소스 볼륨(user_volume)은 적용 (`coreaudio-output.c on_audio_playback`).
+  - 트랙(믹서)은 `obs_source_set_audio_mixers` 비트. 소스 기본값은 0xFF(모든 트랙).
+- 결정:
+  - **버스 = 트랙**: MASTER = 트랙 1, BUS A = 트랙 2, BUS B = 트랙 3. 입력의 M/A/B 버튼이 audio_mixers 비트.
+    새 입력은 MASTER만(vMix 기본). 5단계 녹화·송출은 이 트랙 번호를 인코더 믹서로 고른다.
+  - **AFV**: 켜면 지금처럼 프로그램·오버레이 경로로만 소리가 난다(전환 효과와 함께 페이드).
+    끄면 내용 소스를 "오디오 버스 장면"(출력 채널 9)에 보이는 항목으로 넣어 항상 믹스한다.
+    같은 입력이 프로그램에도 있으면 libobs 중복 처리로 한 번만 섞인다 (실행 확인: CUT 전후 MASTER 레벨 같음).
+    기본값: 오디오 장치 입력은 꺼짐, 나머지는 켜짐.
+  - 오디오 버스 장면의 영상은 우리 코드에 등록한 필터 `goyo_audio_only_filter`(video_render가 아무것도 안 그림)로 막는다.
+    별도 view/믹스를 만들면 영상 렌더링 비용이 들고, 장면 항목을 숨기면 소리도 빠지므로 이 방법을 택함.
+  - **마스터 페이더**: 각 입력의 실제 볼륨 = 채널 페이더 × 마스터. 그래서 마스터가 BUS A/B에도 걸린다(제한, 문서화).
+    입력 미터는 마스터 배율을 되돌려 채널 페이더 기준으로 보인다. MASTER/BUS 미터는 `obs_add_raw_audio_callback`(트랙별 믹스 결과).
+  - **버스 볼륨(BUS A/B 페이더)**: libobs에 트랙별 볼륨이 없어 이번 단계는 레벨 표시만. 필요하면 출력 단계에서 처리.
+  - **헤드폰**: libobs 모니터링 장치(앱 설정 QSettings에 저장, 프로젝트와 무관). 기본은 "사용 안 함"
+    (vMix는 기본 장치로 내보내지만, 마이크 입력이 스피커로 나가 하울링이 날 수 있어 사용자가 고르게 함).
+    솔로가 있으면 솔로 입력만, 없으면 MASTER로 나가고 음소거가 아닌 입력 전체를 모니터링 → 헤드폰 ≈ MASTER.
+    한계: AFV 입력은 프로그램에 없으면 비활성이라 솔로해도 들리지 않는다(libobs가 비활성 소스는 재생하지 않음).
+  - 페이더 눈금은 OBS 믹서와 같은 `obs_fader`(OBS_FADER_LOG, -96~0 dB).
+  - 입력 종류에 "오디오 장치"(macOS coreaudio_input_capture / Windows wasapi_input_capture) 추가.
+  - 프로젝트 파일: 입력에 `afv`, `buses`, 루트에 `audio.master_volume`. 솔로는 저장하지 않음.
+  - "버스 라우팅" 줄: MASTER/BUS A/BUS B 중 오른쪽 버스 스트립에 보일 버스 선택. 믹스마이너스는 원격 게스트 단계로 미룸.
+  - 화면 갱신: Studio의 setInput…/setMasterVolume → onAudioChanged → 믹서·타일·모니터 표시 갱신.

@@ -20,13 +20,15 @@ int numberOf(const Input *input)
 
 Studio::Studio(MainThreadPoster post)
 	: switcher_(std::make_unique<Switcher>(std::move(post))),
-	  overlays_(std::make_unique<Overlays>())
+	  overlays_(std::make_unique<Overlays>()),
+	  audio_(std::make_unique<AudioMixer>())
 {
 }
 
 Studio::~Studio()
 {
 	// 출력 채널에서 오버레이와 전환을 먼저 떼고, 그다음 입력을 해제한다
+	audio_.reset();
 	overlays_.reset();
 	switcher_.reset();
 	inputs_.clear();
@@ -43,6 +45,7 @@ Input *Studio::addInput(std::unique_ptr<Input> input)
 		return nullptr;
 	Input *added = input.get();
 	inputs_.push_back(std::move(input));
+	audio_->addInput(added);
 	renumber();
 	blog(LOG_INFO, "[studio] 입력 추가: %d '%s' (%s)", added->number(), added->name().c_str(),
 	     Input::kindKey(added->kind()));
@@ -60,6 +63,7 @@ void Studio::removeInput(Input *input)
 		onInputRemoving(input);
 	overlays_->forgetInput(input);
 	switcher_->forgetInput(input);
+	audio_->forgetInput(input);
 	blog(LOG_INFO, "[studio] 입력 삭제: %d '%s'", input->number(), input->name().c_str());
 	inputs_.erase(it);
 	renumber();
@@ -140,6 +144,9 @@ void Studio::clear()
 	for (int i = 0; i < Overlays::kCount; ++i)
 		overlays_->hide(i, false);
 	switcher_->restore(nullptr, nullptr);
+	for (const auto &in : inputs_)
+		audio_->forgetInput(in.get());
+	audio_->setMasterVolume(1.0f);
 	inputs_.clear();
 	for (auto &label : categoryLabels_)
 		label.clear();
@@ -156,6 +163,68 @@ Input *Studio::inputByNumber(int number) const
 int Studio::nextInputNumber() const
 {
 	return int(inputs_.size()) + 1;
+}
+
+void Studio::setInputVolume(Input *input, float mul)
+{
+	if (!input || input->volume() == mul)
+		return;
+	input->setVolume(mul);
+	notifyAudio();
+}
+
+void Studio::setInputMuted(Input *input, bool muted)
+{
+	if (!input || input->isMuted() == muted)
+		return;
+	input->setMuted(muted);
+	audio_->updateMonitoring();
+	notifyAudio();
+}
+
+void Studio::setInputAfv(Input *input, bool afv)
+{
+	if (!input || input->isAfv() == afv)
+		return;
+	input->setAfv(afv);
+	audio_->apply(input);
+	blog(LOG_INFO, "[audio] %d '%s' AFV %s", input->number(), input->name().c_str(), afv ? "켬" : "끔");
+	notifyAudio();
+}
+
+void Studio::setInputBus(Input *input, uint32_t bus, bool on)
+{
+	if (!input)
+		return;
+	const uint32_t buses = on ? (input->buses() | bus) : (input->buses() & ~bus);
+	if (buses == input->buses())
+		return;
+	input->setBuses(buses);
+	audio_->apply(input);
+	notifyAudio();
+}
+
+void Studio::setInputSolo(Input *input, bool solo)
+{
+	if (!input || input->isSolo() == solo)
+		return;
+	input->setSolo(solo);
+	audio_->updateMonitoring();
+	notifyAudio();
+}
+
+void Studio::setMasterVolume(float mul)
+{
+	if (audio_->masterVolume() == mul)
+		return;
+	audio_->setMasterVolume(mul);
+	notifyAudio();
+}
+
+void Studio::notifyAudio()
+{
+	if (onAudioChanged)
+		onAudioChanged();
 }
 
 void Studio::notifyInputs()
@@ -180,6 +249,8 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 		obs_data_set_string(item, "color", Input::colorTagKey(in->colorTag()));
 		obs_data_set_double(item, "volume", in->volume());
 		obs_data_set_bool(item, "muted", in->isMuted());
+		obs_data_set_bool(item, "afv", in->isAfv());
+		obs_data_set_int(item, "buses", in->buses());
 		OBSDataAutoRelease settings = in->settings();
 		obs_data_set_obj(item, "settings", settings);
 		obs_data_array_push_back(inputs, item);
@@ -212,6 +283,10 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	obs_data_set_int(transition, "fade_style", int(switcher_->fadeStyle()));
 	obs_data_set_int(transition, "wipe_style", int(switcher_->wipeStyle()));
 	obs_data_set_obj(root, "transition", transition);
+
+	OBSDataAutoRelease audio = obs_data_create();
+	obs_data_set_double(audio, "master_volume", audio_->masterVolume());
+	obs_data_set_obj(root, "audio", audio);
 
 	// OBS 프론트엔드와 같이 임시 파일에 쓴 뒤 교체하고, 이전 파일은 .bak으로 남긴다
 	if (!obs_data_save_json_pretty_safe(root, path.c_str(), "tmp", "bak")) {
@@ -264,6 +339,11 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		obs_data_set_default_double(item, "volume", 1.0);
 		input->setVolume(float(obs_data_get_double(item, "volume")));
 		input->setMuted(obs_data_get_bool(item, "muted"));
+		obs_data_set_default_bool(item, "afv", Input::defaultAfv(kind));
+		input->setAfv(obs_data_get_bool(item, "afv"));
+		obs_data_set_default_int(item, "buses", Input::BusMaster);
+		input->setBuses(uint32_t(obs_data_get_int(item, "buses")));
+		audio_->addInput(input.get());
 		inputs_.push_back(std::move(input));
 	}
 	OBSDataArrayAutoRelease categories = obs_data_get_array(root, "categories");
@@ -277,6 +357,12 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 	std::sort(inputs_.begin(), inputs_.end(),
 		  [](const std::unique_ptr<Input> &a, const std::unique_ptr<Input> &b) { return a->number() < b->number(); });
 	// 파일의 번호 기준으로 프로그램·프리뷰·오버레이를 찾은 뒤 마지막에 번호를 1부터 다시 매긴다
+
+	OBSDataAutoRelease audio = obs_data_get_obj(root, "audio");
+	if (audio) {
+		obs_data_set_default_double(audio, "master_volume", 1.0);
+		audio_->setMasterVolume(float(obs_data_get_double(audio, "master_volume")));
+	}
 
 	OBSDataAutoRelease transition = obs_data_get_obj(root, "transition");
 	if (transition) {

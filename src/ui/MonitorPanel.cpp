@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ui/MonitorPanel.h"
 
+#include "core/Studio.h"
+
 #include "core/Input.h"
 #include "ui/DisplayWidget.h"
 #include "ui/InputPanel.h"
@@ -67,7 +69,10 @@ int mulToSlider(float mul)
 
 } // namespace
 
-MonitorPanel::MonitorPanel(Kind kind, QWidget *parent) : QFrame(parent), kind_(kind)
+MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
+	: QFrame(parent),
+	  studio_(studio),
+	  kind_(kind)
 {
 	const bool isPreview = kind == Kind::Preview;
 	const char *kindName = isPreview ? "preview" : "program";
@@ -155,7 +160,7 @@ MonitorPanel::MonitorPanel(Kind kind, QWidget *parent) : QFrame(parent), kind_(k
 		mute_->setIcon(theme::icon(muted ? QStringLiteral("speaker-mute") : QStringLiteral("speaker"),
 					   Qt::white));
 		if (input_)
-			input_->setMuted(muted);
+			studio_.setInputMuted(input_, muted);
 	});
 
 	volume_ = new QSlider(Qt::Horizontal, footer);
@@ -166,7 +171,7 @@ MonitorPanel::MonitorPanel(Kind kind, QWidget *parent) : QFrame(parent), kind_(k
 	fl->addWidget(volume_);
 	connect(volume_, &QSlider::valueChanged, this, [this](int v) {
 		if (input_)
-			input_->setVolume(sliderToMul(v));
+			studio_.setInputVolume(input_, sliderToMul(v));
 	});
 	fl->addStretch(1);
 
@@ -236,17 +241,7 @@ void MonitorPanel::setInput(core::Input *input)
 	meter_.attach(input);
 	levels_->reset();
 
-	const bool hasAudio = input && input->hasAudio();
-	volume_->blockSignals(true);
-	volume_->setValue(input ? mulToSlider(input->volume()) : 100);
-	volume_->blockSignals(false);
-	volume_->setEnabled(hasAudio);
-	mute_->blockSignals(true);
-	mute_->setChecked(input && input->isMuted());
-	mute_->setIcon(theme::icon(mute_->isChecked() ? QStringLiteral("speaker-mute") : QStringLiteral("speaker"),
-				   Qt::white));
-	mute_->blockSignals(false);
-	mute_->setEnabled(hasAudio);
+	refreshAudio();
 
 	updateTitle();
 	updateTransport();
@@ -284,6 +279,21 @@ void MonitorPanel::tick()
 	levels_->setLevels(l, r);
 	if (input_ && input_->isMedia())
 		updateTransport();
+}
+
+void MonitorPanel::refreshAudio()
+{
+	const bool hasAudio = input_ && input_->hasAudio();
+	volume_->blockSignals(true);
+	volume_->setValue(input_ ? mulToSlider(input_->volume()) : 100);
+	volume_->blockSignals(false);
+	volume_->setEnabled(hasAudio);
+	mute_->blockSignals(true);
+	mute_->setChecked(input_ && input_->isMuted());
+	mute_->setIcon(theme::icon(mute_->isChecked() ? QStringLiteral("speaker-mute") : QStringLiteral("speaker"),
+				   Qt::white));
+	mute_->blockSignals(false);
+	mute_->setEnabled(hasAudio);
 }
 
 } // namespace goyo::ui

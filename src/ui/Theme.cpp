@@ -429,6 +429,130 @@ QToolButton#CategoryTab[tag="aqua"] { background-color: #1fb8c0; }
 QToolButton#CategoryTab[tag="blue"] { background-color: #2f6fd6; }
 QToolButton#CategoryTab[tag="search"] { background-color: #2a2d38; border-color: #464b5a; }
 QToolButton#CategoryTab[tag="search"]:checked { border: 2px solid #ffffff; }
+QFrame#RightPanel {
+	background-color: #15161d;
+	border: 1px solid #262935;
+	border-radius: 6px;
+}
+QPushButton[role="panelTab"] {
+	min-height: 26px;
+	font-size: 13px;
+	font-weight: 600;
+	border-radius: 4px;
+}
+QPushButton[role="panelTab"]:checked {
+	background-color: #8b5cf6;
+	border-color: #a585ff;
+	color: #ffffff;
+}
+QScrollArea#MixerScroll, QWidget#MixerStrips {
+	background: transparent;
+}
+QFrame#MixerStrip {
+	background-color: #1a1c24;
+	border: 1px solid #2a2d38;
+	border-radius: 5px;
+}
+QFrame#MixerStrip[bus="true"] {
+	background-color: #1d1b2a;
+	border-color: #3a3456;
+}
+QLabel#StripName {
+	font-size: 12px;
+	font-weight: 700;
+	color: #e8eaf0;
+	padding: 2px 0;
+	border-radius: 3px;
+}
+QFrame#MixerStrip[live="true"] QLabel#StripName {
+	background-color: #2a9a3a;
+	color: #ffffff;
+}
+QLabel#StripDb {
+	font-size: 11px;
+	color: #c9ccd6;
+}
+QLabel#StripTrack {
+	font-size: 10px;
+	color: #7d8394;
+}
+QSlider#Fader::groove:vertical {
+	width: 4px;
+	background: #0d0e12;
+	border-radius: 2px;
+}
+QSlider#Fader::handle:vertical {
+	background: #d0d4de;
+	border: 1px solid #8a90a0;
+	height: 12px;
+	width: 22px;
+	margin: 0 -9px;
+	border-radius: 2px;
+}
+QSlider#Fader::handle:vertical:disabled {
+	background: #4a4e5c;
+}
+QPushButton[role="stripAfv"], QPushButton[role="stripMute"], QPushButton[role="stripSolo"], QPushButton[role="stripBus"] {
+	min-height: 20px;
+	max-height: 22px;
+	padding: 0;
+	font-size: 11px;
+	font-weight: 700;
+	border-radius: 3px;
+}
+QPushButton[role="stripAfv"]:checked, QPushButton[role="stripBus"]:checked {
+	background-color: #8b5cf6;
+	border-color: #a585ff;
+	color: #ffffff;
+}
+QPushButton[role="stripMute"]:checked {
+	background-color: #d93a3a;
+	border-color: #ef7070;
+	color: #ffffff;
+}
+QPushButton[role="stripSolo"]:checked {
+	background-color: #e6c02e;
+	border-color: #f5d860;
+	color: #1a1c24;
+}
+QLabel#RoutingLabel {
+	font-size: 12px;
+	color: #a8adbb;
+}
+QPushButton[role="busSelect"] {
+	min-height: 22px;
+	padding: 0 8px;
+	font-size: 11px;
+	font-weight: 700;
+	border-radius: 3px;
+}
+QPushButton[role="busSelect"]:checked {
+	background-color: #8b5cf6;
+	border-color: #a585ff;
+	color: #ffffff;
+}
+QToolButton#Headphones {
+	min-height: 22px;
+	padding: 0 6px;
+	font-size: 11px;
+	border: 1px solid #3a3e4c;
+	border-radius: 3px;
+	background-color: #22252f;
+}
+QToolButton#Headphones[on="true"] {
+	border-color: #4ade80;
+	color: #4ade80;
+}
+QToolButton#Headphones::menu-indicator {
+	image: none;
+	width: 0;
+}
+QLabel#OutputsPlaceholder {
+	color: #5d6372;
+	font-size: 12px;
+	border: 1px dashed #2e3240;
+	border-radius: 5px;
+}
 QFrame#CategoryLine { background-color: #8a8f9c; border: none; }
 QFrame#CategoryLine[tag="red"] { background-color: #d93a3a; }
 QFrame#CategoryLine[tag="green"] { background-color: #2ea03c; }

@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// vMix식 오디오 믹서 (설계: DECISIONS.md D-024).
+//
+// libobs는 출력 채널(프로그램 0, 오버레이 1~8)에 매달린 소스 트리만 믹스한다.
+// - AFV 켜진 입력: 프로그램·오버레이에 올라가 있을 때만 그 경로로 소리가 난다 (전환 효과와 함께 페이드)
+// - AFV 꺼진 입력: "오디오 버스 장면"(출력 채널 kChannel)에 내용 소스를 항목으로 넣어 항상 믹스한다.
+//   이 장면에는 영상을 그리지 않는 필터를 달아 화면에는 아무것도 나오지 않는다.
+//   같은 입력이 프로그램에도 있으면 libobs가 중복을 알아채고 한 번만 믹스한다 (obs-audio.c push_audio_tree2).
+// - 버스(MASTER/BUS A/BUS B) = libobs 오디오 트랙 1/2/3 (obs_source_set_audio_mixers)
+// - 마스터 페이더 = 모든 입력 볼륨에 곱한다 (libobs에 마스터 볼륨 API 없음)
+// - 헤드폰 = libobs 오디오 모니터링. 솔로가 있으면 솔로 입력만, 없으면 MASTER로 나가는 입력 전체
+// 모든 공개 함수는 메인 스레드에서 호출한다. 버스 미터 값은 오디오 스레드가 원자 변수에만 쓴다.
+#pragma once
+
+#include <obs.hpp>
+
+#include <array>
+#include <atomic>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace goyo::core {
+
+class Input;
+
+class AudioMixer {
+public:
+	// 오디오 버스 장면을 올리는 libobs 출력 채널 (0 = 프로그램, 1~8 = 오버레이)
+	static constexpr uint32_t kChannel = 9;
+	static constexpr int kBusCount = 3; // MASTER, BUS A, BUS B (= 트랙 1~3)
+	static constexpr float kSilenceDb = -100.0f;
+
+	AudioMixer();
+	~AudioMixer();
+	AudioMixer(const AudioMixer &) = delete;
+	AudioMixer &operator=(const AudioMixer &) = delete;
+
+	// 입력 등록/해제. 해제는 입력이 지워지기 전에 호출해야 한다
+	void addInput(Input *input);
+	void forgetInput(Input *input);
+	// 입력의 AFV·버스·볼륨·모니터링 상태를 libobs에 반영
+	void apply(Input *input);
+	// 솔로·헤드폰 상태가 바뀐 뒤 모든 입력의 모니터링을 다시 정한다
+	void updateMonitoring();
+
+	float masterVolume() const { return master_; }
+	void setMasterVolume(float mul);
+
+	// 헤드폰(모니터링) 장치. id가 비어 있으면 끔
+	struct Device {
+		std::string name;
+		std::string id;
+	};
+	static std::vector<Device> monitoringDevices();
+	const std::string &monitoringDeviceId() const { return monitorId_; }
+	bool setMonitoringDevice(const std::string &name, const std::string &id);
+
+	// 마지막 읽은 뒤의 버스(트랙) 최대 피크 dBFS를 돌려주고 초기화
+	void takeBusPeaks(int bus, float &leftDb, float &rightDb);
+
+private:
+	static void rawAudio(void *param, size_t mix, struct audio_data *data);
+	bool anySolo() const;
+
+	OBSSceneAutoRelease scene_; // 오디오 버스 장면 (소유)
+	OBSSourceAutoRelease filter_; // 영상을 그리지 않는 필터 (소유)
+	std::map<Input *, obs_sceneitem_t *> items_; // 장면 항목은 장면이 소유
+	float master_ = 1.0f;
+	std::string monitorId_; // 빈 문자열 = 헤드폰 끔
+	std::array<std::array<std::atomic<float>, 2>, kBusCount> peaks_;
+};
+
+} // namespace goyo::core

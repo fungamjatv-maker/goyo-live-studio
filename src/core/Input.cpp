@@ -22,6 +22,11 @@ constexpr KindInfo kKinds[] = {
 	{Input::Kind::Title, "title", "text_ft2_source_v2"},
 	{Input::Kind::Srt, "srt", "ffmpeg_source"},
 	{Input::Kind::Color, "color", "color_source_v3"},
+#ifdef _WIN32
+	{Input::Kind::Audio, "audio", "wasapi_input_capture"},
+#else
+	{Input::Kind::Audio, "audio", "coreaudio_input_capture"},
+#endif
 };
 
 const KindInfo &infoOf(Input::Kind kind)
@@ -132,6 +137,7 @@ obs_data_t *Input::defaultSettings(Kind kind)
 	case Kind::Camera:
 	case Kind::Screen:
 	case Kind::Image:
+	case Kind::Audio:
 		break;
 	}
 	return s;
@@ -154,8 +160,11 @@ Input::Input(int number, std::string name, Kind kind, obs_source_t *content)
 	: number_(number),
 	  name_(std::move(name)),
 	  kind_(kind),
+	  afv_(defaultAfv(kind)),
 	  content_(content)
 {
+	// vMix처럼 새 입력은 MASTER 버스에만 보낸다 (libobs 기본값은 모든 트랙)
+	obs_source_set_audio_mixers(content_, buses_);
 	scene_ = obs_scene_create_private(name_.c_str());
 	item_ = obs_scene_add(scene_, content_);
 	placeContent();
@@ -290,14 +299,22 @@ int64_t Input::mediaDurationMs() const
 	return isMedia() ? obs_source_media_get_duration(content_) : 0;
 }
 
-float Input::volume() const
-{
-	return obs_source_get_volume(content_);
-}
-
 void Input::setVolume(float mul)
 {
-	obs_source_set_volume(content_, mul);
+	fader_ = mul < 0.0f ? 0.0f : mul;
+	obs_source_set_volume(content_, fader_ * outputGain_);
+}
+
+void Input::setOutputGain(float mul)
+{
+	outputGain_ = mul < 0.0f ? 0.0f : mul;
+	obs_source_set_volume(content_, fader_ * outputGain_);
+}
+
+void Input::setBuses(uint32_t buses)
+{
+	buses_ = buses & kAllBuses;
+	obs_source_set_audio_mixers(content_, buses_);
 }
 
 bool Input::isMuted() const

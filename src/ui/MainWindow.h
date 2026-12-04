@@ -17,6 +17,7 @@ class Studio;
 
 namespace goyo::ui {
 
+class AudioMixerPanel;
 class InputPanel;
 class MonitorPanel;
 class TopBar;
@@ -70,6 +71,7 @@ private:
 	MonitorPanel *program_ = nullptr;
 	TransitionPanel *transitions_ = nullptr;
 	InputPanel *inputs_ = nullptr;
+	AudioMixerPanel *mixer_ = nullptr;
 	QTimer *meterTimer_ = nullptr;
 
 	QString projectPath_;

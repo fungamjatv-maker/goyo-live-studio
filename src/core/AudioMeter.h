@@ -32,6 +32,7 @@ private:
 			    const float inputPeak[MAX_AUDIO_CHANNELS]);
 
 	obs_volmeter_t *volmeter_ = nullptr;
+	Input *input_ = nullptr; // 메인 스레드에서만 사용
 	std::atomic<float> left_{kSilenceDb};
 	std::atomic<float> right_{kSilenceDb};
 };

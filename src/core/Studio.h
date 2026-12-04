@@ -4,6 +4,7 @@
 // 모든 공개 함수는 UI(메인) 스레드에서 호출해야 한다.
 #pragma once
 
+#include "core/AudioMixer.h"
 #include "core/Input.h"
 #include "core/MainThread.h"
 #include "core/Overlays.h"
@@ -43,6 +44,15 @@ public:
 	// vMix "Input Categories": 분류 색마다 사용자가 붙이는 이름 (빈 문자열 = 이름 없음, 색만 표시)
 	const std::string &categoryLabel(Input::ColorTag tag) const;
 	void setCategoryLabels(const std::array<std::string, Input::kColorTagCount> &labels);
+	// ---- 오디오 (vMix식 믹서, D-024) ----
+	void setInputVolume(Input *input, float mul);
+	void setInputMuted(Input *input, bool muted);
+	void setInputAfv(Input *input, bool afv);
+	void setInputBus(Input *input, uint32_t bus, bool on);
+	void setInputSolo(Input *input, bool solo);
+	void setMasterVolume(float mul);
+	AudioMixer &audio() { return *audio_; }
+
 	// 모든 입력 삭제 (새 프로젝트)
 	void clear();
 
@@ -61,16 +71,20 @@ public:
 	std::function<void(Input *)> onInputRemoving;
 	// 입력 목록이나 입력 이름·분류·분류 이름이 바뀐 뒤
 	std::function<void()> onInputsChanged;
+	// 볼륨·음소거·AFV·버스·솔로·마스터가 바뀐 뒤 (믹서·타일·모니터 화면 갱신용)
+	std::function<void()> onAudioChanged;
 
 private:
 	void notifyInputs();
+	void notifyAudio();
 	void renumber();
 
-	// 선언 순서 주의: overlays_, switcher_가 inputs_보다 먼저 파괴되어야 한다
+	// 선언 순서 주의: overlays_, switcher_, audio_가 inputs_보다 먼저 파괴되어야 한다
 	std::vector<std::unique_ptr<Input>> inputs_;
 	std::array<std::string, Input::kColorTagCount> categoryLabels_; // [0](None)은 쓰지 않음
 	std::unique_ptr<Switcher> switcher_;
 	std::unique_ptr<Overlays> overlays_;
+	std::unique_ptr<AudioMixer> audio_; // 입력보다 먼저 파괴 (장면 항목·모니터링 정리)
 };
 
 } // namespace goyo::core

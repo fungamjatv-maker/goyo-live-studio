@@ -27,6 +27,7 @@ find_package(Qt6 REQUIRED COMPONENTS Widgets Svg)
 # ---- core: libobs 위의 엔진 계층 (Qt UI에 의존하지 않음) ----
 add_library(goyo-core STATIC
   src/core/AudioMeter.cpp
+  src/core/AudioMixer.cpp
   src/core/AudioMeter.h
   src/core/Input.cpp
   src/core/Input.h
@@ -50,6 +51,7 @@ set_target_properties(goyo-core PROPERTIES AUTOMOC OFF)
 add_executable(GoyoLiveStudio MACOSX_BUNDLE
   resources/goyo.qrc
   src/main.cpp
+  src/ui/AudioMixerPanel.cpp
   src/ui/BottomToolbar.cpp
   src/ui/BottomToolbar.h
   src/ui/DisplayWidget.cpp
