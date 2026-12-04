@@ -104,6 +104,13 @@ void BottomToolbar::setRecordState(const QString &text, const QString &tone, con
 	setTone(record_, tone);
 }
 
+void BottomToolbar::setMacroState(const QString &text, const QString &tone, const QString &tooltip)
+{
+	macro_->setText(text);
+	macro_->setToolTip(tooltip);
+	setTone(macro_, tone);
+}
+
 void BottomToolbar::setPlaylistState(const QString &text, const QString &tone, const QString &tooltip)
 {
 	playlist_->setText(text);
@@ -179,7 +186,6 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	add->setMenu(menu);
 	l->addWidget(add);
 
-	const QString later = QStringLiteral("%1 (이후 단계에서 구현)");
 	QToolButton *recordGear = nullptr;
 	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("record")), QStringLiteral("녹화"), record_, recordGear), 1);
 	record_->setObjectName(QStringLiteral("RecordButton"));
@@ -239,8 +245,14 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	titleGear->setToolTip(QStringLiteral("새 자막 템플릿"));
 	connect(title, &QPushButton::clicked, this, &BottomToolbar::titleClicked);
 	connect(titleGear, &QToolButton::clicked, this, [this]() { emit addInputRequested(int(Kind::Template)); });
-	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("macro")), QStringLiteral("매크로"),
-			       later.arg(QStringLiteral("매크로")), true), 1);
+	// ---- 매크로 (10단계): 누르면 매크로 목록(실행), 톱니로 매크로 창 ----
+	QToolButton *macroGear = nullptr;
+	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("macro")), QStringLiteral("매크로"), macro_, macroGear), 1);
+	macro_->setObjectName(QStringLiteral("MacroButton"));
+	macroGear->setToolTip(QStringLiteral("매크로 창"));
+	connect(macro_, &QPushButton::clicked, this,
+		[this]() { emit macroClicked(macro_->mapToGlobal(QPoint(0, 0))); });
+	connect(macroGear, &QToolButton::clicked, this, &BottomToolbar::macroSettingsRequested);
 }
 
 } // namespace goyo::ui

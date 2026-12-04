@@ -617,6 +617,13 @@ QTableWidget#PlaylistTable {
 	selection-background-color: #3a2a6e; selection-color: #ffffff;
 }
 QLabel#PlaylistStatus { color: #c9ccd6; }
+/* 매크로 창 (10단계) */
+QListWidget#MacroList { background-color: #15161c; border: 1px solid #2a2d38; color: #c9ccd6; }
+QListWidget#MacroList::item { padding: 7px 8px; border-bottom: 1px solid #22242c; }
+QListWidget#MacroList::item:hover { background-color: #1f2029; }
+QListWidget#MacroList::item:selected { background-color: #5b2bd6; color: #ffffff; }
+QLabel#MacroNote { color: #7d8290; }
+QLabel#MacroNote[tone="warn"] { color: #f0b44c; }
 QPushButton#PlaylistStart[tone="live"] { background-color: #1f6f4a; color: #ffffff; font-weight: 700; }
 
 /* 툴바: 녹화 / 방송 송출 상태 */
@@ -624,7 +631,9 @@ QPushButton#StreamButton { color: #e6dcff; }
 QPushButton#RecordButton[tone="live"] { background-color: #8e1f24; color: #ffffff; font-weight: 700; }
 QPushButton#StreamButton[tone="live"] { background-color: #5b2bd6; color: #ffffff; font-weight: 700; }
 QPushButton#ExternalButton[tone="live"] { background-color: #1f6f4a; color: #ffffff; font-weight: 700; }
-QPushButton#PlaylistButton[tone="live"] { background-color: #1f6f4a; color: #ffffff; font-weight: 700; }
+QPushButton#PlaylistButton[tone="live"], QPushButton#MacroButton[tone="live"] {
+	background-color: #1f6f4a; color: #ffffff; font-weight: 700;
+}
 QPushButton#RecordButton[tone="warn"], QPushButton#StreamButton[tone="warn"] {
 	background-color: #6b4a10; color: #ffffff; font-weight: 700;
 }

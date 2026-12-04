@@ -7,6 +7,7 @@
 #include "core/AudioMixer.h"
 #include "core/ExternalOutputs.h"
 #include "core/Input.h"
+#include "core/Macros.h"
 #include "core/MainThread.h"
 #include "core/Outputs.h"
 #include "core/Overlays.h"
@@ -73,6 +74,8 @@ public:
 	ExternalOutputs &external() { return *external_; }
 	// 플레이리스트 (9단계, D-031). 항목은 프로젝트 파일에 저장
 	Playlist &playlist() { return *playlist_; }
+	// 매크로 (10단계, D-032). 프로젝트 파일에 저장
+	Macros &macros() { return *macros_; }
 
 	// 프로젝트 파일(JSON) 저장/열기. 실패하면 false와 오류 설명
 	bool saveProject(const std::string &path, std::string &error) const;
@@ -99,6 +102,7 @@ private:
 	std::unique_ptr<AudioMixer> audio_; // 입력보다 먼저 파괴 (장면 항목·모니터링 정리)
 	std::unique_ptr<Outputs> outputs_;  // 가장 먼저 파괴 (출력이 멈춘 뒤 장면을 정리)
 	std::unique_ptr<ExternalOutputs> external_; // outputs_와 함께 먼저 파괴
+	std::unique_ptr<Macros> macros_; // 위의 모든 것을 쓰므로 가장 먼저 파괴
 };
 
 } // namespace goyo::core

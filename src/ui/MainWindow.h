@@ -15,6 +15,7 @@
 
 class QMenu;
 class QScreen;
+class QShortcut;
 class QTimer;
 
 namespace goyo::core {
@@ -31,6 +32,7 @@ class SoakRunner;
 class StatusBar;
 class InputPanel;
 class MonitorPanel;
+class MacroWindow;
 class PlaylistWindow;
 class TopBar;
 class TransitionPanel;
@@ -55,6 +57,8 @@ public:
 	void openTitleEditorForTest(int seconds);
 	// 시험용 (--playlist-test): 입력 1~3으로 플레이리스트를 만들어 녹화하며 진행하고 seconds초 뒤 종료
 	void runPlaylistForTest(int seconds);
+	// 시험용 (--macro-test): 매크로 창을 띄우고 첫 단축키 매크로를 키 입력으로 실행, seconds초 뒤 종료
+	void runMacroForTest(int seconds);
 
 protected:
 	void closeEvent(QCloseEvent *event) override;
@@ -76,6 +80,11 @@ private:
 	void togglePlaylist();
 	void showPlaylistWindow();
 	void refreshPlaylist();
+	// ---- 매크로 (10단계, D-032) ----
+	void showMacroWindow();
+	void fillMacroMenu(QMenu *menu);
+	void refreshMacros();
+	void rebuildMacroShortcuts();
 	void removeInput(core::Input *input);
 	void renameInput(core::Input *input);
 
@@ -131,6 +140,9 @@ private:
 	QTimer *outputsTimer_ = nullptr;
 	QTimer *playlistTimer_ = nullptr; // 플레이리스트 진행 판단 (100 ms)
 	PlaylistWindow *playlistWindow_ = nullptr;
+	MacroWindow *macroWindow_ = nullptr;
+	QList<QShortcut *> macroShortcuts_;
+	QString macroShortcutKeys_; // 지금 등록된 단축키 (바뀌었을 때만 다시 등록)
 	int lastRecordState_ = 0;
 	QPointer<ProjectorWindow> externalProjector_; // 외부 출력 버튼이 띄운 프로그램 창
 	QList<QPointer<ProjectorWindow>> projectors_;  // 모든 외부 모니터 창

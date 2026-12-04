@@ -16,6 +16,7 @@
 #include "ui/InputPanel.h"
 #include "ui/MonitorPanel.h"
 #include "ui/PropertiesDialog.h"
+#include "ui/MacroWindow.h"
 #include "ui/PlaylistWindow.h"
 #include "ui/TitleEditor.h"
 #include "ui/TopBar.h"
@@ -40,7 +41,9 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QShortcut>
 #include <QTimer>
+#include <qpa/qwindowsysteminterface.h>
 #include <QVBoxLayout>
 
 namespace goyo::ui {
@@ -192,6 +195,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		transitions_->refresh();
 		if (playlistWindow_)
 			playlistWindow_->refresh(); // 입력 이름·번호
+		if (macroWindow_)
+			macroWindow_->refreshInputs();
 		if (!loading_)
 			setModified(true);
 	};
@@ -200,6 +205,17 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	studio_->outputs().onChanged = [this]() { refreshOutputs(); };
 	studio_->external().onStateChanged = [this]() { refreshExternal(); };
 	studio_->playlist().onChanged = [this]() { refreshPlaylist(); };
+	studio_->macros().onChanged = [this]() { refreshMacros(); };
+	// 매크로 실행 중 실패: 매크로 실행(타이머) 안에서 모달 창을 띄우지 않게 미뤄서 비모달로 알린다
+	studio_->macros().onError = [this](const std::string &name, const std::string &error) {
+		const QString text = QStringLiteral("매크로 '%1'\n\n%2").arg(QString::fromStdString(name), QString::fromStdString(error));
+		QTimer::singleShot(0, this, [this, text]() {
+			auto *box = new QMessageBox(QMessageBox::Warning, QStringLiteral("매크로"), text, QMessageBox::Ok, this);
+			box->setAttribute(Qt::WA_DeleteOnClose);
+			box->setModal(false);
+			box->show();
+		});
+	};
 
 	// ---- 동작 연결 ----
 	connect(toolbar, &BottomToolbar::addInputRequested, this, &MainWindow::addInput);
@@ -214,6 +230,12 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(toolbar->titleMenu(), &QMenu::aboutToShow, this, [this]() { fillTitleMenu(toolbar_->titleMenu()); });
 	connect(toolbar, &BottomToolbar::playlistClicked, this, &MainWindow::togglePlaylist);
 	connect(toolbar, &BottomToolbar::playlistSettingsRequested, this, &MainWindow::showPlaylistWindow);
+	connect(toolbar, &BottomToolbar::macroClicked, this, [this](const QPoint &pos) {
+		QMenu menu(this);
+		fillMacroMenu(&menu);
+		menu.exec(pos - QPoint(0, menu.sizeHint().height())); // 툴바가 아래쪽이므로 버튼 위로
+	});
+	connect(toolbar, &BottomToolbar::macroSettingsRequested, this, &MainWindow::showMacroWindow);
 	connect(toolbar->externalMenu(), &QMenu::aboutToShow, this, [this]() { fillExternalMenu(toolbar_->externalMenu()); });
 	// 모니터 패널의 외부 모니터 버튼: 화면을 골라 그 모니터의 화면을 띄운다
 	for (MonitorPanel *panel : {preview_, program_}) {
@@ -311,6 +333,10 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	playlistMenu->addAction(QStringLiteral("이전 항목"), this, [this]() { studio_->playlist().previous(); });
 	playlistMenu->addSeparator();
 	playlistMenu->addAction(QStringLiteral("플레이리스트 창…"), this, &MainWindow::showPlaylistWindow);
+	// 매크로 (툴바 매크로 버튼과 같음)
+	QMenu *macroMenu = menuBar()->addMenu(QStringLiteral("매크로"));
+	connect(macroMenu, &QMenu::aboutToShow, this, [this, macroMenu]() { fillMacroMenu(macroMenu); });
+	fillMacroMenu(macroMenu);
 	connect(playlistMenu, &QMenu::aboutToShow, this, [this, playlistToggle]() {
 		playlistToggle->setText(studio_->playlist().isRunning() ? QStringLiteral("플레이리스트 정지")
 								      : QStringLiteral("플레이리스트 시작"));
@@ -345,11 +371,12 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		statusBar_->update(perf_->sample());
 	});
 	outputsTimer_->start();
-	// 플레이리스트 진행 (항목 시간·미디어 끝 판단은 메인 스레드에서)
+	// 플레이리스트 진행 (항목 시간·미디어 끝 판단)과 매크로 기다리기는 메인 스레드에서
 	playlistTimer_ = new QTimer(this);
-	playlistTimer_->setInterval(100);
+	playlistTimer_->setInterval(50);
 	connect(playlistTimer_, &QTimer::timeout, this, [this]() {
 		studio_->playlist().tick();
+		studio_->macros().tick();
 		if (playlistWindow_ && playlistWindow_->isVisible())
 			playlistWindow_->tickProgress();
 	});
@@ -366,6 +393,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	refreshOutputs();
 	refreshExternal();
 	refreshPlaylist();
+	refreshMacros();
 	setModified(false);
 
 	// ---- 장시간 테스트 모드: 창이 뜬 뒤 시작, 끝나면 앱 종료 ----
@@ -394,8 +422,12 @@ MainWindow::~MainWindow()
 	outputsTimer_->stop();
 	playlistTimer_->stop();
 	studio_->playlist().onChanged = nullptr;
+	studio_->macros().onChanged = nullptr;
+	studio_->macros().onError = nullptr;
 	delete playlistWindow_; // 표가 입력 포인터를 들고 있으므로 studio_보다 먼저
 	playlistWindow_ = nullptr;
+	delete macroWindow_;
+	macroWindow_ = nullptr;
 	studio_->outputs().onChanged = nullptr;
 	studio_->external().onStateChanged = nullptr;
 	studio_->switcher().onChanged = nullptr;
@@ -1359,6 +1391,166 @@ void MainWindow::runPlaylistForTest(int seconds)
 			if (st == core::Outputs::State::Idle || st == core::Outputs::State::Error) {
 				wait->stop();
 				blog(LOG_INFO, "[test] 녹화 끝: %s", studio_->outputs().recordingPath().c_str());
+				setModified(false);
+				QApplication::exit(0);
+			}
+		});
+		wait->start();
+	});
+}
+
+// ---- 매크로 (10단계, D-032) ----
+
+void MainWindow::showMacroWindow()
+{
+	if (!macroWindow_) {
+		macroWindow_ = new MacroWindow(*studio_, this);
+		macroWindow_->setModal(false);
+		connect(macroWindow_, &MacroWindow::edited, this, [this]() {
+			if (!loading_)
+				setModified(true);
+		});
+	}
+	macroWindow_->refresh();
+	macroWindow_->show();
+	macroWindow_->raise();
+	macroWindow_->activateWindow();
+}
+
+void MainWindow::fillMacroMenu(QMenu *menu)
+{
+	menu->clear();
+	core::Macros &macros = studio_->macros();
+	for (const core::Macros::Macro &m : macros.macros()) {
+		const int id = m.id;
+		const bool running = macros.isRunning(id);
+		QAction *a = menu->addAction(
+			(running ? QStringLiteral("■ %1 (멈춤)") : QStringLiteral("▶ %1")).arg(QString::fromStdString(m.name)), this,
+			[this, id, running]() {
+				if (running)
+					studio_->macros().stop(id);
+				else
+					studio_->macros().run(id);
+			});
+		// 메뉴에 단축키를 보여 주기만 한다 (실제 단축키는 QShortcut: 메뉴 막대가 없는 OS에서도 동작)
+		const QKeySequence key = QKeySequence::fromString(QString::fromStdString(m.shortcut), QKeySequence::PortableText);
+		if (!key.isEmpty())
+			a->setText(a->text() + QStringLiteral("\t") + key.toString(QKeySequence::NativeText));
+	}
+	if (macros.macros().empty())
+		menu->addAction(QStringLiteral("매크로가 없습니다"))->setEnabled(false);
+	menu->addSeparator();
+	QAction *stopAll = menu->addAction(QStringLiteral("모든 매크로 멈춤"), this, [this]() { studio_->macros().stopAll(); });
+	stopAll->setEnabled(macros.anyRunning());
+	menu->addAction(QStringLiteral("매크로 창…"), this, &MainWindow::showMacroWindow);
+}
+
+void MainWindow::refreshMacros()
+{
+	const core::Macros &macros = studio_->macros();
+	int running = 0;
+	for (const core::Macros::Macro &m : macros.macros())
+		running += macros.isRunning(m.id) ? 1 : 0;
+	toolbar_->setMacroState(running ? QStringLiteral("매크로 실행 중") : QStringLiteral("매크로"),
+				running ? QStringLiteral("live") : QString(),
+				QStringLiteral("누르면 매크로 목록 · 톱니: 매크로 창"));
+	rebuildMacroShortcuts();
+	if (macroWindow_)
+		macroWindow_->refresh();
+}
+
+void MainWindow::rebuildMacroShortcuts()
+{
+	QString keys;
+	for (const core::Macros::Macro &m : studio_->macros().macros())
+		keys += QStringLiteral("%1=%2;").arg(m.id).arg(QString::fromStdString(m.shortcut));
+	if (keys == macroShortcutKeys_)
+		return;
+	macroShortcutKeys_ = keys;
+	qDeleteAll(macroShortcuts_);
+	macroShortcuts_.clear();
+	for (const core::Macros::Macro &m : studio_->macros().macros()) {
+		const QKeySequence key = QKeySequence::fromString(QString::fromStdString(m.shortcut), QKeySequence::PortableText);
+		if (key.isEmpty())
+			continue;
+		// 메인 창에서만 (매크로 창에서 단축키를 정할 때나 다른 창에서 글을 쓸 때 실행되지 않게)
+		auto *sc = new QShortcut(key, this);
+		sc->setContext(Qt::WindowShortcut);
+		sc->setAutoRepeat(false);
+		const int id = m.id;
+		connect(sc, &QShortcut::activated, this, [this, id]() {
+			blog(LOG_INFO, "[macro] 단축키로 실행: 매크로 %d", id);
+			studio_->macros().run(id);
+		});
+		macroShortcuts_ << sc;
+	}
+}
+
+void MainWindow::runMacroForTest(int seconds)
+{
+	core::Macros &macros = studio_->macros();
+	blog(LOG_INFO, "[test] 매크로 %zu개, 단축키 %lld개", macros.macros().size(), qlonglong(macroShortcuts_.size()));
+	showMacroWindow();
+	macroWindow_->move(60, 60);
+	// 매크로 창을 띄운 뒤 메인 창을 앞으로: 단축키는 메인 창에서만 동작
+	QTimer::singleShot(1500, this, [this]() {
+		const core::Macros::Macro *target = nullptr;
+		for (const core::Macros::Macro &m : studio_->macros().macros())
+			if (!m.shortcut.empty()) {
+				target = &m;
+				break;
+			}
+		if (!target) {
+			blog(LOG_WARNING, "[test] 단축키가 있는 매크로가 없습니다");
+			return;
+		}
+		const QKeySequence key = QKeySequence::fromString(QString::fromStdString(target->shortcut), QKeySequence::PortableText);
+		activateWindow();
+		raise();
+		QApplication::processEvents();
+		blog(LOG_INFO, "[test] '%s' 단축키 %s 누름 (활성 창: %s)", target->name.c_str(),
+		     key.toString(QKeySequence::PortableText).toUtf8().constData(),
+		     QApplication::activeWindow() == this ? "메인" : "다른 창");
+		// 실제 키보드와 같은 경로: macOS 플랫폼 플러그인처럼 단축키 이벤트를 먼저 보내고, 처리되지 않으면 키 이벤트
+		const QKeyCombination combo = key[0];
+		auto press = [this, combo]() {
+			if (QWindowSystemInterface::handleShortcutEvent(windowHandle(), 0, int(combo.key()), combo.keyboardModifiers(),
+									 0, 0, 0))
+				return true;
+			QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
+				windowHandle(), QEvent::KeyPress, int(combo.key()), combo.keyboardModifiers());
+			QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
+				windowHandle(), QEvent::KeyRelease, int(combo.key()), combo.keyboardModifiers());
+			return false;
+		};
+		const bool handled = press();
+		blog(LOG_INFO, "[test] 단축키 처리: %s, 실행 중: %s", handled ? "예" : "아니오",
+		     studio_->macros().anyRunning() ? "예" : "아니오");
+		// 같은 매크로를 실행 중에 다시 누르면 무시되는지 (로그에 '실행'이 한 번만 남아야 함)
+		press();
+		macroWindow_->selectMacro(target->id);
+		macroWindow_->show();
+	});
+	QTimer::singleShot(seconds * 1000, this, [this]() {
+		blog(LOG_INFO, "[test] 끝: 매크로 실행 중 %s, 녹화 %s", studio_->macros().anyRunning() ? "예" : "아니오",
+		     studio_->outputs().isRecording() ? "중" : "아님");
+		studio_->macros().stopAll();
+		// 저장 확인: 프로젝트 옆에 .saved.goyo로 저장 (매크로가 그대로 나가는지 비교용)
+		if (!projectPath_.isEmpty()) {
+			std::string error;
+			const std::string saved = (projectPath_ + QStringLiteral(".saved.goyo")).toStdString();
+			blog(LOG_INFO, "[test] 저장 %s: %s %s", saved.c_str(), studio_->saveProject(saved, error) ? "성공" : "실패",
+			     error.c_str());
+		}
+		if (studio_->outputs().isRecording())
+			studio_->outputs().stopRecording();
+		auto *wait = new QTimer(this);
+		wait->setInterval(200);
+		connect(wait, &QTimer::timeout, this, [this, wait]() {
+			const auto st = studio_->outputs().recordingState();
+			if (st == core::Outputs::State::Idle || st == core::Outputs::State::Error) {
+				wait->stop();
+				blog(LOG_INFO, "[test] 녹화 파일: %s", studio_->outputs().recordingPath().c_str());
 				setModified(false);
 				QApplication::exit(0);
 			}

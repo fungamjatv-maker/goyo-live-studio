@@ -22,7 +22,8 @@ endif()
 
 include(cmake/GoyoObs.cmake)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets Svg)
+set(QT_NO_PRIVATE_MODULE_WARNING ON)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Svg GuiPrivate) # GuiPrivate: 시험용 키 입력 (--macro-test)
 
 # ---- core: libobs 위의 엔진 계층 (Qt UI에 의존하지 않음) ----
 add_library(goyo-core STATIC
@@ -40,6 +41,8 @@ add_library(goyo-core STATIC
   src/core/MainThread.h
   src/core/ObsCore.cpp
   src/core/ObsCore.h
+  src/core/Macros.cpp
+  src/core/Macros.h
   src/core/Overlays.cpp
   src/core/Performance.cpp
   src/core/Playlist.cpp
@@ -107,6 +110,8 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/PropertiesDialog.cpp
   src/ui/PropertiesDialog.h
   src/ui/Theme.cpp
+  src/ui/MacroWindow.cpp
+  src/ui/MacroWindow.h
   src/ui/PlaylistWindow.cpp
   src/ui/PlaylistWindow.h
   src/ui/TitleEditor.cpp
@@ -117,7 +122,7 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/TransitionPanel.cpp
   src/ui/TransitionPanel.h
 )
-target_link_libraries(GoyoLiveStudio PRIVATE goyo-core Qt6::Widgets Qt6::Svg)
+target_link_libraries(GoyoLiveStudio PRIVATE goyo-core Qt6::Widgets Qt6::Svg Qt6::GuiPrivate)
 
 if(APPLE)
   set_target_properties(GoyoLiveStudio PROPERTIES

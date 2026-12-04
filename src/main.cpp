@@ -64,7 +64,7 @@ int main(int argc, char *argv[])
 		for (int i = 1; i < args.size(); ++i) {
 			if (args[i].startsWith(QLatin1String("--soak-")) || args[i] == QLatin1String("--record-for") ||
 			    args[i] == QLatin1String("--external-test") || args[i] == QLatin1String("--title-editor-test") ||
-			    args[i] == QLatin1String("--playlist-test")) {
+			    args[i] == QLatin1String("--playlist-test") || args[i] == QLatin1String("--macro-test")) {
 				++i; // 값 건너뛰기
 				continue;
 			}
@@ -94,6 +94,11 @@ int main(int argc, char *argv[])
 		if (const int idx = args.indexOf(QStringLiteral("--playlist-test")); idx > 0 && idx + 1 < args.size()) {
 			const int seconds = std::max(3, args[idx + 1].toInt());
 			QTimer::singleShot(2000, &window, [&window, seconds]() { window.runPlaylistForTest(seconds); });
+		}
+		// --macro-test <초>: 매크로 창을 띄우고 단축키가 있는 첫 매크로를 키 입력으로 실행, 정한 시간 뒤 종료
+		if (const int idx = args.indexOf(QStringLiteral("--macro-test")); idx > 0 && idx + 1 < args.size()) {
+			const int seconds = std::max(3, args[idx + 1].toInt());
+			QTimer::singleShot(2000, &window, [&window, seconds]() { window.runMacroForTest(seconds); });
 		}
 		// --crash-test: 크래시 로그가 남는지 확인하는 시험용 (3초 뒤 잘못된 메모리 접근)
 		if (args.contains(QStringLiteral("--crash-test")))

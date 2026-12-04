@@ -24,13 +24,15 @@ Studio::Studio(MainThreadPoster post)
 	  playlist_(std::make_unique<Playlist>(*switcher_)),
 	  audio_(std::make_unique<AudioMixer>()),
 	  outputs_(std::make_unique<Outputs>(post)),
-	  external_(std::make_unique<ExternalOutputs>(std::move(post)))
+	  external_(std::make_unique<ExternalOutputs>(std::move(post))),
+	  macros_(std::make_unique<Macros>(*this))
 {
 }
 
 Studio::~Studio()
 {
 	// 녹화·송출을 먼저 멈추고, 출력 채널에서 오버레이와 전환을 뗀 뒤 입력을 해제한다
+	macros_.reset();
 	external_.reset();
 	outputs_.reset();
 	audio_.reset();
@@ -68,6 +70,7 @@ void Studio::removeInput(Input *input)
 	if (onInputRemoving)
 		onInputRemoving(input);
 	playlist_->forgetInput(input);
+	macros_->forgetInput(input);
 	overlays_->forgetInput(input);
 	switcher_->forgetInput(input);
 	audio_->forgetInput(input);
@@ -152,6 +155,7 @@ void Studio::clear()
 		overlays_->hide(i, false);
 	playlist_->setEntries({});
 	playlist_->setLoop(false);
+	macros_->setMacros({});
 	switcher_->restore(nullptr, nullptr);
 	for (const auto &in : inputs_)
 		audio_->forgetInput(in.get());
@@ -309,6 +313,27 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	}
 	obs_data_set_array(playlist, "entries", entries);
 	obs_data_set_obj(root, "playlist", playlist);
+
+	// 매크로 (입력은 번호로, 동작은 문자열 id로)
+	OBSDataArrayAutoRelease macros = obs_data_array_create();
+	for (const Macros::Macro &m : macros_->macros()) {
+		OBSDataAutoRelease item = obs_data_create();
+		obs_data_set_string(item, "name", m.name.c_str());
+		obs_data_set_string(item, "shortcut", m.shortcut.c_str());
+		OBSDataArrayAutoRelease steps = obs_data_array_create();
+		for (const Macros::Step &s : m.steps) {
+			OBSDataAutoRelease step = obs_data_create();
+			obs_data_set_string(step, "action", Macros::info(s.action).id);
+			if (Macros::info(s.action).needsInput)
+				obs_data_set_int(step, "input", numberOf(s.input));
+			if (Macros::info(s.action).value != Macros::Value::None)
+				obs_data_set_int(step, "value", s.value);
+			obs_data_array_push_back(steps, step);
+		}
+		obs_data_set_array(item, "steps", steps);
+		obs_data_array_push_back(macros, item);
+	}
+	obs_data_set_array(root, "macros", macros);
 
 	OBSDataAutoRelease transition = obs_data_create();
 	obs_data_set_int(transition, "duration_ms", switcher_->durationMs());
@@ -528,6 +553,31 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 	}
 	playlist_->setEntries(std::move(entries));
 	playlist_->setLoop(playlist && obs_data_get_bool(playlist, "loop"));
+
+	// 매크로: 플레이리스트처럼 파일의 번호로 입력을 찾는다. 모르는 동작은 건너뜀, 없는 입력은 입력 없음
+	std::vector<Macros::Macro> macroList;
+	OBSDataArrayAutoRelease macroItems = obs_data_get_array(root, "macros");
+	for (size_t i = 0; macroItems && i < obs_data_array_count(macroItems); ++i) {
+		OBSDataAutoRelease item = obs_data_array_item(macroItems, i);
+		Macros::Macro m;
+		m.name = obs_data_get_string(item, "name");
+		m.shortcut = obs_data_get_string(item, "shortcut");
+		OBSDataArrayAutoRelease steps = obs_data_get_array(item, "steps");
+		for (size_t j = 0; steps && j < obs_data_array_count(steps); ++j) {
+			OBSDataAutoRelease step = obs_data_array_item(steps, j);
+			const Macros::ActionInfo *info = Macros::find(obs_data_get_string(step, "action"));
+			if (!info)
+				continue;
+			obs_data_set_default_int(step, "value", info->defaultValue);
+			Macros::Step s;
+			s.action = info->action;
+			s.input = info->needsInput ? inputByNumber(int(obs_data_get_int(step, "input"))) : nullptr;
+			s.value = int(obs_data_get_int(step, "value"));
+			m.steps.push_back(s);
+		}
+		macroList.push_back(std::move(m));
+	}
+	macros_->setMacros(std::move(macroList));
 
 	renumber();
 	blog(LOG_INFO, "[studio] 프로젝트 열기: %s (입력 %zu개, 실패 %zu개)", path.c_str(), inputs_.size(), failed);
