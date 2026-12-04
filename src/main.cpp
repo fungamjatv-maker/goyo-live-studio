@@ -9,6 +9,7 @@
 #include <QMessageBox>
 #include <QTimer>
 
+#include <algorithm>
 #include <cstdio>
 
 #include <util/base.h>
@@ -61,7 +62,7 @@ int main(int argc, char *argv[])
 			return 2;
 		}
 		for (int i = 1; i < args.size(); ++i) {
-			if (args[i].startsWith(QLatin1String("--soak-"))) {
+			if (args[i].startsWith(QLatin1String("--soak-")) || args[i] == QLatin1String("--record-for")) {
 				++i; // 값 건너뛰기
 				continue;
 			}
@@ -70,6 +71,13 @@ int main(int argc, char *argv[])
 		}
 		goyo::ui::MainWindow window(options);
 		window.show();
+		// --record-for <초>: 창이 뜨고 2초 뒤 녹화를 시작해 정한 시간 뒤 멈추고 종료 (싱크 측정 등 자동 시험용)
+		if (const int idx = args.indexOf(QStringLiteral("--record-for")); idx > 0 && idx + 1 < args.size()) {
+			const int seconds = std::max(1, args[idx + 1].toInt());
+			QTimer::singleShot(2000, &window, [&window, seconds]() {
+				window.startRecordingForTest(seconds);
+			});
+		}
 		// --crash-test: 크래시 로그가 남는지 확인하는 시험용 (3초 뒤 잘못된 메모리 접근)
 		if (args.contains(QStringLiteral("--crash-test")))
 			QTimer::singleShot(3000, []() {

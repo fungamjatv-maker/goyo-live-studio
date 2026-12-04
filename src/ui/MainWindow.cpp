@@ -251,6 +251,23 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	QMenu *hpMenu = audioMenu->addMenu(QStringLiteral("헤드폰 장치"));
 	connect(hpMenu, &QMenu::aboutToShow, this, [this, hpMenu]() { mixer_->fillHeadphonesMenu(hpMenu); });
 	mixer_->fillHeadphonesMenu(hpMenu); // 메뉴 막대는 열기 전에도 항목이 있어야 한다
+	// 싱크 보정: 영상이 늦게 나오는 만큼 소리를 늦춘다 (D-027, 싱크 테스트 입력과 scripts/sync-check.py로 측정)
+	audioMenu->addAction(QStringLiteral("오디오 싱크 보정…"), this, [this]() {
+		QInputDialog dialog(this);
+		dialog.setWindowTitle(QStringLiteral("오디오 싱크 보정"));
+		dialog.setLabelText(QStringLiteral("모든 입력의 소리를 늦출 시간 (ms)\n"
+						   "기본 %1 ms: 측정한 영상 지연(약 2프레임)을 맞추는 값\n"
+						   "소리가 영상보다 빠르면 늘리고, 느리면 줄이세요.")
+					    .arg(core::AudioMixer::kDefaultSyncOffsetMs));
+		dialog.setInputMode(QInputDialog::IntInput);
+		dialog.setIntRange(0, 1000);
+		dialog.setIntStep(5);
+		dialog.setIntValue(studio_->audio().syncOffsetMs());
+		dialog.setOkButtonText(QStringLiteral("적용"));
+		dialog.setCancelButtonText(QStringLiteral("취소"));
+		if (dialog.exec() == QDialog::Accepted)
+			studio_->setAudioSyncOffsetMs(dialog.intValue());
+	});
 	// 방송: 녹화·송출 (툴바 버튼과 같음)
 	QMenu *liveMenu = menuBar()->addMenu(QStringLiteral("방송"));
 	connect(liveMenu, &QMenu::aboutToShow, this, [this, liveMenu]() { fillStreamMenu(liveMenu); });
@@ -647,6 +664,32 @@ QString clockText(int64_t startedNs)
 }
 
 } // namespace
+
+void MainWindow::startRecordingForTest(int seconds)
+{
+	std::string error;
+	if (!studio_->outputs().startRecording(error)) {
+		blog(LOG_ERROR, "[test] 녹화 시작 실패: %s", error.c_str());
+		QApplication::exit(2);
+		return;
+	}
+	QTimer::singleShot(seconds * 1000, this, [this]() {
+		studio_->outputs().stopRecording();
+		// 녹화 파일이 마무리될 때까지 기다린 뒤 종료
+		auto *wait = new QTimer(this);
+		wait->setInterval(200);
+		connect(wait, &QTimer::timeout, this, [this, wait]() {
+			const auto st = studio_->outputs().recordingState();
+			if (st == core::Outputs::State::Idle || st == core::Outputs::State::Error) {
+				wait->stop();
+				setModified(false);
+				blog(LOG_INFO, "[test] 녹화 끝: %s", studio_->outputs().recordingPath().c_str());
+				QApplication::exit(st == core::Outputs::State::Idle ? 0 : 3);
+			}
+		});
+		wait->start();
+	});
+}
 
 void MainWindow::toggleRecording()
 {

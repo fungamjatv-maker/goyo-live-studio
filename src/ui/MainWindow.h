@@ -42,6 +42,9 @@ public:
 	explicit MainWindow(const Options &options, QWidget *parent = nullptr);
 	~MainWindow() override;
 
+	// 시험용 (--record-for): 녹화를 seconds초 한 뒤 멈추고 앱을 종료한다
+	void startRecordingForTest(int seconds);
+
 protected:
 	void closeEvent(QCloseEvent *event) override;
 

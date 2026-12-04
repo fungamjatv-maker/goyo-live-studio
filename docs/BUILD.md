@@ -61,6 +61,8 @@ build/app/GoyoLiveStudio.app/Contents/MacOS/GoyoLiveStudio
   - 결과 CSV: `~/Library/Application Support/GOYO Live Studio/soak/soak-*.csv`
   - 녹화는 `soak/rec/`에 10분 조각으로 남기고 이전 조각은 지운다 (`SOAK_SEGMENT_MIN`으로 조각 길이 변경)
 - 싱크 측정: 입력 추가 › 싱크 테스트(플래시·비프)를 프로그램에 올려 녹화한 뒤 `scripts/sync-check.py <파일>`
+  - 자동 측정: `GoyoLiveStudio <프로젝트.goyo> --record-for 8` (녹화 후 종료, 로그에 "[test] 녹화 끝: <경로>")
+  - 보정 값: 메뉴 오디오 › 오디오 싱크 보정… (기본 70 ms, D-027)
 
 ## Windows (예정)
 - Visual Studio 2022 이상, CMake, Git

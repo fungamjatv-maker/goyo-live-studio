@@ -5,12 +5,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
+#include <mutex>
+#include <vector>
 
 namespace goyo::core {
 
 namespace {
 
 constexpr const char *kAudioOnlyFilterId = "goyo_audio_only_filter";
+constexpr const char *kAudioDelayFilterId = "goyo_audio_delay_filter";
 
 // 영상을 그리지 않는 필터: 오디오 버스 장면의 영상 렌더링을 통째로 건너뛴다 (소리는 그대로)
 void registerAudioOnlyFilter()
@@ -33,6 +37,77 @@ void registerAudioOnlyFilter()
 	obs_register_source(&info);
 }
 
+// ---- 오디오 지연 필터: 들어온 샘플을 delay_ms만큼 FIFO에 잡아 두었다가 같은 길이로 내보낸다 ----
+// 오디오 스레드에서 filter_audio, 메인 스레드에서 update가 오므로 잠금으로 보호한다.
+struct AudioDelay {
+	std::mutex mutex;
+	size_t delayFrames = 0;
+	size_t channels = 2;
+	std::vector<std::deque<float>> fifo;
+	std::vector<std::vector<float>> out; // 다음 filter_audio 호출까지 유효해야 함 (libobs 규칙)
+
+	void configure(obs_data_t *settings)
+	{
+		audio_t *audio = obs_get_audio();
+		const size_t rate = audio ? audio_output_get_sample_rate(audio) : 48000;
+		channels = audio ? audio_output_get_channels(audio) : 2;
+		const size_t frames = size_t(std::max<long long>(0, obs_data_get_int(settings, "delay_ms"))) * rate / 1000;
+		std::lock_guard lock(mutex);
+		fifo.resize(channels);
+		out.resize(channels);
+		for (auto &q : fifo) {
+			// 늘리면 앞에 무음을 더하고, 줄이면 앞쪽을 버린다
+			while (q.size() < frames)
+				q.push_front(0.0f);
+			while (q.size() > frames)
+				q.pop_front();
+		}
+		delayFrames = frames;
+	}
+
+	obs_audio_data *filter(obs_audio_data *audio)
+	{
+		std::lock_guard lock(mutex);
+		if (delayFrames == 0)
+			return audio;
+		for (size_t c = 0; c < channels && audio->data[c]; ++c) {
+			auto *samples = reinterpret_cast<float *>(audio->data[c]);
+			auto &q = fifo[c];
+			auto &o = out[c];
+			o.resize(audio->frames);
+			for (uint32_t i = 0; i < audio->frames; ++i) {
+				q.push_back(samples[i]);
+				o[i] = q.front();
+				q.pop_front();
+			}
+			audio->data[c] = reinterpret_cast<uint8_t *>(o.data());
+		}
+		return audio;
+	}
+};
+
+void registerAudioDelayFilter()
+{
+	static bool registered = false;
+	if (registered)
+		return;
+	registered = true;
+	obs_source_info info = {};
+	info.id = kAudioDelayFilterId;
+	info.type = OBS_SOURCE_TYPE_FILTER;
+	info.output_flags = OBS_SOURCE_AUDIO;
+	info.get_name = [](void *) -> const char * { return "GOYO 싱크 보정 (오디오 지연)"; };
+	info.create = [](obs_data_t *settings, obs_source_t *) -> void * {
+		auto *self = new AudioDelay;
+		self->configure(settings);
+		return self;
+	};
+	info.destroy = [](void *data) { delete static_cast<AudioDelay *>(data); };
+	info.update = [](void *data, obs_data_t *settings) { static_cast<AudioDelay *>(data)->configure(settings); };
+	info.filter_audio = [](void *data, obs_audio_data *audio) { return static_cast<AudioDelay *>(data)->filter(audio); };
+	obs_register_source(&info);
+}
+
 float toDb(float peak)
 {
 	return peak > 0.0f ? 20.0f * std::log10(peak) : AudioMixer::kSilenceDb;
@@ -47,6 +122,7 @@ AudioMixer::AudioMixer()
 			ch.store(0.0f);
 
 	registerAudioOnlyFilter();
+	registerAudioDelayFilter();
 	scene_ = obs_scene_create_private("GOYO 오디오 버스");
 	filter_ = obs_source_create_private(kAudioOnlyFilterId, "GOYO 오디오 전용", nullptr);
 	obs_source_t *sceneSource = obs_scene_get_source(scene_);
@@ -71,6 +147,9 @@ AudioMixer::~AudioMixer()
 		obs_sceneitem_remove(item);
 	}
 	items_.clear();
+	for (auto &[input, delay] : delays_)
+		obs_source_filter_remove(input->content(), delay);
+	delays_.clear();
 	obs_set_output_source(kChannel, nullptr);
 	if (filter_)
 		obs_source_filter_remove(obs_scene_get_source(scene_), filter_);
@@ -85,6 +164,13 @@ void AudioMixer::addInput(Input *input)
 		return;
 	items_[input] = item;
 	input->setOutputGain(master_);
+	OBSDataAutoRelease delaySettings = obs_data_create();
+	obs_data_set_int(delaySettings, "delay_ms", syncOffsetMs_);
+	OBSSourceAutoRelease delay = obs_source_create_private(kAudioDelayFilterId, "GOYO 싱크 보정", delaySettings);
+	if (delay) {
+		obs_source_filter_add(input->content(), delay);
+		delays_[input] = std::move(delay);
+	}
 	apply(input);
 }
 
@@ -96,6 +182,10 @@ void AudioMixer::forgetInput(Input *input)
 	obs_source_set_monitoring_enabled(input->content(), false);
 	obs_sceneitem_remove(it->second);
 	items_.erase(it);
+	if (auto d = delays_.find(input); d != delays_.end()) {
+		obs_source_filter_remove(input->content(), d->second);
+		delays_.erase(d);
+	}
 	updateMonitoring();
 }
 
@@ -135,6 +225,16 @@ void AudioMixer::setMasterVolume(float mul)
 	master_ = std::max(0.0f, mul);
 	for (auto &[input, item] : items_)
 		input->setOutputGain(master_);
+}
+
+void AudioMixer::setSyncOffsetMs(int ms)
+{
+	syncOffsetMs_ = std::clamp(ms, 0, 1000);
+	OBSDataAutoRelease settings = obs_data_create();
+	obs_data_set_int(settings, "delay_ms", syncOffsetMs_);
+	for (auto &[input, delay] : delays_)
+		obs_source_update(delay, settings);
+	blog(LOG_INFO, "[audio] 싱크 보정: 소리 %+d ms", syncOffsetMs_);
 }
 
 std::vector<AudioMixer::Device> AudioMixer::monitoringDevices()

@@ -45,6 +45,13 @@ public:
 	// 솔로·헤드폰 상태가 바뀐 뒤 모든 입력의 모니터링을 다시 정한다
 	void updateMonitoring();
 
+	// 오디오 싱크 보정 (D-027): 모든 입력의 소리를 이만큼 늦춘다.
+	// 우리 코드의 오디오 지연 필터(goyo_audio_delay_filter)가 샘플을 버퍼에 잡아 두었다가 내보낸다
+	// (obs_source_set_sync_offset은 타임스탬프만 옮겨 libobs 시간 맞춤에 흡수되는 경우가 있어 쓰지 않음).
+	// 영상이 렌더→인코딩 경로에서 늦게 나오는 만큼(측정 약 1.5~2.5프레임)을 맞추는 값. 기본 70 ms, 범위 0~1000
+	static constexpr int kDefaultSyncOffsetMs = 70;
+	int syncOffsetMs() const { return syncOffsetMs_; }
+	void setSyncOffsetMs(int ms);
 	float masterVolume() const { return master_; }
 	void setMasterVolume(float mul);
 
@@ -67,7 +74,9 @@ private:
 	OBSSceneAutoRelease scene_; // 오디오 버스 장면 (소유)
 	OBSSourceAutoRelease filter_; // 영상을 그리지 않는 필터 (소유)
 	std::map<Input *, obs_sceneitem_t *> items_; // 장면 항목은 장면이 소유
+	std::map<Input *, OBSSourceAutoRelease> delays_; // 입력마다 오디오 지연 필터 (소유)
 	float master_ = 1.0f;
+	int syncOffsetMs_ = kDefaultSyncOffsetMs;
 	std::string monitorId_; // 빈 문자열 = 헤드폰 끔
 	std::array<std::array<std::atomic<float>, 2>, kBusCount> peaks_;
 };

@@ -215,6 +215,14 @@ void Studio::setInputSolo(Input *input, bool solo)
 	notifyAudio();
 }
 
+void Studio::setAudioSyncOffsetMs(int ms)
+{
+	if (audio_->syncOffsetMs() == ms)
+		return;
+	audio_->setSyncOffsetMs(ms);
+	notifyAudio();
+}
+
 void Studio::setMasterVolume(float mul)
 {
 	if (audio_->masterVolume() == mul)
@@ -288,6 +296,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 
 	OBSDataAutoRelease audio = obs_data_create();
 	obs_data_set_double(audio, "master_volume", audio_->masterVolume());
+	obs_data_set_int(audio, "sync_offset_ms", audio_->syncOffsetMs());
 	obs_data_set_obj(root, "audio", audio);
 
 	// 녹화·송출 설정 (스트림 키는 넣지 않는다: 키체인에 채널 ID로 보관)
@@ -384,6 +393,8 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 	if (audio) {
 		obs_data_set_default_double(audio, "master_volume", 1.0);
 		audio_->setMasterVolume(float(obs_data_get_double(audio, "master_volume")));
+		obs_data_set_default_int(audio, "sync_offset_ms", AudioMixer::kDefaultSyncOffsetMs);
+		audio_->setSyncOffsetMs(int(obs_data_get_int(audio, "sync_offset_ms")));
 	}
 
 	// 송출 설정이 없는 파일(4단계 이전)이면 지금 채널을 그대로 둔다
