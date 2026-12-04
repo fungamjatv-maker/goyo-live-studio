@@ -24,7 +24,7 @@ cmake -S "$OBS_SRC" -B "$OBS_BUILD" -G Xcode \
   -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
   -DENABLE_FRONTEND=OFF \
   -DENABLE_SCRIPTING=OFF \
-  -DENABLE_BROWSER=OFF \
+  -DENABLE_BROWSER=ON \
   -DENABLE_WEBSOCKET=OFF \
   -DENABLE_AJA=OFF \
   -DENABLE_DECKLINK=ON \
@@ -36,6 +36,10 @@ cmake -S "$OBS_SRC" -B "$OBS_BUILD" -G Xcode \
   -DENABLE_SERVICE_UPDATES=OFF
 
 cmake --build "$OBS_BUILD" --config "$CONFIG" -- -quiet
+# 브라우저 입력(obs-browser)의 CEF 도우미 앱 4개는 EXCLUDE_FROM_ALL 이라 따로 빌드한다 (D-050).
+# 앱 번들에 넣을 때 이름을 "GoyoLiveStudio Helper…"로 바꾼다 (cmake/macos/BundleObs.cmake)
+cmake --build "$OBS_BUILD" --config "$CONFIG" \
+  --target browser-helper browser-helper_gpu browser-helper_plugin browser-helper_renderer -- -quiet
 
 # 내려받은 의존성 압축 파일은 풀린 뒤 필요 없으므로 지워서 디스크를 아낀다
 rm -f "$OBS_SRC"/.deps/*.tar.xz

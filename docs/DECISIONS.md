@@ -98,7 +98,7 @@
 | 타이틀 | `text_ft2_source_v2` | 타이틀 |
 | SRT 수신 | `ffmpeg_source` 네트워크 입력 `srt://0.0.0.0:9000?mode=listener`, mpegts | 모바일 |
 | 단색 | `color_source_v3` | (전체에서만) |
-- 브라우저 입력은 이 단계에서 메뉴에 비활성으로만 둔다. CEF(obs-browser)는 번들 크기(수백 MB)와 별도 헬퍼 앱 서명 문제가 있고
+- (D-050에서 바뀜) 브라우저 입력은 이 단계에서 메뉴에 비활성으로만 둔다. CEF(obs-browser)는 번들 크기(수백 MB)와 별도 헬퍼 앱 서명 문제가 있고
   디스크 여유도 부족해 나중 단계에서 따로 붙인다.
 - Windows 소스 ID(dshow_input 등)는 Windows 빌드 단계에서 같은 표에 추가한다.
 
@@ -627,3 +627,25 @@
   녹화 시작·정지와 같은 규칙: 이미 개별 녹화 중이면 시작은 그대로 두고, 고른 입력이 없거나 일부 입력이 실패하면 매크로 오류로 알린다.
 - 예: "녹화 시작 → 개별 녹화 시작 → 방송 송출 시작"을 단축키 하나로.
 - 확인: 단축키로 "개별 녹화 시작 → 3초 기다리기 → 개별 녹화 정지" 실행 → 고른 입력 2개 3.0초 파일, 종료 때 남은 메모리 할당 0.
+
+## D-050 웹 브라우저 입력 (obs-browser, CEF)
+- 사용자 지시: 브라우저 입력. vMix의 Web Browser 입력처럼 웹페이지·로컬 HTML을 입력으로 쓴다 (채팅창, 점수판, 웹 그래픽).
+- 엔진: OBS 공식 obs-browser 플러그인(2.27.5)과 CEF 7871(Chromium 150)을 그대로 쓴다 (코드 수정 없음).
+  `scripts/build-obs-macos.sh`에서 `ENABLE_BROWSER=ON`, CEF는 OBS CMake가 고정 버전으로 내려받는다.
+  도우미 앱 4개(일반·GPU·Plugin·Renderer)는 EXCLUDE_FROM_ALL 타깃이라 스크립트에서 따로 빌드한다.
+- 번들 (`cmake/macos/BundleObs.cmake`): `Contents/Frameworks/Chromium Embedded Framework.framework`와 도우미.
+  CEF는 도우미를 "Contents/Frameworks/<실행 파일 이름> Helper.app/Contents/MacOS/<실행 파일 이름> Helper"에서 찾으므로
+  (cef_types.h `browser_subprocess_path` 설명) OBS가 만든 "OBS Helper…" 앱을 복사하면서 폴더·실행 파일·Info.plist 이름을
+  "GoyoLiveStudio Helper…", 번들 id를 `studio.goyo.live.helper(.gpu|.plugin|.renderer)`로 바꾼다. 활성 상태 보기에도 우리 이름이 보인다.
+  도우미는 CEF 프레임워크를 `../../..`(= Contents/Frameworks)에서 불러오므로 이름과 상관없다.
+- obs-browser는 우리 앱과 같은 Qt(OBS 의존성 Qt 6.11.1)를 쓰므로 한 프로세스에서 문제없다. macOS에서는 Qt 이벤트 루프로 CEF를 돌린다(ENABLE_BROWSER_QT_LOOP).
+  프런트엔드 API 콜백이 없어서 시작할 때 "obs_frontend_add_event_callback with no callbacks" 오류 줄이 남지만 동작에는 영향 없음.
+- 코어 모듈 안전 목록에 `obs-browser` 추가. 캐시는 앱 데이터 폴더 `plugin_config/obs-browser`.
+- 입력 종류 `browser`(browser_source). 기본값: 화면 크기(1920×1080), 소리는 오디오 믹서로(reroute_audio), 화면에 없어도 계속 실행
+  (vMix처럼 다시 올릴 때 처음부터 로딩하지 않게), 올라갈 때 새로고침 안 함. 추가하면 설정 창에서 주소를 넣는다.
+- 설정 창: 플러그인 속성을 그대로 쓰되 화면 글자만 우리 말로 바꾸고("OBS를 통해 오디오 조절" → "소리를 오디오 믹서로 보내기" 등),
+  "페이지 권한"(웹페이지가 OBS 프런트엔드를 조작하는 obsstudio 자바스크립트 권한)은 이 앱에 그 기능이 없으므로 숨긴다.
+  (플러그인 번역 파일은 고치지 않고 `PropertiesDialog`에서 표시할 때만 바꿈) 설정 창 속성 영역 배경을 어둡게 고침 (모든 입력 공통).
+- 크기: 앱 번들 약 140 MB → 약 460 MB (CEF 프레임워크가 대부분), 업데이트 파일도 그만큼 커진다.
+- 확인: 로컬 HTML(투명 배경·시계·애니메이션·한글) 프로그램 출력, 메뉴로 추가 → 주소(https://example.com) 입력 → 프리뷰 표시,
+  도우미 프로세스 이름 "GoyoLiveStudio Helper…", 종료 때 도우미 모두 끝나고 남은 메모리 할당 0, codesign --verify --deep --strict 통과.

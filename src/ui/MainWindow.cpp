@@ -194,6 +194,8 @@ QString defaultName(Kind kind)
 		return QStringLiteral("싱크 테스트");
 	case Kind::Template:
 		return QStringLiteral("자막");
+	case Kind::Browser:
+		return QStringLiteral("브라우저");
 	}
 	return QStringLiteral("입력");
 }

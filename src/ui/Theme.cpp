@@ -572,6 +572,7 @@ QPushButton#ExternalButton[tone="live"], QPushButton#PlaylistButton[tone="live"]
 QPushButton#RecordButton[tone="warn"], QPushButton#StreamButton[tone="warn"], QPushButton#IsoButton[tone="warn"] {
 	background-color: #8a5a0c; color: #ffffff; font-weight: 700;
 }
+QScrollArea#PropsScroll, QWidget#PropsPage { background: transparent; }
 QScrollArea#IsoScroll { background-color: #181818; border: 1px solid #3a3a3a; border-radius: 3px; }
 QWidget#IsoInputs { background-color: #181818; }
 QWidget#IsoInputs QCheckBox { color: #e2e2e2; spacing: 8px; padding: 2px 0; }

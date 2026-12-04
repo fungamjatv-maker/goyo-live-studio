@@ -20,6 +20,8 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
+
+#include <cstring>
 #include <QSpinBox>
 #include <QStandardItemModel>
 #include <QTimer>
@@ -66,7 +68,48 @@ QString fontLabel(obs_data_t *font)
 		.arg(obs_data_get_int(font, "size"));
 }
 
+// 플러그인 속성 중 우리 앱에서 뜻이 없는 것은 숨기고, 화면 글자를 우리 말로 바꾼다 (D-050).
+// 플러그인 코드·번역 파일은 고치지 않고 표시할 때만 바꾼다.
+struct PropertyOverride {
+	const char *sourceId;
+	const char *name;
+	const char *label; // nullptr = 숨김
+};
+constexpr PropertyOverride kOverrides[] = {
+	// 웹 브라우저: 페이지가 방송 프로그램을 조작하는 권한(obsstudio 자바스크립트)은 이 앱에 없으므로 숨김
+	{"browser_source", "webpage_control_level", nullptr},
+	{"browser_source", "reroute_audio", "소리를 오디오 믹서로 보내기 (끄면 컴퓨터 스피커로 바로 나감)"},
+	{"browser_source", "shutdown", "화면에 없으면 페이지 닫기 (다시 올리면 처음부터 로딩)"},
+	{"browser_source", "restart_when_active", "프로그램에 올라갈 때마다 새로고침"},
+	{"browser_source", "fps_custom", "프레임 레이트 직접 정하기"},
+	{"browser_source", "refreshnocache", "페이지 새로고침 (캐시 무시)"},
+};
+
+const PropertyOverride *overrideFor(const char *sourceId, const char *name)
+{
+	if (!sourceId || !name)
+		return nullptr;
+	for (const PropertyOverride &o : kOverrides)
+		if (std::strcmp(o.sourceId, sourceId) == 0 && std::strcmp(o.name, name) == 0)
+			return &o;
+	return nullptr;
+}
+
 } // namespace
+
+QString PropertiesDialog::labelOf(obs_property_t *p) const
+{
+	if (const PropertyOverride *o = overrideFor(sourceId_, obs_property_name(p)))
+		if (o->label)
+			return QString::fromUtf8(o->label);
+	return qs(obs_property_description(p));
+}
+
+bool PropertiesDialog::hidden(obs_property_t *p) const
+{
+	const PropertyOverride *o = overrideFor(sourceId_, obs_property_name(p));
+	return o && !o->label;
+}
 
 PropertiesDialog::PropertiesDialog(core::Studio &studio, core::Input *input, QWidget *parent)
 	: QDialog(parent),
@@ -75,6 +118,7 @@ PropertiesDialog::PropertiesDialog(core::Studio &studio, core::Input *input, QWi
 	  settings_(input->settings())
 {
 	setWindowTitle(QStringLiteral("입력 설정 · %1").arg(QString::fromStdString(input->name())));
+	sourceId_ = obs_source_get_id(input->content());
 	resize(560, 620);
 
 	original_ = obs_data_create();
@@ -89,6 +133,7 @@ PropertiesDialog::PropertiesDialog(core::Studio &studio, core::Input *input, QWi
 	layout->addLayout(head);
 
 	scroll_ = new QScrollArea(this);
+	scroll_->setObjectName(QStringLiteral("PropsScroll"));
 	scroll_->setWidgetResizable(true);
 	scroll_->setFrameShape(QFrame::NoFrame);
 	layout->addWidget(scroll_, 1);
@@ -140,6 +185,7 @@ void PropertiesDialog::scheduleRebuild()
 void PropertiesDialog::rebuild()
 {
 	auto *page = new QWidget();
+	page->setObjectName(QStringLiteral("PropsPage"));
 	auto *form = new QFormLayout(page);
 	form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 	form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -153,10 +199,10 @@ void PropertiesDialog::rebuild()
 void PropertiesDialog::addProperties(obs_properties_t *props, QFormLayout *form)
 {
 	for (obs_property_t *p = obs_properties_first(props); p; obs_property_next(&p)) {
-		if (!obs_property_visible(p))
+		if (!obs_property_visible(p) || hidden(p))
 			continue;
 		const obs_property_type type = obs_property_get_type(p);
-		const QString desc = qs(obs_property_description(p));
+		const QString desc = labelOf(p);
 
 		if (type == OBS_PROPERTY_GROUP) {
 			auto *box = new QGroupBox(desc);
@@ -196,7 +242,7 @@ void PropertiesDialog::addProperties(obs_properties_t *props, QFormLayout *form)
 QWidget *PropertiesDialog::createEditor(obs_property_t *p)
 {
 	const char *name = obs_property_name(p);
-	const QString desc = qs(obs_property_description(p));
+	const QString desc = labelOf(p);
 
 	switch (obs_property_get_type(p)) {
 	case OBS_PROPERTY_BOOL: {

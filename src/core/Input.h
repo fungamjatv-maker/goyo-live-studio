@@ -17,7 +17,7 @@ class Input {
 public:
 	// 입력 종류 (프로젝트 파일에 문자열로 저장됨: kindKey)
 	// Template = 자막 템플릿 (8단계, core/TitleTemplate). Title = 글자 하나만 있는 간단한 텍스트
-	enum class Kind { Camera, Screen, Media, Image, Title, Srt, Color, Audio, SyncTest, Template };
+	enum class Kind { Camera, Screen, Media, Image, Title, Srt, Color, Audio, SyncTest, Template, Browser };
 	// vMix식 입력 분류 색 (입력 창 왼쪽 위 색 탭). None = 분류 없음 (회색 "전체" 탭에서만 보임)
 	enum class ColorTag { None, Red, Green, Orange, Purple, Aqua, Blue };
 	static constexpr int kColorTagCount = 7;

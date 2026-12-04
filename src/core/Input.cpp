@@ -33,6 +33,8 @@ constexpr KindInfo kKinds[] = {
 #endif
 	{Input::Kind::SyncTest, "sync", kSyncTestSourceId},
 	{Input::Kind::Template, "template", titles::kSourceId},
+	// 웹페이지 (obs-browser 플러그인의 CEF, D-050)
+	{Input::Kind::Browser, "browser", "browser_source"},
 };
 
 const KindInfo &infoOf(Input::Kind kind)
@@ -138,6 +140,18 @@ obs_data_t *Input::defaultSettings(Kind kind)
 		obs_data_set_int(s, "color", 0xFF3A2A1E); // 0xAABBGGRR
 		obs_data_set_int(s, "width", cx);
 		obs_data_set_int(s, "height", cy);
+		break;
+	}
+	case Kind::Browser: {
+		// vMix 웹 브라우저 입력처럼: 화면 크기, 소리는 믹서로, 화면에 없어도 계속 실행 (다시 올릴 때 처음부터 로딩하지 않게)
+		uint32_t cx, cy;
+		canvasSize(cx, cy);
+		obs_data_set_string(s, "url", "");
+		obs_data_set_int(s, "width", cx);
+		obs_data_set_int(s, "height", cy);
+		obs_data_set_bool(s, "reroute_audio", true);
+		obs_data_set_bool(s, "shutdown", false);
+		obs_data_set_bool(s, "restart_when_active", false);
 		break;
 	}
 	case Kind::Template:

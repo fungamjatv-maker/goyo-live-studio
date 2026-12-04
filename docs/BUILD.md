@@ -20,7 +20,7 @@ Qt를 따로 설치하지 않고 이 Qt를 그대로 쓴다 (OBS 플러그인과
 ### 필요한 도구
 - Xcode 26.5 이상 (OBS 33.0.1 요구 사항, macOS SDK 26.5 이상)
 - CMake, Ninja, Git (Homebrew: `brew install cmake ninja`)
-- 디스크 여유 공간 약 3 GB (소스 51 MB + 의존성 약 470 MB + OBS 빌드 약 300 MB + 앱 약 140 MB, 압축 파일 임시 공간)
+- 디스크 여유 공간 약 4 GB (소스 51 MB + 의존성 약 470 MB + CEF 약 410 MB + OBS 빌드 약 480 MB + 앱 약 460 MB, 압축 파일 임시 공간)
 
 ### 1) 소스 받기
 ```bash
@@ -32,9 +32,12 @@ git submodule update --init --depth 1 external/obs-studio
 scripts/build-obs-macos.sh
 ```
 - OBS는 macOS에서 Xcode 생성기만 지원하므로 Xcode 프로젝트로 빌드한다 (`build/obs`).
-- OBS Studio UI, 스크립팅, 브라우저 소스(CEF), obs-websocket, AJA, DeckLink, VST, 가상 카메라, Syphon, WebRTC, VLC는 끈다.
+- OBS Studio UI, 스크립팅, obs-websocket, AJA, VST, 가상 카메라, Syphon, WebRTC, VLC는 끈다.
+- 브라우저 소스(obs-browser)는 켠다 (D-050). CEF는 OBS CMake가 CMakePresets.json의 고정 버전(7871)으로 `.deps`에 내려받고,
+  CEF 도우미 앱 4개(`browser-helper*`, EXCLUDE_FROM_ALL)는 스크립트가 따로 빌드한다.
+  앱 번들에 넣을 때 `Chromium Embedded Framework.framework`와 도우미를 `Contents/Frameworks`에 두고 도우미 이름을 `GoyoLiveStudio Helper…`로 바꾼다.
 - 빌드되는 플러그인: coreaudio-encoder, image-source, mac-avcapture(+legacy), mac-capture, mac-videotoolbox,
-  obs-ffmpeg, obs-filters, obs-outputs, obs-transitions, obs-x264, rtmp-services, text-freetype2
+  obs-ffmpeg, obs-filters, obs-outputs, obs-transitions, obs-x264, rtmp-services, text-freetype2, obs-browser
   (frontend-tools는 OBS 코어 모듈 목록 때문에 빌드·번들은 되지만 로드하지 않음)
 
 ### 3) 앱 빌드

@@ -36,9 +36,13 @@ private:
 	// 값이 바뀐 뒤: 소스에 반영하고, 속성 목록이 바뀌면 다시 그린다
 	void changed(obs_property_t *p);
 	void scheduleRebuild();
+	// 화면에 보일 이름 (우리 말로 바꾼 것 포함), 숨길 속성인지 (D-050)
+	QString labelOf(obs_property_t *p) const;
+	bool hidden(obs_property_t *p) const;
 
 	core::Studio &studio_;
 	core::Input *input_;
+	const char *sourceId_ = nullptr; // 내용 소스 종류 (예: browser_source)
 	OBSDataAutoRelease settings_; // 소스의 실제 설정 객체 (직접 편집)
 	OBSDataAutoRelease original_; // 취소용 복사본
 	obs_properties_t *props_ = nullptr;

@@ -41,6 +41,7 @@ constexpr const char *kCoreModules[] = {
 	// Windows용 (해당 플랫폼에서만 빌드됨)
 	"win-capture",       "win-dshow",       "win-wasapi",      "obs-nvenc",            "obs-qsv11",
 	"obs-text",
+	"obs-browser", // 웹 브라우저 입력 (CEF, D-050)
 };
 
 std::string configPath(const char *sub)

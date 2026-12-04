@@ -119,6 +119,7 @@ void BottomToolbar::fillAddInputMenu(QMenu *menu, QObject *context, const std::f
 		{Kind::Template, QStringLiteral("자막 템플릿…")},
 		{Kind::Title, QStringLiteral("타이틀 (텍스트)")},
 		{Kind::Srt, QStringLiteral("SRT 수신 (모바일·원격)")},
+		{Kind::Browser, QStringLiteral("웹 브라우저 (웹페이지·채팅·그래픽)")},
 		{Kind::Audio, QStringLiteral("오디오 장치 (마이크·라인 입력)")},
 		{Kind::Color, QStringLiteral("단색")},
 	};
@@ -133,8 +134,6 @@ void BottomToolbar::fillAddInputMenu(QMenu *menu, QObject *context, const std::f
 					     QStringLiteral("싱크 테스트 (플래시·비프)"));
 		QObject::connect(a, &QAction::triggered, context, [onAdd]() { onAdd(int(Kind::SyncTest)); });
 	}
-	QAction *browser = menu->addAction(QStringLiteral("브라우저 (이후 단계)"));
-	browser->setEnabled(false);
 }
 
 BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
