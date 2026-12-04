@@ -37,6 +37,9 @@ public:
 	void setInput(Input *input);
 	void setSafeAreasVisible(bool visible) { safeAreas_ = visible; }
 	bool safeAreasVisible() const { return safeAreas_; }
+	// 화면 안의 픽셀 위치(px,py; 화면 크기 cx×cy)를 캔버스 좌표로 바꾼다.
+	// 그림이 그려진 영역 밖이면 false (웹 브라우저 입력 조작용, D-051)
+	static bool mapToCanvas(double px, double py, uint32_t cx, uint32_t cy, double &x, double &y);
 
 private:
 	static void draw(void *param, uint32_t cx, uint32_t cy);

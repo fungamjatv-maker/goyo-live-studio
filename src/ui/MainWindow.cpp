@@ -360,6 +360,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 			setModified(true);
 	});
 	connect(inputs_, &InputPanel::settingsRequested, this, &MainWindow::editInput);
+	connect(preview_, &MonitorPanel::settingsRequested, this, &MainWindow::editInput);
+	connect(program_, &MonitorPanel::settingsRequested, this, &MainWindow::editInput);
 	connect(mixer_, &AudioMixerPanel::inputSettingsRequested, this, &MainWindow::editInput);
 	connect(mixer_, &AudioMixerPanel::detachRequested, this, [this](bool on) { setMixerDetached(on); });
 	connect(inputs_, &InputPanel::detachRequested, this, [this](bool on) { setInputsDetached(on); });

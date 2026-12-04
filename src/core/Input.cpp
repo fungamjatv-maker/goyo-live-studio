@@ -374,3 +374,123 @@ bool Input::hasAudio() const
 }
 
 } // namespace goyo::core
+
+// ---- 웹 브라우저 입력 조작 (D-051) ----
+// 이벤트 변환은 OBS Studio의 frontend/dialogs/OBSBasicInteraction.cpp 와 같은 방식
+
+namespace goyo::core {
+
+namespace {
+
+uint32_t interactFlags(const Input::InteractMods &m, bool keyEvent)
+{
+	uint32_t f = INTERACT_NONE;
+	if (m.shift)
+		f |= INTERACT_SHIFT_KEY;
+	if (m.alt)
+		f |= INTERACT_ALT_KEY;
+	if (m.control)
+		f |= INTERACT_CONTROL_KEY;
+	if (m.command)
+		f |= INTERACT_COMMAND_KEY;
+	if (keyEvent && m.keypad)
+		f |= INTERACT_IS_KEY_PAD;
+	if (m.left)
+		f |= INTERACT_MOUSE_LEFT;
+	if (m.middle)
+		f |= INTERACT_MOUSE_MIDDLE;
+	if (m.right)
+		f |= INTERACT_MOUSE_RIGHT;
+	return f;
+}
+
+} // namespace
+
+bool Input::canvasToPage(double x, double y, int &pageX, int &pageY) const
+{
+	const uint32_t w = obs_source_get_width(content_);
+	const uint32_t h = obs_source_get_height(content_);
+	if (!w || !h)
+		return false;
+	uint32_t cx, cy;
+	canvasSize(cx, cy);
+	// placeContent()의 "비율 유지, 가운데" 배치를 거꾸로 계산
+	const double scale = std::min(double(cx) / w, double(cy) / h);
+	const double ox = (cx - w * scale) / 2.0;
+	const double oy = (cy - h * scale) / 2.0;
+	const double px = (x - ox) / scale;
+	const double py = (y - oy) / scale;
+	pageX = int(px);
+	pageY = int(py);
+	return px >= 0 && py >= 0 && px <= w && py <= h;
+}
+
+void Input::sendMouseClick(double x, double y, MouseButton button, bool up, int clicks, const InteractMods &mods)
+{
+	if (!isInteractive())
+		return;
+	obs_mouse_event e = {};
+	e.modifiers = interactFlags(mods, false);
+	const bool inside = canvasToPage(x, y, e.x, e.y);
+	if (!up && !inside)
+		return;
+	const int32_t type = button == MouseButton::Left     ? MOUSE_LEFT
+			     : button == MouseButton::Middle ? MOUSE_MIDDLE
+							     : MOUSE_RIGHT;
+	obs_source_send_mouse_click(content_, &e, type, up, uint32_t(std::max(clicks, 1)));
+}
+
+void Input::sendMouseMove(double x, double y, bool leave, const InteractMods &mods)
+{
+	if (!isInteractive())
+		return;
+	obs_mouse_event e = {};
+	if (!leave) {
+		e.modifiers = interactFlags(mods, false);
+		leave = !canvasToPage(x, y, e.x, e.y);
+	}
+	obs_source_send_mouse_move(content_, &e, leave);
+}
+
+void Input::sendMouseWheel(double x, double y, int dx, int dy, const InteractMods &mods)
+{
+	if (!isInteractive())
+		return;
+	obs_mouse_event e = {};
+	e.modifiers = interactFlags(mods, false);
+	if (canvasToPage(x, y, e.x, e.y))
+		obs_source_send_mouse_wheel(content_, &e, dx, dy);
+}
+
+void Input::sendFocus(bool focus)
+{
+	if (isInteractive())
+		obs_source_send_focus(content_, focus);
+}
+
+void Input::sendKey(const std::string &text, bool up, const InteractMods &mods, uint32_t nativeModifiers,
+		    uint32_t nativeScanCode, uint32_t nativeVirtualKey)
+{
+	if (!isInteractive())
+		return;
+	std::string buf = text; // obs_key_event.text 는 char* (libobs가 복사해 쓴다)
+	obs_key_event e = {};
+	e.modifiers = interactFlags(mods, true);
+	e.text = buf.data();
+	e.native_modifiers = nativeModifiers;
+	e.native_scancode = nativeScanCode;
+	e.native_vkey = nativeVirtualKey;
+	obs_source_send_key_click(content_, &e, up);
+}
+
+void Input::reloadPage()
+{
+	if (!isInteractive())
+		return;
+	obs_properties_t *props = obs_source_properties(content_);
+	if (obs_property_t *p = obs_properties_get(props, "refreshnocache"))
+		obs_property_button_clicked(p, content_);
+	obs_properties_destroy(props);
+}
+
+} // namespace goyo::core

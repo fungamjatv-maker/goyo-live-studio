@@ -649,3 +649,17 @@
 - 크기: 앱 번들 약 140 MB → 약 460 MB (CEF 프레임워크가 대부분), 업데이트 파일도 그만큼 커진다.
 - 확인: 로컬 HTML(투명 배경·시계·애니메이션·한글) 프로그램 출력, 메뉴로 추가 → 주소(https://example.com) 입력 → 프리뷰 표시,
   도우미 프로세스 이름 "GoyoLiveStudio Helper…", 종료 때 도우미 모두 끝나고 남은 메모리 할당 0, codesign --verify --deep --strict 통과.
+
+## D-051 웹 브라우저 입력을 프리뷰·프로그램 화면에서 직접 조작 (2026-12-04)
+- 사용자 지시: vMix처럼 PVW·PGM 화면에서 유튜브 창을 눌러 전체 화면으로 바꿀 수 있게.
+- vMix 설명서(help28 "Web Browser"): 입력 창이나 Preview/Output에서 마우스로 클릭·끌기, 키보드는 오른쪽 메뉴 "Keyboard Enabled"로 켬
+  (켜면 vMix 단축키가 멈춤). 오른쪽 메뉴에 뒤로·앞으로·속성.
+- 구현: OBS Studio 상호 작용 창(frontend/dialogs/OBSBasicInteraction.cpp)과 같은 방식으로
+  `obs_source_send_mouse_click/move/wheel`, `obs_source_send_focus`, `obs_source_send_key_click`을 내용 소스에 보낸다.
+  화면 좌표 → 캔버스 좌표(`VideoMonitor::mapToCanvas`, 그릴 때와 같은 계산) → 웹페이지 좌표(`Input::canvasToPage`, "비율 유지·가운데" 배치의 역계산).
+  PGM 화면은 프로그램 입력에 보낸다 (오버레이는 무시).
+- 오른쪽 단추는 웹페이지에 보내지 않고 메뉴: "키보드 사용"(켜면 ShortcutOverride를 받아 전환·매크로 단축키보다 웹페이지가 먼저, 제목 줄에 "⌨ 키보드 사용 중"),
+  "새로 고침"(obs-browser의 refreshnocache 단추), "속성… (주소 바꾸기)". 키보드 사용은 저장하지 않는다.
+- 뒤로·앞으로는 obs-browser가 공개한 기능(프로시저·속성)에 없어 플러그인을 고치지 않고는 만들 수 없으므로 뺐다.
+- 입력 썸네일은 누르기 = 프리뷰 선택·끌기와 겹쳐서 조작을 넣지 않았다 (PVW·PGM에서 조작).
+- 확인: 유튜브 주소 입력 → PVW에서 클릭·재생, PGM으로 보낸 뒤 플레이어 전체 화면 전환이 출력에 그대로 나옴.

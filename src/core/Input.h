@@ -113,6 +113,29 @@ public:
 	// 종류별 기본 AFV (오디오 장치 입력은 꺼짐, 나머지는 켜짐)
 	static bool defaultAfv(Kind kind) { return kind != Kind::Audio; }
 
+	// ---- 웹 브라우저 입력 조작 (vMix처럼 프리뷰·프로그램 화면에서 직접 클릭, D-051) ----
+	// 좌표는 모두 캔버스 좌표 (VideoMonitor::mapToCanvas 결과). 내부에서 웹페이지 좌표로 바꾼다
+	enum class MouseButton { Left, Middle, Right };
+	// 눌린 수정 키·마우스 단추 (libobs INTERACT_* 로 바꿔 보낸다)
+	struct InteractMods {
+		bool shift = false, alt = false, control = false, command = false, keypad = false;
+		bool left = false, middle = false, right = false;
+	};
+	bool isInteractive() const { return kind_ == Kind::Browser; }
+	// 캔버스 좌표가 웹페이지 위인지 (pageX/pageY에 웹페이지 좌표)
+	bool canvasToPage(double x, double y, int &pageX, int &pageY) const;
+	void sendMouseClick(double x, double y, MouseButton button, bool up, int clicks, const InteractMods &mods);
+	void sendMouseMove(double x, double y, bool leave, const InteractMods &mods);
+	void sendMouseWheel(double x, double y, int dx, int dy, const InteractMods &mods);
+	void sendFocus(bool focus);
+	void sendKey(const std::string &text, bool up, const InteractMods &mods, uint32_t nativeModifiers,
+		     uint32_t nativeScanCode, uint32_t nativeVirtualKey);
+	// 웹페이지 다시 읽기 (캐시 무시, obs-browser의 "refreshnocache" 단추와 같음)
+	void reloadPage();
+	// vMix "Keyboard Enabled": 켜면 프로그램 단축키 대신 웹페이지로 글쇠를 보낸다 (저장하지 않음)
+	bool isKeyboardEnabled() const { return keyboard_; }
+	void setKeyboardEnabled(bool on) { keyboard_ = on; }
+
 private:
 	Input(int number, std::string name, Kind kind, obs_source_t *content);
 	void placeContent();
@@ -128,6 +151,7 @@ private:
 	bool afv_ = true;
 	uint32_t buses_ = BusMaster;
 	bool solo_ = false;
+	bool keyboard_ = false;
 	OBSSourceAutoRelease content_; // 생성 시 받은 참조 1개를 소유
 	obs_scene_t *scene_ = nullptr;  // 소유 (소멸자에서 obs_scene_release)
 	obs_sceneitem_t *item_ = nullptr; // 장면이 소유 (빌린 포인터)

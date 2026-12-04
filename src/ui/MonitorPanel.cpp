@@ -12,7 +12,10 @@
 
 #include <QHBoxLayout>
 #include <QDragEnterEvent>
+#include <QFocusEvent>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QMenu>
 #include <QMimeData>
 #include <QStyle>
 #include <QSlider>
@@ -25,6 +28,26 @@
 namespace goyo::ui {
 
 namespace {
+
+// OBS Studio의 TranslateQtKeyboardEventModifiers 와 같음 (Mac: Qt Control = Command, Meta = Control)
+core::Input::InteractMods interactMods(const QInputEvent *e, Qt::MouseButtons buttons = {})
+{
+	core::Input::InteractMods m;
+	const Qt::KeyboardModifiers k = e->modifiers();
+	m.shift = k.testFlag(Qt::ShiftModifier);
+	m.alt = k.testFlag(Qt::AltModifier);
+#ifdef __APPLE__
+	m.command = k.testFlag(Qt::ControlModifier);
+	m.control = k.testFlag(Qt::MetaModifier);
+#else
+	m.control = k.testFlag(Qt::ControlModifier);
+#endif
+	m.keypad = k.testFlag(Qt::KeypadModifier);
+	m.left = buttons.testFlag(Qt::LeftButton);
+	m.middle = buttons.testFlag(Qt::MiddleButton);
+	m.right = buttons.testFlag(Qt::RightButton);
+	return m;
+}
 
 constexpr int kFps = 30; // 타임코드 프레임 표시 기준 (출력 30p)
 
@@ -118,6 +141,10 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 					       : core::VideoMonitor::Mode::ProgramOutput,
 				     this);
 	layout->addWidget(display_, 1);
+	// 웹 브라우저 입력이면 이 화면에서 바로 클릭·스크롤·입력 (D-051)
+	display_->setMouseTracking(true);
+	display_->setFocusPolicy(Qt::NoFocus);
+	display_->installEventFilter(this);
 
 	// ---- 하단 바 (vMix 비디오 컨트롤) ----
 	auto *footer = new QWidget(this);
@@ -246,7 +273,10 @@ void MonitorPanel::setInput(core::Input *input)
 {
 	if (input == input_ && input)
 		return;
+	if (input_ && input_->isInteractive() && display_->hasFocus())
+		input_->sendFocus(false);
 	input_ = input;
+	setKeyboard(input_ && input_->isKeyboardEnabled());
 
 	if (kind_ == Kind::Preview)
 		display_->monitor().setInput(input);
@@ -270,7 +300,10 @@ void MonitorPanel::updateTitle()
 	title_->setText(QStringLiteral("<span style='font-weight:800'>%1</span>&nbsp;&nbsp;&nbsp;%2&nbsp;&nbsp;%3")
 				.arg(label)
 				.arg(input_->number())
-				.arg(QString::fromStdString(input_->name()).toHtmlEscaped()));
+				.arg(QString::fromStdString(input_->name()).toHtmlEscaped()) +
+			(input_->isInteractive() && input_->isKeyboardEnabled()
+				 ? QStringLiteral("&nbsp;&nbsp;<span style='color:#ffd54a'>⌨ 키보드 사용 중</span>")
+				 : QString()));
 }
 
 void MonitorPanel::updateTransport()
@@ -313,6 +346,126 @@ void MonitorPanel::refreshAudio()
 				   Qt::white));
 	mute_->blockSignals(false);
 	mute_->setEnabled(hasAudio);
+}
+
+bool MonitorPanel::eventFilter(QObject *watched, QEvent *event)
+{
+	if (watched == display_ && input_ && input_->isInteractive() && handleInteraction(event))
+		return true;
+	return QFrame::eventFilter(watched, event);
+}
+
+bool MonitorPanel::handleInteraction(QEvent *event)
+{
+	core::Input *in = input_;
+	auto canvasPos = [this](const QPointF &p, double &x, double &y) {
+		return core::VideoMonitor::mapToCanvas(p.x(), p.y(), uint32_t(display_->width()),
+						       uint32_t(display_->height()), x, y);
+	};
+
+	switch (event->type()) {
+	case QEvent::MouseButtonPress:
+	case QEvent::MouseButtonRelease:
+	case QEvent::MouseButtonDblClick: {
+		auto *me = static_cast<QMouseEvent *>(event);
+		// vMix처럼 오른쪽 단추는 메뉴 (키보드 사용, 새로 고침, 속성)
+		if (me->button() == Qt::RightButton) {
+			if (event->type() == QEvent::MouseButtonPress)
+				showBrowserMenu(me->globalPosition().toPoint());
+			return true;
+		}
+		const bool up = event->type() == QEvent::MouseButtonRelease;
+		if (!up && in->isKeyboardEnabled())
+			display_->setFocus(Qt::MouseFocusReason);
+		double x = 0, y = 0;
+		if (!canvasPos(me->position(), x, y) && !up)
+			return true;
+		const auto button = me->button() == Qt::MiddleButton ? core::Input::MouseButton::Middle
+								      : core::Input::MouseButton::Left;
+		in->sendMouseClick(x, y, button, up, event->type() == QEvent::MouseButtonDblClick ? 2 : 1,
+				   interactMods(me, me->buttons()));
+		return true;
+	}
+	case QEvent::MouseMove: {
+		auto *me = static_cast<QMouseEvent *>(event);
+		double x = 0, y = 0;
+		const bool inside = canvasPos(me->position(), x, y);
+		in->sendMouseMove(x, y, !inside, interactMods(me, me->buttons()));
+		return true;
+	}
+	case QEvent::Leave:
+		in->sendMouseMove(0, 0, true, {});
+		return false;
+	case QEvent::Wheel: {
+		auto *we = static_cast<QWheelEvent *>(event);
+		int dx = 0, dy = 0;
+		const QPoint angle = we->angleDelta();
+		const QPoint pixel = we->pixelDelta();
+		if (!pixel.isNull()) {
+			dx = angle.x() ? pixel.x() : 0;
+			dy = angle.x() ? 0 : pixel.y();
+		} else {
+			dx = angle.x();
+			dy = angle.x() ? 0 : angle.y();
+		}
+		double x = 0, y = 0;
+		if (canvasPos(we->position(), x, y))
+			in->sendMouseWheel(x, y, dx, dy, interactMods(we));
+		return true;
+	}
+	case QEvent::FocusIn:
+	case QEvent::FocusOut:
+		in->sendFocus(event->type() == QEvent::FocusIn);
+		return false;
+	case QEvent::ShortcutOverride:
+		// 키보드 사용 중에는 프로그램 단축키(전환·매크로 등)보다 웹페이지가 먼저 받는다
+		if (in->isKeyboardEnabled()) {
+			event->accept();
+			return true;
+		}
+		return false;
+	case QEvent::KeyPress:
+	case QEvent::KeyRelease: {
+		if (!in->isKeyboardEnabled())
+			return false;
+		auto *ke = static_cast<QKeyEvent *>(event);
+		in->sendKey(ke->text().toStdString(), event->type() == QEvent::KeyRelease, interactMods(ke),
+			    ke->nativeModifiers(), ke->nativeScanCode(), ke->nativeVirtualKey());
+		return true;
+	}
+	default:
+		return false;
+	}
+}
+
+void MonitorPanel::showBrowserMenu(const QPoint &globalPos)
+{
+	core::Input *in = input_;
+	QMenu menu(this);
+	QAction *kb = menu.addAction(QStringLiteral("키보드 사용"));
+	kb->setCheckable(true);
+	kb->setChecked(in->isKeyboardEnabled());
+	kb->setToolTip(QStringLiteral("켜면 글쇠가 웹페이지로 가고 프로그램 단축키는 멈춥니다"));
+	connect(kb, &QAction::toggled, this, [this, in](bool on) {
+		if (input_ != in)
+			return;
+		in->setKeyboardEnabled(on);
+		setKeyboard(on);
+	});
+	menu.addAction(QStringLiteral("새로 고침"), this, [in]() { in->reloadPage(); });
+	menu.addSeparator();
+	menu.addAction(QStringLiteral("속성… (주소 바꾸기)"), this, [this, in]() { emit settingsRequested(in); });
+	menu.exec(globalPos);
+}
+
+void MonitorPanel::setKeyboard(bool on)
+{
+	display_->setFocusPolicy(on ? Qt::ClickFocus : Qt::NoFocus);
+	if (on)
+		display_->setFocus(Qt::OtherFocusReason);
+	else if (display_->hasFocus())
+		display_->clearFocus();
+	updateTitle();
 }
 
 } // namespace goyo::ui

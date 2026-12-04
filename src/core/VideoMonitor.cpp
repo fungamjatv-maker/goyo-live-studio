@@ -93,6 +93,21 @@ void VideoMonitor::setInput(Input *input)
 	source_ = next;
 }
 
+bool VideoMonitor::mapToCanvas(double px, double py, uint32_t cx, uint32_t cy, double &x, double &y)
+{
+	obs_video_info ovi;
+	if (!obs_get_video_info(&ovi) || cx == 0 || cy == 0)
+		return false;
+	// draw()와 같은 계산으로 그림 영역을 구한다
+	int vx, vy, vcx, vcy;
+	scaleAndCenter(int(ovi.base_width), int(ovi.base_height), int(cx), int(cy), vx, vy, vcx, vcy);
+	if (vcx <= 0 || vcy <= 0)
+		return false;
+	x = (px - vx) * double(ovi.base_width) / double(vcx);
+	y = (py - vy) * double(ovi.base_height) / double(vcy);
+	return x >= 0 && y >= 0 && x <= ovi.base_width && y <= ovi.base_height;
+}
+
 void VideoMonitor::draw(void *param, uint32_t cx, uint32_t cy)
 {
 	auto *self = static_cast<VideoMonitor *>(param);

@@ -46,16 +46,23 @@ signals:
 	void filesDropped(const QStringList &paths);
 	// 외부 모니터 출력 버튼 (메뉴를 띄울 위치)
 	void projectorRequested(const QPoint &globalPos);
+	// 웹 브라우저 입력의 오른쪽 메뉴 "속성…"
+	void settingsRequested(core::Input *input);
 
 protected:
 	void dragEnterEvent(QDragEnterEvent *event) override;
 	void dragLeaveEvent(QDragLeaveEvent *event) override;
 	void dropEvent(QDropEvent *event) override;
+	bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
 	void setDropActive(bool on);
 	void updateTitle();
 	void updateTransport();
+	// 웹 브라우저 입력 조작 (vMix: 프리뷰·프로그램 화면에서 직접 클릭, D-051)
+	bool handleInteraction(QEvent *event);
+	void showBrowserMenu(const QPoint &globalPos);
+	void setKeyboard(bool on);
 
 	core::Studio &studio_;
 	Kind kind_;
