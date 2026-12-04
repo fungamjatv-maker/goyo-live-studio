@@ -1736,4 +1736,88 @@ void MainWindow::runBusOutputTest(int seconds)
 	});
 }
 
+void MainWindow::runBusFadeTest(int durationMs)
+{
+	core::Input *target = nullptr, *other = nullptr;
+	for (const auto &in : studio_->inputs()) {
+		if (in->hasAudio() && (in->buses() & core::Input::BusA) && !target)
+			target = in.get();
+	}
+	for (const auto &in : studio_->inputs())
+		if (in.get() != target && !other)
+			other = in.get();
+	if (!target || !other) {
+		blog(LOG_WARNING, "[test] BUS A가 켜진 입력과 다른 입력 하나가 필요합니다");
+		QApplication::exit(1);
+		return;
+	}
+	for (const auto &in : studio_->inputs())
+		if (in.get() != target && in->hasAudio())
+			studio_->setInputMuted(in.get(), true);
+	studio_->setInputMuted(target, false);
+	studio_->setInputBus(target, core::Input::BusMaster, true);
+	studio_->setInputAfv(target, true);
+	studio_->setBusVolume(1, 1.0f);
+	core::Switcher &sw = studio_->switcher();
+	sw.restore(other, target);
+	sw.setDurationMs(durationMs);
+	studio_->overlays().setDurationMs(durationMs);
+	blog(LOG_INFO, "[test] 페이드 시험: 입력 %d '%s' (AFV 켬), 전환 %d ms", target->number(), target->name().c_str(), durationMs);
+
+	auto *peaks = new BusTestPeaks;
+	obs_add_raw_audio_callback(0, nullptr, busTestAudio, peaks);
+	obs_add_raw_audio_callback(1, nullptr, busTestAudio, peaks);
+
+	// 단계: 이름, 할 일, 잴 시간(ms)
+	struct Step {
+		const char *name;
+		std::function<void()> apply;
+		int measureMs;
+	};
+	const int span = durationMs + 600;
+	auto steps = std::make_shared<std::vector<Step>>(std::vector<Step>{
+		{"대기 (프로그램에 없음)", []() {}, 600},
+		{"페이드 전환으로 프로그램에 올림", [this]() { studio_->switcher().autoTransition(core::Switcher::Effect::Fade); }, span},
+		{"FTB (검은 화면으로)", [this]() { studio_->switcher().toggleFadeToBlack(); }, span},
+		{"FTB 해제", [this]() { studio_->switcher().toggleFadeToBlack(); }, span},
+		{"컷으로 다른 입력", [this]() { studio_->switcher().cut(); }, 600},
+		{"오버레이 1에 올림", [this, target]() { studio_->overlays().show(0, target); }, span},
+		{"오버레이 1 내림", [this]() { studio_->overlays().hide(0); }, span},
+		{"AFV 끔 + 컷으로 프로그램에도 올림 (두 번 섞이지 않아야 함)", [this, target]() {
+			 studio_->setInputAfv(target, false);
+			 studio_->switcher().cut();
+		 }, 600},
+	});
+	auto index = std::make_shared<size_t>(0);
+	auto elapsed = std::make_shared<int>(0);
+	auto *timer = new QTimer(this);
+	timer->setInterval(100);
+	connect(timer, &QTimer::timeout, this, [=]() {
+		auto db = [](float v) { return v > 0.0f ? 20.0f * std::log10(v) : -100.0f; };
+		if (*elapsed > 0) {
+			const float m = peaks->peak[0].exchange(0.0f), a = peaks->peak[1].exchange(0.0f);
+			blog(LOG_INFO, "[test]   %5d ms  MASTER %6.1f | BUS A %6.1f | 차이 %5.1f", *elapsed, db(m), db(a),
+			     (m > 0.0f && a > 0.0f) ? db(a) - db(m) : 0.0f);
+		}
+		if (*elapsed == 0 || *elapsed >= (*steps)[*index - 1].measureMs) {
+			if (*index >= steps->size()) {
+				timer->stop();
+				obs_remove_raw_audio_callback(0, busTestAudio, peaks);
+				obs_remove_raw_audio_callback(1, busTestAudio, peaks);
+				delete peaks;
+				QApplication::exit(0);
+				return;
+			}
+			blog(LOG_INFO, "[test] ---- %s", (*steps)[*index].name);
+			(*steps)[*index].apply();
+			++*index;
+			*elapsed = 0;
+			peaks->peak[0] = 0.0f;
+			peaks->peak[1] = 0.0f;
+		}
+		*elapsed += 100;
+	});
+	timer->start();
+}
+
 } // namespace goyo::ui

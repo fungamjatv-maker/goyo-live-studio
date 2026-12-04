@@ -231,7 +231,8 @@ struct AudioMixer::BusSend {
 	Input *input = nullptr;
 	obs_source_t *content = nullptr; // 입력 내용 소스 (입력이 소유)
 	OBSSourceAutoRelease source;     // 보내기 소스 (소유)
-	obs_sceneitem_t *item = nullptr; // 오디오 버스 장면 항목 (장면이 소유)
+	obs_sceneitem_t *item = nullptr;      // 오디오 버스 장면 항목 (AFV 꺼짐일 때 보임, 장면이 소유)
+	obs_sceneitem_t *inputItem = nullptr; // 입력 장면 항목 (항상 보임: 프로그램·오버레이 전환과 함께 페이드, 장면이 소유)
 	std::atomic<bool> open{false};   // 입력의 A/B 버튼이 켜져 있음
 	speaker_layout speakers = SPEAKERS_STEREO;
 	uint32_t sampleRate = 48000;
@@ -258,8 +259,12 @@ void AudioMixer::addSends(Input *input)
 		}
 		obs_source_set_audio_mixers(send->source, 1u << (i + 1)); // 트랙 2 = BUS A, 트랙 3 = BUS B
 		obs_source_set_monitoring_enabled(send->source, false);
-		// 항상 보이게(활성) 두어 믹스에 들어가게 하고, 소리를 보낼지는 콜백에서 정한다
+		// 입력 내용 소스와 똑같이 두 곳에 넣는다 (D-039):
+		// - 입력 장면: 프로그램·오버레이 전환이 이 장면을 페이드하므로 BUS A·B도 MASTER와 같은 곡선으로 페이드된다
+		// - 오디오 버스 장면: AFV 꺼짐일 때만 보여 항상 믹스. 둘 다에 있으면 libobs가 한 번만 섞는다 (중복 제거)
+		send->inputItem = obs_scene_add(obs_scene_from_source(input->source()), send->source);
 		send->item = obs_scene_add(scene_, send->source);
+		obs_sceneitem_set_visible(send->item, !input->isAfv());
 		obs_source_add_audio_capture_callback(send->content, &AudioMixer::sendAudio, send.get());
 		pair[i] = std::move(send);
 	}
@@ -278,6 +283,8 @@ void AudioMixer::removeSends(Input *input)
 		obs_source_remove_audio_capture_callback(send->content, &AudioMixer::sendAudio, send.get());
 		if (send->item)
 			obs_sceneitem_remove(send->item);
+		if (send->inputItem)
+			obs_sceneitem_remove(send->inputItem);
 	}
 	sends_.erase(it);
 }
@@ -293,6 +300,8 @@ void AudioMixer::syncSends(Input *input)
 		if (!send)
 			continue;
 		send->open = (input->buses() & bits[i]) != 0;
+		if (send->item)
+			obs_sceneitem_set_visible(send->item, !input->isAfv());
 		obs_source_set_volume(send->source, input->volume() * busVolume_[i + 1]);
 	}
 }
@@ -301,8 +310,8 @@ void AudioMixer::syncSends(Input *input)
 void AudioMixer::sendAudio(void *param, obs_source_t *, const struct audio_data *data, bool muted)
 {
 	auto *send = static_cast<BusSend *>(param);
-	// 음소거, 버스 버튼 꺼짐, 또는 입력이 지금 믹스에 없음(AFV 켜짐 + 프로그램·오버레이에 없음)이면 보내지 않는다
-	if (muted || !send->open.load() || !obs_source_active(send->content) || !data)
+	// 음소거, 버스 버튼 꺼짐이면 보내지 않는다. 믹스에 들어갈지(AFV·전환 페이드)는 장면 항목을 따라 libobs가 정한다
+	if (muted || !send->open.load() || !data)
 		return;
 	obs_source_audio out = {};
 	for (size_t c = 0; c < MAX_AV_PLANES; ++c)

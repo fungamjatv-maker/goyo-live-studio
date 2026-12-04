@@ -63,6 +63,9 @@ public:
 	void runBusTest(int seconds);
 	// 시험용 (--bus-out-test): BUS A를 기본 출력 장치로 -50 dB로 내보내 seconds초 동안 재생량·피크·끊김을 잰다 (앱 설정은 바꾸지 않음)
 	void runBusOutputTest(int seconds);
+	// 시험용 (--bus-fade-test): BUS A가 켜진 첫 입력을 AFV로 두고 페이드 전환·FTB·오버레이를 durationMs로 실행하며
+	// MASTER·BUS A 레벨을 0.1초마다 잰다 (둘이 같은 곡선으로 페이드되는지)
+	void runBusFadeTest(int durationMs);
 
 protected:
 	void closeEvent(QCloseEvent *event) override;
