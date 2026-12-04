@@ -170,6 +170,7 @@ Input::Input(int number, std::string name, Kind kind, obs_source_t *content)
 	: number_(number),
 	  name_(std::move(name)),
 	  kind_(kind),
+	  iso_(defaultIso(kind)),
 	  afv_(defaultAfv(kind)),
 	  content_(content)
 {

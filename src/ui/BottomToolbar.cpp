@@ -18,35 +18,6 @@ namespace {
 
 using Kind = core::Input::Kind;
 
-// 아직 없는 기능 자리 (vMix 배치: 톱니 + 버튼, 흐리게)
-QWidget *toolGroup(QWidget *parent, const QIcon &icon, const QString &text, const QString &tooltip, bool gear,
-		   bool = false)
-{
-	auto *box = new QWidget(parent);
-	box->setObjectName(QStringLiteral("ToolGroup"));
-	box->setAttribute(Qt::WA_StyledBackground);
-	auto *l = new QHBoxLayout(box);
-	l->setContentsMargins(0, 0, 0, 0);
-	l->setSpacing(0);
-	if (gear) {
-		auto *g = new QToolButton(box);
-		g->setProperty("role", "toolGear");
-		g->setIcon(theme::icon(QStringLiteral("gear"), QColor(0x70, 0x70, 0x70)));
-		g->setIconSize(QSize(13, 13));
-		g->setEnabled(false);
-		l->addWidget(g);
-	}
-	auto *b = new QPushButton(icon, text, box);
-	b->setProperty("role", "tool");
-	b->setIconSize(QSize(14, 14));
-	b->setToolTip(tooltip);
-	b->setEnabled(false);
-	l->addWidget(b, 1);
-	box->setEnabled(false);
-	box->setToolTip(tooltip);
-	return box;
-}
-
 // 동작하는 툴바 항목: 버튼 [+ ▼] + 톱니
 QWidget *activeGroup(QWidget *parent, const QIcon &icon, const QString &text, QPushButton *&button, QToolButton *&gear,
 		     QToolButton **drop = nullptr)
@@ -97,6 +68,13 @@ void BottomToolbar::setRecordState(const QString &text, const QString &tone, con
 	record_->setText(text);
 	record_->setToolTip(tooltip);
 	setTone(record_, tone);
+}
+
+void BottomToolbar::setIsoState(const QString &text, const QString &tone, const QString &tooltip)
+{
+	iso_->setText(text);
+	iso_->setToolTip(tooltip);
+	setTone(iso_, tone);
 }
 
 void BottomToolbar::setMacroState(const QString &text, const QString &tone, const QString &tooltip)
@@ -213,8 +191,13 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	streamGear->setToolTip(QStringLiteral("송출 설정"));
 	connect(stream_, &QPushButton::clicked, this, &BottomToolbar::streamClicked);
 	connect(streamGear, &QToolButton::clicked, this, &BottomToolbar::streamSettingsRequested);
-	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("camera")), QStringLiteral("개별 녹화"),
-			       QStringLiteral("개별 녹화 (확장 기능, 이후 단계)"), true), 1);
+	// ---- 개별 녹화 (ISO, D-048): 누르면 고른 입력을 모두 따로 녹화·정지, 톱니로 입력 고르기 ----
+	QToolButton *isoGear = nullptr;
+	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("camera")), QStringLiteral("개별 녹화"), iso_, isoGear), 1);
+	iso_->setObjectName(QStringLiteral("IsoButton"));
+	isoGear->setToolTip(QStringLiteral("개별 녹화 설정 (녹화할 입력 고르기)"));
+	connect(iso_, &QPushButton::clicked, this, &BottomToolbar::isoClicked);
+	connect(isoGear, &QToolButton::clicked, this, &BottomToolbar::isoSettingsRequested);
 	// ---- 플레이리스트 (9단계): 누르면 시작·정지, 톱니로 플레이리스트 창 ----
 	QToolButton *playlistGear = nullptr;
 	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("playlist")), QStringLiteral("플레이리스트"), playlist_,
@@ -224,8 +207,6 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	playlistGear->setToolTip(QStringLiteral("플레이리스트 창"));
 	connect(playlist_, &QPushButton::clicked, this, &BottomToolbar::playlistClicked);
 	connect(playlistGear, &QToolButton::clicked, this, &BottomToolbar::playlistSettingsRequested);
-	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("replay")), QStringLiteral("리플레이"),
-			       QStringLiteral("리플레이 (확장 기능, 이후 단계)"), true), 1);
 	// ---- 타이틀 (8단계): 누르면 자막 편집, ▼ 자막 입력 목록·새 자막 ----
 	QToolButton *titleGear = nullptr;
 	QToolButton *titleDrop = nullptr;

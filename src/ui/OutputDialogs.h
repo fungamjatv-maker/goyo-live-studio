@@ -3,6 +3,7 @@
 // - ChannelDialog: 송출 채널 하나 (플랫폼, 이름, 서버 주소, 스트림 키). 키는 키체인/자격 증명 관리자에만 저장
 // - StreamSettingsDialog: 모든 채널이 함께 쓰는 인코더 비트레이트
 // - RecordSettingsDialog: 녹화 폴더, 형식(MP4/MKV), 품질
+// - IsoDialog: 개별 녹화(ISO) 할 입력 고르기, 지난 개별 녹화 파일 (D-048)
 // - ExternalOutputDialog: 외부 출력 (전체화면 화면 선택, DeckLink 장치·모드·키어, NDI 이름) (7단계, D-028·D-029)
 #pragma once
 
@@ -22,6 +23,7 @@ class QSpinBox;
 namespace goyo::core {
 class Outputs;
 class ExternalOutputs;
+class Studio;
 }
 
 namespace goyo::ui {
@@ -102,6 +104,22 @@ private:
 	QComboBox *keyer_ = nullptr;
 	QCheckBox *ndi_ = nullptr;
 	QLineEdit *ndiName_ = nullptr;
+};
+
+// ---- 개별 녹화(ISO) 설정 (D-048) ----
+class IsoDialog : public QDialog {
+	Q_OBJECT
+
+public:
+	IsoDialog(core::Studio &studio, QWidget *parent = nullptr);
+	void accept() override;
+
+signals:
+	void recordSettingsRequested();
+
+private:
+	core::Studio &studio_;
+	std::vector<std::pair<int, QCheckBox *>> boxes_; // 입력 번호, 체크 상자
 };
 
 } // namespace goyo::ui

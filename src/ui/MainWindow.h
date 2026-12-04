@@ -55,6 +55,8 @@ public:
 
 	// 시험용 (--record-for): 녹화를 seconds초 한 뒤 멈추고 앱을 종료한다
 	void startRecordingForTest(int seconds);
+	// 시험용: 개별 녹화를 seconds초 하고 파일이 마무리되면 종료 (--iso-for, D-048)
+	void startIsoForTest(int seconds);
 	// --update-test: dialog = 창을 열어 확인, install = 새 버전을 바로 내려받아 설치, rollback = 이전 버전으로
 	void runUpdateTest(const QString &mode);
 	// 시험용 (--external-test): 외부 출력을 켜고 seconds초 뒤 끄고 앱을 종료한다
@@ -110,6 +112,8 @@ private:
 	void toggleRecording();
 	void toggleStreaming();
 	void editRecordSettings();
+	void toggleIso();
+	void editIsoSettings();
 	void fillStreamMenu(QMenu *menu);
 	void refreshOutputs();
 
@@ -189,6 +193,7 @@ private:
 	QList<QShortcut *> macroShortcuts_;
 	QString macroShortcutKeys_; // 지금 등록된 단축키 (바뀌었을 때만 다시 등록)
 	int lastRecordState_ = 0;
+	int lastIsoState_ = 0;
 	QPointer<ProjectorWindow> externalProjector_; // 외부 출력 버튼이 띄운 프로그램 창
 	QList<QPointer<ProjectorWindow>> projectors_;  // 모든 외부 모니터 창
 

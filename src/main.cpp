@@ -67,7 +67,8 @@ int main(int argc, char *argv[])
 			    args[i] == QLatin1String("--playlist-test") || args[i] == QLatin1String("--macro-test") ||
 			    args[i] == QLatin1String("--bus-test") || args[i] == QLatin1String("--bus-out-test") ||
 			    args[i] == QLatin1String("--bus-fade-test") || args[i] == QLatin1String("--headphone-test") ||
-			    args[i] == QLatin1String("--window-rect") || args[i] == QLatin1String("--update-test")) {
+			    args[i] == QLatin1String("--window-rect") || args[i] == QLatin1String("--update-test") ||
+			    args[i] == QLatin1String("--iso-for")) {
 				++i; // 값 건너뛰기
 				continue;
 			}
@@ -87,6 +88,11 @@ int main(int argc, char *argv[])
 		if (const int idx = args.indexOf(QStringLiteral("--update-test")); idx > 0 && idx + 1 < args.size()) {
 			const QString mode = args[idx + 1];
 			QTimer::singleShot(1500, &window, [&window, mode]() { window.runUpdateTest(mode); });
+		}
+		// --iso-for <초>: 창이 뜨고 2초 뒤 개별 녹화를 시작해 정한 시간 뒤 멈추고 종료 (D-048 시험)
+		if (const int idx = args.indexOf(QStringLiteral("--iso-for")); idx > 0 && idx + 1 < args.size()) {
+			const int seconds = std::max(1, args[idx + 1].toInt());
+			QTimer::singleShot(2000, &window, [&window, seconds]() { window.startIsoForTest(seconds); });
 		}
 		// --record-for <초>: 창이 뜨고 2초 뒤 녹화를 시작해 정한 시간 뒤 멈추고 종료 (싱크 측정 등 자동 시험용)
 		if (const int idx = args.indexOf(QStringLiteral("--record-for")); idx > 0 && idx + 1 < args.size()) {

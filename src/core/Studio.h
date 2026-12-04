@@ -43,6 +43,9 @@ public:
 	// 입력 순서 변경 (vMix처럼 번호 = 위치이므로 번호도 다시 매겨진다). index는 0부터
 	void moveInput(Input *input, int index);
 	void setFavorite(Input *input, bool favorite);
+	// 개별 녹화(ISO) 대상 켜기·끄기, 고른 입력 모두 개별 녹화 시작 (D-048). 멈추기는 outputs().stopIso()
+	void setIso(Input *input, bool iso);
+	bool startIsoRecording(std::string &error);
 	// vMix식 분류 색 지정 (입력 창 색 탭)
 	void setColorTag(Input *input, Input::ColorTag tag);
 	// vMix "Input Categories": 분류 색마다 사용자가 붙이는 이름 (빈 문자열 = 이름 없음, 색만 표시)

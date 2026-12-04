@@ -69,6 +69,7 @@ void Studio::removeInput(Input *input)
 		return;
 	if (onInputRemoving)
 		onInputRemoving(input);
+	outputs_->stopIsoFor(input->source()); // 이 입력의 개별 녹화를 멈추고 뷰를 정리 (D-048)
 	playlist_->forgetInput(input);
 	macros_->forgetInput(input);
 	overlays_->forgetInput(input);
@@ -77,6 +78,23 @@ void Studio::removeInput(Input *input)
 	blog(LOG_INFO, "[studio] 입력 삭제: %d '%s'", input->number(), input->name().c_str());
 	inputs_.erase(it);
 	renumber();
+	notifyInputs();
+}
+
+bool Studio::startIsoRecording(std::string &error)
+{
+	std::vector<Outputs::IsoTarget> targets;
+	for (const auto &in : inputs_)
+		if (in->isIso())
+			targets.push_back({in->number(), in->name(), in->source()});
+	return outputs_->startIso(targets, error);
+}
+
+void Studio::setIso(Input *input, bool iso)
+{
+	if (!input || input->isIso() == iso)
+		return;
+	input->setIso(iso);
 	notifyInputs();
 }
 
@@ -295,6 +313,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 		obs_data_set_string(item, "name", in->name().c_str());
 		obs_data_set_string(item, "kind", Input::kindKey(in->kind()));
 		obs_data_set_bool(item, "favorite", in->isFavorite());
+		obs_data_set_bool(item, "iso", in->isIso());
 		obs_data_set_string(item, "color", Input::colorTagKey(in->colorTag()));
 		obs_data_set_double(item, "volume", in->volume());
 		obs_data_set_bool(item, "muted", in->isMuted());
@@ -460,6 +479,9 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 			continue;
 		}
 		input->setFavorite(obs_data_get_bool(item, "favorite"));
+		// 개별 녹화 대상 (D-048). 예전 프로젝트에는 없으므로 종류별 기본값
+		obs_data_set_default_bool(item, "iso", Input::defaultIso(kind));
+		input->setIso(obs_data_get_bool(item, "iso"));
 		input->setColorTag(Input::colorTagFromKey(obs_data_get_string(item, "color")));
 		obs_data_set_default_double(item, "volume", 1.0);
 		input->setVolume(float(obs_data_get_double(item, "volume")));

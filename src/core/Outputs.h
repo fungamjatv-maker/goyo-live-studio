@@ -7,6 +7,8 @@
 // - 하드웨어 영상 인코더 자동 선택 (Mac VideoToolbox, Windows NVENC/AMF/QSV, 없으면 x264)
 // - 오디오는 MASTER 버스 = 트랙 1 (믹서 0)
 // - 스트림 키는 SecretStore(키체인/자격 증명 관리자)에만 저장
+// - 개별 녹화(ISO, D-048): 고른 입력마다 libobs 뷰(obs_view_add2)로 따로 그려 파일 하나씩.
+//   OBS 프론트엔드의 가상 카메라 "소스 출력"과 같은 방식 (뷰 만들기 → 인코더 → 출력, 끝나면 반대 순서로 해제)
 // libobs 시그널은 출력 스레드에서 오므로 MainThreadPoster로 메인 스레드에 넘겨 상태를 바꾼다.
 // 모든 공개 함수는 메인 스레드에서 호출한다.
 #pragma once
@@ -98,6 +100,32 @@ public:
 	bool setRecordSettings(const RecordSettings &settings); // 녹화 중이면 false
 	std::string recordFolder() const; // 실제 쓰는 폴더 (기본값 반영)
 
+	// ---- 개별 녹화 (ISO, D-048) ----
+	// 녹화할 입력 하나 (source = 입력의 장면 소스, 빌린 포인터: 시작할 때 참조를 하나 잡는다)
+	struct IsoTarget {
+		int number = 0;
+		std::string name;
+		obs_source_t *source = nullptr;
+	};
+	struct IsoStatus {
+		int number = 0;
+		std::string name;
+		std::string path;
+		State state = State::Idle;
+		std::string error;
+	};
+	// 고른 입력을 모두 같은 순간에 시작. 녹화 폴더·형식·품질은 녹화 설정을 따른다. 하나라도 시작하면 true
+	bool startIso(const std::vector<IsoTarget> &targets, std::string &error);
+	void stopIso();
+	// 입력을 지울 때: 그 입력의 개별 녹화만 멈추고 뷰를 정리 (파일은 거기까지 남는다)
+	void stopIsoFor(obs_source_t *source);
+	// 전체 상태: 하나라도 녹화 중이면 Live, 시작 중이면 Starting, 멈추는 중이면 Stopping, 모두 끝났으면 Idle(오류가 있으면 Error)
+	State isoState() const;
+	bool isIsoRecording() const;
+	std::vector<IsoStatus> isoStatus() const;
+	int64_t isoStartedNs() const { return isoStartedNs_; }
+	const std::string &isoError() const { return isoError_; }
+
 	// 앱 종료: 모든 출력을 바로 멈춘다 (OBS 프론트엔드 종료와 같이 force stop)
 	void shutdown();
 
@@ -123,6 +151,7 @@ public:
 private:
 	struct Live;     // 채널별 libobs 출력·서비스·시그널
 	struct Recorder; // 녹화 출력·시그널
+	struct Iso;      // 개별 녹화 하나 (뷰·인코더·출력·시그널)
 
 	bool ensureStreamEncoders(std::string &error);
 	bool ensureRecordEncoders(std::string &error);
@@ -147,6 +176,12 @@ private:
 	std::string recordPath_;
 	std::string recordError_;
 	int64_t recordStartedNs_ = 0;
+
+	std::vector<std::unique_ptr<Iso>> isos_;
+	int64_t isoStartedNs_ = 0;
+	std::string isoError_;
+	void onIsoState(Iso *iso, State state, const std::string &error);
+	void reapIsos(); // 끝난 개별 녹화의 출력·인코더·뷰 해제
 };
 
 } // namespace goyo::core

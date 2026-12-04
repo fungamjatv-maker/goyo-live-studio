@@ -326,6 +326,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(toolbar, &BottomToolbar::addInputRequested, this, &MainWindow::addInput);
 	connect(toolbar, &BottomToolbar::recordClicked, this, &MainWindow::toggleRecording);
 	connect(toolbar, &BottomToolbar::recordSettingsRequested, this, &MainWindow::editRecordSettings);
+	connect(toolbar, &BottomToolbar::isoClicked, this, &MainWindow::toggleIso);
+	connect(toolbar, &BottomToolbar::isoSettingsRequested, this, &MainWindow::editIsoSettings);
 	connect(toolbar, &BottomToolbar::streamClicked, this, &MainWindow::toggleStreaming);
 	connect(toolbar, &BottomToolbar::streamSettingsRequested, this, [this]() { mixer_->channelList()->editStreamSettings(); });
 	connect(toolbar->streamMenu(), &QMenu::aboutToShow, this, [this]() { fillStreamMenu(toolbar_->streamMenu()); });
@@ -769,7 +771,7 @@ bool MainWindow::readyToQuitForUpdate()
 {
 	// 방송·녹화 중에는 설치하지 않는다 (앱이 다시 시작되므로 끊김)
 	core::Outputs &out = studio_->outputs();
-	if (out.isStreaming() || out.isRecording()) {
+	if (out.isStreaming() || out.isRecording() || out.isIsoRecording()) {
 		QMessageBox::warning(this, QStringLiteral("업데이트"),
 				     QStringLiteral("방송 송출·녹화 중에는 설치할 수 없습니다.\n멈춘 뒤 다시 하세요."));
 		return false;
@@ -844,10 +846,11 @@ void MainWindow::closeEvent(QCloseEvent *event)
 	}
 	// OBS 프론트엔드처럼 출력이 동작 중이면 먼저 확인한다 (종료하면 모두 멈춤)
 	core::Outputs &out = studio_->outputs();
-	if (out.isStreaming() || out.isRecording()) {
-		const QString what = out.isStreaming() && out.isRecording() ? QStringLiteral("방송 송출과 녹화가")
-				     : out.isStreaming()			    ? QStringLiteral("방송 송출이")
-										    : QStringLiteral("녹화가");
+	const bool anyRecording = out.isRecording() || out.isIsoRecording();
+	if (out.isStreaming() || anyRecording) {
+		const QString what = out.isStreaming() && anyRecording ? QStringLiteral("방송 송출과 녹화가")
+				     : out.isStreaming()		       ? QStringLiteral("방송 송출이")
+									       : QStringLiteral("녹화가");
 		if (!askConfirm(this, QStringLiteral("종료"),
 				QStringLiteral("%1 진행 중입니다.\n종료하면 모두 멈춥니다. 종료할까요?").arg(what),
 				QStringLiteral("종료"))) {
@@ -1265,6 +1268,63 @@ void MainWindow::toggleRecording()
 		QMessageBox::warning(this, QStringLiteral("녹화"), QString::fromStdString(error));
 }
 
+void MainWindow::toggleIso()
+{
+	core::Outputs &out = studio_->outputs();
+	const auto st = out.isoState();
+	if (st == core::Outputs::State::Live || st == core::Outputs::State::Starting ||
+	    st == core::Outputs::State::Stopping) {
+		out.stopIso();
+		return;
+	}
+	std::string error;
+	const bool started = studio_->startIsoRecording(error);
+	if (!started && error.find("개별 녹화 ⚙") != std::string::npos) {
+		// 고른 입력이 없으면 바로 고르는 창
+		editIsoSettings();
+		return;
+	}
+	if (!error.empty())
+		QMessageBox::warning(this, QStringLiteral("개별 녹화"),
+				     started ? QStringLiteral("일부 입력을 녹화하지 못했습니다.\n\n%1").arg(QString::fromStdString(error))
+					     : QString::fromStdString(error));
+}
+
+void MainWindow::editIsoSettings()
+{
+	IsoDialog dialog(*studio_, this);
+	connect(&dialog, &IsoDialog::recordSettingsRequested, this, &MainWindow::editRecordSettings);
+	if (dialog.exec() == QDialog::Accepted)
+		setModified(true);
+}
+
+void MainWindow::startIsoForTest(int seconds)
+{
+	std::string error;
+	if (!studio_->startIsoRecording(error)) {
+		blog(LOG_ERROR, "[test] 개별 녹화 시작 실패: %s", error.c_str());
+		QApplication::exit(2);
+		return;
+	}
+	QTimer::singleShot(seconds * 1000, this, [this]() {
+		studio_->outputs().stopIso();
+		auto *wait = new QTimer(this);
+		wait->setInterval(200);
+		connect(wait, &QTimer::timeout, this, [this, wait]() {
+			const auto st = studio_->outputs().isoState();
+			if (st == core::Outputs::State::Idle || st == core::Outputs::State::Error) {
+				wait->stop();
+				setModified(false);
+				for (const auto &f : studio_->outputs().isoStatus())
+					blog(LOG_INFO, "[test] 개별 녹화 끝: %d %s (%s)", f.number, f.path.c_str(),
+					     core::Outputs::stateText(f.state));
+				QApplication::exit(st == core::Outputs::State::Idle ? 0 : 3);
+			}
+		});
+		wait->start();
+	});
+}
+
 void MainWindow::toggleStreaming()
 {
 	core::Outputs &out = studio_->outputs();
@@ -1303,6 +1363,9 @@ void MainWindow::fillStreamMenu(QMenu *menu)
 	const bool recording = out.isRecording() || out.recordingState() == State::Stopping;
 	menu->addAction(recording ? QStringLiteral("녹화 정지") : QStringLiteral("녹화 시작"), this,
 			&MainWindow::toggleRecording);
+	menu->addAction(out.isIsoRecording() || out.isoState() == State::Stopping ? QStringLiteral("개별 녹화 정지")
+										   : QStringLiteral("개별 녹화 시작"),
+			this, &MainWindow::toggleIso);
 	menu->addAction(out.isStreaming() ? QStringLiteral("방송 송출 정지 (모든 채널)") : QStringLiteral("방송 송출 시작"),
 			this, &MainWindow::toggleStreaming);
 	menu->addSeparator();
@@ -1336,6 +1399,7 @@ void MainWindow::fillStreamMenu(QMenu *menu)
 	menu->addAction(QStringLiteral("송출 채널 보기"), this, [this]() { mixer_->showChannelsTab(); });
 	menu->addAction(QStringLiteral("송출 설정…"), this, [this]() { mixer_->channelList()->editStreamSettings(); });
 	menu->addAction(QStringLiteral("녹화 설정…"), this, &MainWindow::editRecordSettings);
+	menu->addAction(QStringLiteral("개별 녹화 설정…"), this, &MainWindow::editIsoSettings);
 	menu->addAction(QStringLiteral("녹화 폴더 열기"), this, [this]() {
 		const QString folder = QString::fromStdString(studio_->outputs().recordFolder());
 		QDir().mkpath(folder);
@@ -1382,6 +1446,53 @@ void MainWindow::refreshOutputs()
 	if (rs == State::Idle && lastRecordState_ == int(State::Stopping) && !path.isEmpty())
 		blog(LOG_INFO, "[record] 저장됨: %s", out.recordingPath().c_str());
 	lastRecordState_ = int(rs);
+
+	// ---- 개별 녹화 버튼 (D-048): 녹화 중인 입력 수와 시간 ----
+	{
+		const State is = out.isoState();
+		const auto files = out.isoStatus();
+		int recording = 0;
+		QStringList names;
+		for (const auto &f : files)
+			if (f.state == State::Live) {
+				++recording;
+				names << QStringLiteral("%1 %2").arg(f.number).arg(QString::fromStdString(f.name));
+			}
+		int chosen = 0;
+		for (const auto &in : studio_->inputs())
+			if (in->isIso())
+				++chosen;
+		switch (is) {
+		case State::Live:
+			toolbar_->setIsoState(QStringLiteral("개별 녹화 %1  %2").arg(recording).arg(clockText(out.isoStartedNs())),
+					      QStringLiteral("live"),
+					      QStringLiteral("눌러서 개별 녹화 정지\n%1").arg(names.join(QLatin1Char('\n'))));
+			break;
+		case State::Starting:
+			toolbar_->setIsoState(QStringLiteral("개별 녹화 시작 중"), QStringLiteral("warn"), QString());
+			break;
+		case State::Stopping:
+			toolbar_->setIsoState(QStringLiteral("개별 녹화 마무리 중"), QStringLiteral("warn"), QString());
+			break;
+		default:
+			toolbar_->setIsoState(QStringLiteral("개별 녹화"), QString(),
+					      is == State::Error ? QStringLiteral("마지막 개별 녹화 오류:\n%1")
+									   .arg(QString::fromStdString(out.isoError()))
+					      : chosen ? QStringLiteral("눌러서 고른 입력 %1개를 따로 녹화 (%2)")
+								 .arg(chosen)
+								 .arg(QString::fromStdString(out.recordFolder()))
+						       : QStringLiteral("⚙에서 따로 녹화할 입력을 고르세요"));
+			break;
+		}
+		// 녹화 도중 오류로 멈춘 입력이 생기면 알린다 (시작 전 실패는 toggleIso가 알림)
+		if (is == State::Error && lastIsoState_ == int(State::Live))
+			QTimer::singleShot(0, this, [this]() {
+				QMessageBox::warning(this, QStringLiteral("개별 녹화"),
+						     QStringLiteral("개별 녹화가 멈췄습니다.\n%1")
+							     .arg(QString::fromStdString(studio_->outputs().isoError())));
+			});
+		lastIsoState_ = int(is);
+	}
 
 	// ---- 방송 송출 버튼: 송출 중 채널 수, 재접속 중이면 주황 ----
 	int live = 0, busy = 0, reconnecting = 0;

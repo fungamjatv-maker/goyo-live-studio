@@ -49,6 +49,12 @@ public:
 	void setColorTag(ColorTag tag) { colorTag_ = tag; }
 	bool isFavorite() const { return favorite_; }
 	void setFavorite(bool favorite) { favorite_ = favorite; }
+	// 개별 녹화(ISO) 대상인지 (D-048). 영상이 없는 오디오 입력은 대상이 아님
+	bool hasVideo() const { return kind_ != Kind::Audio; }
+	bool isIso() const { return iso_ && hasVideo(); }
+	void setIso(bool iso) { iso_ = iso; }
+	// 새 입력의 기본값: 카메라·화면·SRT 같은 실시간 입력은 켜짐 (나중에 다시 볼 수 없는 영상)
+	static bool defaultIso(Kind kind) { return kind == Kind::Camera || kind == Kind::Screen || kind == Kind::Srt; }
 
 	// 장면 소스: 프리뷰·프로그램·오버레이·썸네일이 그리는 대상 (빌린 포인터)
 	obs_source_t *source() const { return obs_scene_get_source(scene_); }
@@ -115,6 +121,7 @@ private:
 	std::string name_;
 	Kind kind_;
 	bool favorite_ = false;
+	bool iso_ = false;
 	ColorTag colorTag_ = ColorTag::None;
 	float fader_ = 1.0f;
 	float outputGain_ = 1.0f;

@@ -564,14 +564,20 @@ QToolButton[role="toolDrop"] {
 }
 QToolButton[role="toolDrop"]::menu-indicator { image: none; width: 0; }
 QPushButton#StreamButton { color: #e2e2e2; }
-QPushButton#RecordButton[tone="live"] { background-color: #b3261e; color: #ffffff; font-weight: 700; }
+QPushButton#RecordButton[tone="live"], QPushButton#IsoButton[tone="live"] { background-color: #b3261e; color: #ffffff; font-weight: 700; }
 QPushButton#StreamButton[tone="live"] { background-color: #b3261e; color: #ffffff; font-weight: 700; }
 QPushButton#ExternalButton[tone="live"], QPushButton#PlaylistButton[tone="live"], QPushButton#MacroButton[tone="live"] {
 	background-color: #1e9c3b; color: #ffffff; font-weight: 700;
 }
-QPushButton#RecordButton[tone="warn"], QPushButton#StreamButton[tone="warn"] {
+QPushButton#RecordButton[tone="warn"], QPushButton#StreamButton[tone="warn"], QPushButton#IsoButton[tone="warn"] {
 	background-color: #8a5a0c; color: #ffffff; font-weight: 700;
 }
+QScrollArea#IsoScroll { background-color: #181818; border: 1px solid #3a3a3a; border-radius: 3px; }
+QWidget#IsoInputs { background-color: #181818; }
+QWidget#IsoInputs QCheckBox { color: #e2e2e2; spacing: 8px; padding: 2px 0; }
+QWidget#IsoInputs QCheckBox::indicator { width: 14px; height: 14px; border: 1px solid #8a8a8a; border-radius: 3px; background-color: #262626; }
+QWidget#IsoInputs QCheckBox::indicator:checked { background-color: #b3261e; border-color: #e0574f; image: url(:/icons/check.svg); }
+QWidget#IsoInputs QCheckBox::indicator:hover { border-color: #c8c8c8; }
 QFrame#CategoryLine { background-color: #5c5c5c; border: none; }
 QFrame#CategoryLine[tag="red"] { background-color: #c0392b; }
 QFrame#CategoryLine[tag="green"] { background-color: #1e9c3b; }

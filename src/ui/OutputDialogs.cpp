@@ -3,6 +3,7 @@
 
 #include "core/ExternalOutputs.h"
 #include "core/Outputs.h"
+#include "core/Studio.h"
 #include "ui/ProjectorWindow.h"
 #include "ui/Theme.h"
 
@@ -12,7 +13,10 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDesktopServices>
 #include <QDir>
+#include <QFileInfo>
+#include <QUrl>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -21,6 +25,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QScrollArea>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
@@ -311,6 +316,102 @@ void RecordSettingsDialog::accept()
 		QMessageBox::warning(this, windowTitle(), QStringLiteral("녹화 중에는 바꿀 수 없습니다."));
 		return;
 	}
+	QDialog::accept();
+}
+
+// ---- 개별 녹화(ISO) 설정 (D-048) ----
+IsoDialog::IsoDialog(core::Studio &studio, QWidget *parent) : QDialog(parent), studio_(studio)
+{
+	setWindowTitle(QStringLiteral("개별 녹화 설정"));
+	setMinimumWidth(500);
+	core::Outputs &out = studio_.outputs();
+	auto *root = new QVBoxLayout(this);
+	root->setContentsMargins(16, 14, 16, 12);
+	root->setSpacing(10);
+	const QString format = out.recordSettings().format == "mkv" ? QStringLiteral("MKV") : QStringLiteral("MP4");
+	root->addWidget(helpLabel(QStringLiteral("고른 입력마다 영상을 파일 하나씩 따로 녹화합니다. 전환·오버레이 없이 입력 그대로이고, "
+						 "소리는 MASTER 버스입니다 (편집할 때 맞추기 쉽게 모든 파일이 같은 소리).\n"
+						 "폴더·형식·품질은 녹화 설정을 따릅니다: %1 · %2")
+					  .arg(QDir::toNativeSeparators(QString::fromStdString(out.recordFolder())), format),
+				  this));
+
+	// 영상이 있는 입력마다 체크 상자 (입력이 많으면 스크롤)
+	auto *scroll = new QScrollArea(this);
+	scroll->setObjectName(QStringLiteral("IsoScroll"));
+	scroll->setWidgetResizable(true);
+	scroll->setMinimumHeight(200);
+	auto *box = new QWidget(scroll);
+	box->setObjectName(QStringLiteral("IsoInputs"));
+	auto *boxLayout = new QVBoxLayout(box);
+	boxLayout->setContentsMargins(10, 8, 10, 8);
+	boxLayout->setSpacing(6);
+	for (const auto &in : studio_.inputs()) {
+		if (!in->hasVideo())
+			continue;
+		auto *check = new QCheckBox(
+			QStringLiteral("%1   %2").arg(in->number()).arg(QString::fromStdString(in->name())), box);
+		check->setChecked(in->isIso());
+		boxLayout->addWidget(check);
+		boxes_.push_back({in->number(), check});
+	}
+	if (boxes_.empty())
+		boxLayout->addWidget(helpLabel(QStringLiteral("영상이 있는 입력이 없습니다"), box));
+	boxLayout->addStretch(1);
+	scroll->setWidget(box);
+	root->addWidget(scroll, 1);
+
+	auto *row = new QHBoxLayout();
+	auto *all = new QPushButton(QStringLiteral("모두 고르기"), this);
+	auto *none = new QPushButton(QStringLiteral("모두 빼기"), this);
+	auto *settings = new QPushButton(QStringLiteral("녹화 설정…"), this);
+	auto *folder = new QPushButton(QStringLiteral("녹화 폴더 열기"), this);
+	auto setAll = [this](bool on) {
+		for (auto &b : boxes_)
+			b.second->setChecked(on);
+	};
+	connect(all, &QPushButton::clicked, this, [setAll]() { setAll(true); });
+	connect(none, &QPushButton::clicked, this, [setAll]() { setAll(false); });
+	connect(settings, &QPushButton::clicked, this, &IsoDialog::recordSettingsRequested);
+	connect(folder, &QPushButton::clicked, this, [&out]() {
+		const QString dir = QString::fromStdString(out.recordFolder());
+		QDir().mkpath(dir);
+		QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+	});
+	row->addWidget(all);
+	row->addWidget(none);
+	row->addStretch(1);
+	row->addWidget(settings);
+	row->addWidget(folder);
+	root->addLayout(row);
+
+	// 지금(또는 마지막) 개별 녹화 파일
+	const auto status = out.isoStatus();
+	if (!status.empty()) {
+		QStringList lines;
+		for (const auto &st : status) {
+			const QString file = QFileInfo(QString::fromStdString(st.path)).fileName();
+			lines << (st.state == core::Outputs::State::Error
+					  ? QStringLiteral("%1 %2: 오류 — %3")
+						    .arg(st.number)
+						    .arg(QString::fromStdString(st.name), QString::fromStdString(st.error))
+					  : QStringLiteral("%1 — %2").arg(file, QString::fromUtf8(core::Outputs::stateText(st.state))));
+		}
+		auto *files = helpLabel((out.isIsoRecording() ? QStringLiteral("녹화 중 (고른 입력은 다음 시작부터 바뀝니다):\n")
+							      : QStringLiteral("마지막 개별 녹화:\n")) +
+						lines.join(QLatin1Char('\n')),
+					this);
+		files->setTextInteractionFlags(Qt::TextSelectableByMouse);
+		root->addWidget(files);
+	}
+	root->addWidget(okCancel(this));
+}
+
+void IsoDialog::accept()
+{
+	for (const auto &b : boxes_)
+		for (const auto &in : studio_.inputs())
+			if (in->number() == b.first)
+				studio_.setIso(in.get(), b.second->isChecked());
 	QDialog::accept();
 }
 

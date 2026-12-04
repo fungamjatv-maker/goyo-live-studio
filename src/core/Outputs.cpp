@@ -270,6 +270,86 @@ struct Outputs::Recorder {
 	}
 };
 
+// 개별 녹화 하나 (D-048). 해제 순서는 OBS 프론트엔드 DestroyVirtualCamView와 같다:
+// 출력 → 인코더 → obs_view_remove → 소스 비우기 → obs_view_destroy (영상 믹스는 그래픽 스레드가 나중에 해제)
+struct Outputs::Iso {
+	Outputs *owner = nullptr;
+	uint64_t id = 0;
+	int number = 0;
+	std::string name;
+	std::string path;
+	OBSSourceAutoRelease source; // 시작할 때 잡은 참조 1개
+	obs_view_t *view = nullptr;
+	OBSEncoderAutoRelease video;
+	OBSEncoderAutoRelease audio;
+	OBSOutputAutoRelease output;
+	OBSSignal sigStart, sigStop, sigStopping;
+	State state = State::Idle;
+	std::string error;
+
+	~Iso() { destroy(); }
+
+	void destroy()
+	{
+		sigStart.Disconnect();
+		sigStop.Disconnect();
+		sigStopping.Disconnect();
+		if (output && obs_output_active(output))
+			obs_output_force_stop(output);
+		output = nullptr;
+		video = nullptr;
+		audio = nullptr;
+		if (view) {
+			obs_view_remove(view);
+			obs_view_set_source(view, 0, nullptr);
+			obs_view_destroy(view);
+			view = nullptr;
+		}
+		source = nullptr;
+	}
+
+	void connect()
+	{
+		signal_handler_t *sh = obs_output_get_signal_handler(output);
+		sigStart.Connect(sh, "start", &Iso::onStart, this);
+		sigStop.Connect(sh, "stop", &Iso::onStop, this);
+		sigStopping.Connect(sh, "stopping", &Iso::onStopping, this);
+	}
+	// 출력 스레드 → 메인 스레드 (id로 찾으므로 그 사이 지워졌으면 무시)
+	void post(State next, std::string err = {})
+	{
+		Outputs *o = owner;
+		std::weak_ptr<bool> alive = o->alive_;
+		const uint64_t key = id;
+		o->post_([o, alive, key, next, err = std::move(err)]() {
+			if (alive.expired())
+				return;
+			for (auto &iso : o->isos_)
+				if (iso->id == key) {
+					o->onIsoState(iso.get(), next, err);
+					return;
+				}
+		});
+	}
+	static void onStart(void *p, calldata_t *) { static_cast<Iso *>(p)->post(State::Live); }
+	static void onStopping(void *p, calldata_t *) { static_cast<Iso *>(p)->post(State::Stopping); }
+	static void onStop(void *p, calldata_t *cd)
+	{
+		auto *self = static_cast<Iso *>(p);
+		const long long code = calldata_int(cd, "code");
+		if (code == OBS_OUTPUT_SUCCESS) {
+			self->post(State::Idle);
+			return;
+		}
+		auto *out = static_cast<obs_output_t *>(calldata_ptr(cd, "output"));
+		const char *last = out ? obs_output_get_last_error(out) : nullptr;
+		std::string error = stopCodeText(code);
+		if (last && *last)
+			error += " — " + std::string(last);
+		self->post(State::Error, error);
+	}
+};
+
 // ---------------------------------------------------------------- 공통
 
 std::string Outputs::presetServer(const std::string &preset)
@@ -309,6 +389,7 @@ Outputs::~Outputs()
 	// 시그널을 끊고 출력을 해제한 뒤 인코더를 해제한다 (출력이 인코더 참조를 가짐)
 	lives_.clear();
 	recorder_.reset();
+	isos_.clear(); // 출력 → 인코더 → 뷰 순서로 해제 (Iso::destroy)
 }
 
 void Outputs::notify()
@@ -662,7 +743,8 @@ std::string Outputs::recordFolder() const
 
 bool Outputs::setRecordSettings(const RecordSettings &settings)
 {
-	if (isRecording() || recordState_ == State::Stopping)
+	// 개별 녹화도 같은 설정을 쓰므로 함께 막는다
+	if (isRecording() || recordState_ == State::Stopping || isIsoRecording() || isoState() == State::Stopping)
 		return false;
 	recordSettings_ = settings;
 	if (recordSettings_.format != "mkv")
@@ -773,6 +855,232 @@ void Outputs::stopRecording()
 		obs_output_stop(recorder_->output);
 }
 
+// ---------------------------------------------------------------- 개별 녹화 (ISO, D-048)
+
+namespace {
+
+// 파일 이름에 쓸 수 없는 글자를 바꾼다
+std::string safeFileName(const std::string &name)
+{
+	std::string out;
+	for (char c : name)
+		out += std::strchr("/\\:*?\"<>|", c) ? '_' : c;
+	return out.empty() ? std::string("입력") : out;
+}
+
+} // namespace
+
+bool Outputs::startIso(const std::vector<IsoTarget> &targets, std::string &error)
+{
+	if (isIsoRecording())
+		return true;
+	if (isoState() == State::Stopping) {
+		error = "개별 녹화를 멈추는 중입니다";
+		return false;
+	}
+	isos_.clear();
+	isoError_.clear();
+	isoStartedNs_ = 0;
+	if (targets.empty()) {
+		error = "개별 녹화할 입력이 없습니다. 개별 녹화 ⚙에서 입력을 고르세요";
+		return false;
+	}
+	const char *videoId = pickVideoEncoder();
+	const char *audioId = pickAudioEncoder();
+	if (!videoId || !audioId) {
+		error = "사용할 수 있는 인코더가 없습니다";
+		return false;
+	}
+	const std::string folder = recordFolder();
+	if (os_mkdirs(folder.c_str()) == MKDIR_ERROR) {
+		error = "녹화 폴더를 만들 수 없습니다: " + folder;
+		return false;
+	}
+	obs_video_info ovi = {};
+	if (!obs_get_video_info(&ovi)) {
+		error = "영상 설정을 읽을 수 없습니다";
+		return false;
+	}
+	char stamp[32];
+	const std::time_t now = std::time(nullptr);
+	std::strftime(stamp, sizeof(stamp), "%Y-%m-%d %H-%M-%S", std::localtime(&now));
+#ifdef _WIN32
+	const char sep = '\\';
+#else
+	const char sep = '/';
+#endif
+	const bool mkv = recordSettings_.format == "mkv";
+	const char *type = mkv ? "ffmpeg_muxer" : "mp4_output";
+	static uint64_t nextId = 1;
+
+	// 1) 모두 만든다 (뷰 → 인코더 → 출력)
+	std::string errors;
+	for (const IsoTarget &t : targets) {
+		auto iso = std::make_unique<Iso>();
+		iso->owner = this;
+		iso->id = nextId++;
+		iso->number = t.number;
+		iso->name = t.name;
+		iso->path = folder + sep + "GOYO " + stamp + " ISO " + std::to_string(t.number) + " " +
+			    safeFileName(t.name) + (mkv ? ".mkv" : ".mp4");
+		const std::string tag = std::to_string(iso->id);
+		auto fail = [&](const std::string &why) {
+			iso->state = State::Error;
+			iso->error = why;
+			errors += (errors.empty() ? "" : "\n") + std::to_string(t.number) + " " + t.name + ": " + why;
+		};
+		iso->source = obs_source_get_ref(t.source);
+		if (!iso->source) {
+			fail("입력이 없습니다");
+			isos_.push_back(std::move(iso));
+			continue;
+		}
+		iso->view = obs_view_create();
+		obs_view_set_source(iso->view, 0, iso->source);
+		video_t *video = obs_view_add2(iso->view, &ovi);
+		iso->video = obs_video_encoder_create(videoId, ("goyo_iso_video_" + tag).c_str(), nullptr, nullptr);
+		iso->audio = obs_audio_encoder_create(audioId, ("goyo_iso_audio_" + tag).c_str(), nullptr, 0, nullptr);
+		iso->output = obs_output_create(type, ("goyo_iso_" + tag).c_str(), nullptr, nullptr);
+		if (!video || !iso->video || !iso->audio || !iso->output) {
+			fail("녹화를 준비할 수 없습니다");
+			iso->destroy();
+			isos_.push_back(std::move(iso));
+			continue;
+		}
+		applyRecordVideoSettings(iso->video, recordSettings_.quality, streamSettings_.videoBitrate);
+		obs_encoder_set_video(iso->video, video);
+		applyAudioSettings(iso->audio, 192);
+		obs_encoder_set_audio(iso->audio, obs_get_audio()); // 트랙 1 = MASTER
+		OBSDataAutoRelease s = obs_data_create();
+		obs_data_set_string(s, "path", iso->path.c_str());
+		obs_output_update(iso->output, s);
+		obs_output_set_video_encoder(iso->output, iso->video);
+		obs_output_set_audio_encoder(iso->output, iso->audio, 0);
+		iso->connect();
+		isos_.push_back(std::move(iso));
+	}
+
+	// 2) 한꺼번에 시작 (파일들의 시작 시각을 맞춘다)
+	bool any = false;
+	for (auto &iso : isos_) {
+		if (!iso->output)
+			continue;
+		iso->state = State::Starting;
+		if (obs_output_start(iso->output)) {
+			any = true;
+			blog(LOG_INFO, "[iso] 시작: %d '%s' → %s", iso->number, iso->name.c_str(), iso->path.c_str());
+			continue;
+		}
+		const char *last = obs_output_get_last_error(iso->output);
+		const std::string why = "시작할 수 없습니다" + (last && *last ? " — " + std::string(last) : std::string());
+		iso->state = State::Error;
+		iso->error = why;
+		errors += (errors.empty() ? "" : "\n") + std::to_string(iso->number) + " " + iso->name + ": " + why;
+		iso->destroy();
+	}
+	if (!errors.empty())
+		blog(LOG_WARNING, "[iso] %s", errors.c_str());
+	isoError_ = errors;
+	error = errors;
+	notify();
+	return any;
+}
+
+void Outputs::stopIso()
+{
+	for (auto &iso : isos_) {
+		if (!iso->output)
+			continue;
+		if (iso->state == State::Stopping)
+			obs_output_force_stop(iso->output);
+		else if (iso->state == State::Live || iso->state == State::Starting)
+			obs_output_stop(iso->output);
+	}
+}
+
+void Outputs::stopIsoFor(obs_source_t *source)
+{
+	for (auto &iso : isos_) {
+		if (!source || iso->source.Get() != source || !iso->view)
+			continue;
+		// 입력이 곧 사라지므로 기다리지 않고 바로 멈추고 정리 (하이브리드 MP4/MKV는 강제 정지에도 파일 끝을 정리)
+		blog(LOG_INFO, "[iso] 입력 삭제로 멈춤: %d '%s'", iso->number, iso->name.c_str());
+		iso->destroy();
+		if (iso->state != State::Error)
+			iso->state = State::Idle;
+	}
+	notify();
+}
+
+void Outputs::onIsoState(Iso *iso, State state, const std::string &error)
+{
+	iso->state = state;
+	if (state == State::Error) {
+		iso->error = error;
+		isoError_ += (isoError_.empty() ? "" : "\n") + std::to_string(iso->number) + " " + iso->name + ": " + error;
+	}
+	if (state == State::Live && isoStartedNs_ == 0)
+		isoStartedNs_ = int64_t(os_gettime_ns());
+	blog(state == State::Error ? LOG_WARNING : LOG_INFO, "[iso] %d '%s' %s %s", iso->number, iso->name.c_str(),
+	     state == State::Live ? "녹화 중" : stateText(state), error.c_str());
+	if (state == State::Idle || state == State::Error)
+		reapIsos();
+	notify();
+}
+
+void Outputs::reapIsos()
+{
+	// 끝난 것만 해제 (상태·경로는 남겨 둔다: 화면에 결과를 보여 줌)
+	for (auto &iso : isos_)
+		if ((iso->state == State::Idle || iso->state == State::Error) && iso->view)
+			iso->destroy();
+}
+
+Outputs::State Outputs::isoState() const
+{
+	bool starting = false, stopping = false, live = false, failed = false;
+	for (const auto &iso : isos_) {
+		switch (iso->state) {
+		case State::Live:
+		case State::Reconnecting:
+			live = true;
+			break;
+		case State::Starting:
+			starting = true;
+			break;
+		case State::Stopping:
+			stopping = true;
+			break;
+		case State::Error:
+			failed = true;
+			break;
+		case State::Idle:
+			break;
+		}
+	}
+	if (stopping)
+		return State::Stopping;
+	if (live)
+		return State::Live;
+	if (starting)
+		return State::Starting;
+	return failed ? State::Error : State::Idle;
+}
+
+bool Outputs::isIsoRecording() const
+{
+	const State s = isoState();
+	return s == State::Live || s == State::Starting;
+}
+
+std::vector<Outputs::IsoStatus> Outputs::isoStatus() const
+{
+	std::vector<IsoStatus> out;
+	for (const auto &iso : isos_)
+		out.push_back({iso->number, iso->name, iso->path, iso->state, iso->error});
+	return out;
+}
+
 void Outputs::shutdown()
 {
 	for (auto &live : lives_)
@@ -782,6 +1090,9 @@ void Outputs::shutdown()
 	// 하이브리드 MP4/MKV는 강제 정지해도 파일 끝을 정리한다
 	if (recorder_ && recorder_->output && obs_output_active(recorder_->output))
 		obs_output_force_stop(recorder_->output);
+	for (auto &iso : isos_)
+		if (iso->output && obs_output_active(iso->output))
+			obs_output_force_stop(iso->output);
 }
 
 } // namespace goyo::core

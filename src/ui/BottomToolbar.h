@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 하단 툴바 (docs/design.png): 입력 추가 ▼, 녹화, 방송 송출 ▼, 외부 출력, 개별 녹화, 리플레이,
-// 플레이리스트, 타이틀, 매크로. 5단계: 녹화·방송 송출, 7단계: 외부 출력, 8단계: 타이틀(자막 템플릿), 9단계: 플레이리스트, 10단계: 매크로 동작. 나머지는 이후 단계.
+// 하단 툴바 (docs/design.png): 입력 추가 ▼, 녹화, 외부 출력, 방송 송출 ▼, 개별 녹화,
+// 플레이리스트, 타이틀, 매크로. 5단계: 녹화·방송 송출, 7단계: 외부 출력, 8단계: 타이틀(자막 템플릿), 9단계: 플레이리스트, 10단계: 매크로,
+// 개별 녹화(ISO, D-048). 리플레이는 만들지 않기로 해서 뺐다 (사용자 지시).
 #pragma once
 
 #include <QWidget>
@@ -28,6 +29,8 @@ public:
 	void setStreamState(const QString &text, const QString &tone, const QString &tooltip);
 	// 방송 송출 ▼ 메뉴 (MainWindow가 열 때마다 채널 목록으로 채운다)
 	QMenu *streamMenu() const { return streamMenu_; }
+	// 개별 녹화 버튼 표시. tone: "" / "live" / "warn"
+	void setIsoState(const QString &text, const QString &tone, const QString &tooltip);
 	// 외부 출력 버튼 표시. tone: "" / "live"
 	void setExternalState(const QString &text, const QString &tone, const QString &tooltip);
 	// 외부 출력 ▼ 메뉴 (MainWindow가 열 때마다 채운다)
@@ -46,6 +49,8 @@ signals:
 	void recordSettingsRequested();
 	void streamClicked();
 	void streamSettingsRequested();
+	void isoClicked();
+	void isoSettingsRequested();
 	void externalClicked();
 	void externalSettingsRequested();
 	void titleClicked();
@@ -59,6 +64,7 @@ private:
 	QPushButton *record_ = nullptr;
 	QPushButton *stream_ = nullptr;
 	QMenu *streamMenu_ = nullptr;
+	QPushButton *iso_ = nullptr;
 	QPushButton *external_ = nullptr;
 	QMenu *externalMenu_ = nullptr;
 	QMenu *titleMenu_ = nullptr;
