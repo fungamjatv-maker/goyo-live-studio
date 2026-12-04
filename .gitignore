@@ -3,3 +3,6 @@
 /build_*/
 .DS_Store
 *.xcuserstate
+
+# 릴리스 결과 (scripts/make-release.sh)
+/dist/

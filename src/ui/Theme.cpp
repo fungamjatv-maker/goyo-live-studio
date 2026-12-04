@@ -353,6 +353,14 @@ QPushButton[role="panelTab"] {
 }
 QPushButton[role="panelTab"]:hover { background-color: #303030; }
 QPushButton[role="panelTab"]:checked { background-color: #1e9c3b; color: #ffffff; }
+QToolButton[role="topMenu"][update="true"] { color: #5fe07c; }
+QTextBrowser#UpdateNotes {
+	background-color: #141414;
+	color: #e6e6e6;
+	border: 1px solid #333333;
+	font-size: 12px;
+	padding: 4px;
+}
 QToolButton#PanelPin {
 	min-width: 20px; max-width: 20px;
 	min-height: 20px; max-height: 20px;

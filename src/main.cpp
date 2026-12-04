@@ -67,7 +67,7 @@ int main(int argc, char *argv[])
 			    args[i] == QLatin1String("--playlist-test") || args[i] == QLatin1String("--macro-test") ||
 			    args[i] == QLatin1String("--bus-test") || args[i] == QLatin1String("--bus-out-test") ||
 			    args[i] == QLatin1String("--bus-fade-test") || args[i] == QLatin1String("--headphone-test") ||
-			    args[i] == QLatin1String("--window-rect")) {
+			    args[i] == QLatin1String("--window-rect") || args[i] == QLatin1String("--update-test")) {
 				++i; // 값 건너뛰기
 				continue;
 			}
@@ -82,6 +82,12 @@ int main(int argc, char *argv[])
 				window.setGeometry(v[0].toInt(), v[1].toInt(), v[2].toInt(), v[3].toInt());
 		}
 		window.show();
+		// --update-test <dialog|install|rollback>: 업데이트 창을 열어 바로 확인. install이면 새 버전을 내려받아 설치까지,
+		// rollback이면 보관된 이전 버전으로 되돌리기 (D-046 시험)
+		if (const int idx = args.indexOf(QStringLiteral("--update-test")); idx > 0 && idx + 1 < args.size()) {
+			const QString mode = args[idx + 1];
+			QTimer::singleShot(1500, &window, [&window, mode]() { window.runUpdateTest(mode); });
+		}
 		// --record-for <초>: 창이 뜨고 2초 뒤 녹화를 시작해 정한 시간 뒤 멈추고 종료 (싱크 측정 등 자동 시험용)
 		if (const int idx = args.indexOf(QStringLiteral("--record-for")); idx > 0 && idx + 1 < args.size()) {
 			const int seconds = std::max(1, args[idx + 1].toInt());

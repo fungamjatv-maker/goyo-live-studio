@@ -24,6 +24,8 @@ public:
 	QMenu *fullscreenMenu() const { return fullscreenMenu_; }
 	QMenu *settingsMenu() const { return settingsMenu_; }
 	QMenu *helpMenu() const { return helpMenu_; }
+	// 새 버전이 있으면 설정 버튼에 표시 (빈 값이면 지움)
+	void setUpdateBadge(const QString &version);
 
 signals:
 	void newRequested();
@@ -39,6 +41,7 @@ protected:
 private:
 	QMenu *fullscreenMenu_ = nullptr;
 	QMenu *settingsMenu_ = nullptr;
+	QToolButton *settingsButton_ = nullptr;
 	QMenu *helpMenu_ = nullptr;
 	QToolButton *project_ = nullptr;
 	QMenu *projectMenu_ = nullptr;

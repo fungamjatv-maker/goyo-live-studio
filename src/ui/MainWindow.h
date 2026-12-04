@@ -22,6 +22,7 @@ class QShortcut;
 class QTimer;
 
 namespace goyo::core {
+class Updater;
 class Performance;
 class Input;
 class Studio;
@@ -54,6 +55,8 @@ public:
 
 	// 시험용 (--record-for): 녹화를 seconds초 한 뒤 멈추고 앱을 종료한다
 	void startRecordingForTest(int seconds);
+	// --update-test: dialog = 창을 열어 확인, install = 새 버전을 바로 내려받아 설치, rollback = 이전 버전으로
+	void runUpdateTest(const QString &mode);
 	// 시험용 (--external-test): 외부 출력을 켜고 seconds초 뒤 끄고 앱을 종료한다
 	void startExternalForTest(int seconds);
 	// 시험용 (--title-editor-test): 첫 자막 입력의 편집 창을 열어 글자를 바꾸고 seconds초 뒤 취소하고 종료
@@ -139,6 +142,10 @@ private:
 	// 오디오 믹서 떼어 내기·제자리로 (remember: 다음 실행에도 그대로)
 	void setMixerDetached(bool detach, bool remember = true);
 	void setInputsDetached(bool detach, bool remember = true);
+	// 업데이트 (D-046): 창 열기, 설치·되돌리기 (출력·저장 확인 뒤 도우미 실행하고 종료)
+	void showUpdateDialog(bool checkNow, bool autoInstall = false);
+	void installUpdate(bool rollback);
+	bool readyToQuitForUpdate();
 	// 패널(입력·믹서)을 따로 된 창으로 옮기기 / 아래 줄로 되돌리기 (공통)
 	void undockPanel(QWidget *panel, QWidget *&window, const QString &title, const QString &geometryKey,
 			 const QSize &size, std::function<void(bool)> onDock);
@@ -166,6 +173,8 @@ private:
 	QWidget *monitorRow_ = nullptr;
 	QWidget *content_ = nullptr;
 	int inputRows_ = 1;
+	std::unique_ptr<core::Updater> updater_;
+	bool updateQuit_ = false; // 업데이트 설치로 종료 중 (다시 묻지 않음)
 	QWidget *mixerWindow_ = nullptr; // 떼어 낸 오디오 믹서 창 (D-042)
 	QWidget *inputsWindow_ = nullptr; // 떼어 낸 입력 창 (D-043)
 	BottomToolbar *toolbar_ = nullptr;

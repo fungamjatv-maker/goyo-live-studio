@@ -9,6 +9,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QStyle>
 #include <QToolButton>
 #include <QWindow>
 
@@ -92,7 +93,7 @@ TopBar::TopBar(QWidget *parent) : QWidget(parent)
 		return b;
 	};
 	menuButton(QStringLiteral("전체화면  ▾"), QStringLiteral("프로그램·프리뷰 화면을 모니터에 띄우기"), fullscreenMenu_);
-	menuButton(QStringLiteral("설정  ▾"), QStringLiteral("설정"), settingsMenu_);
+	settingsButton_ = menuButton(QStringLiteral("설정  ▾"), QStringLiteral("설정"), settingsMenu_);
 	menuButton(QStringLiteral("?"), QStringLiteral("도움말"), helpMenu_);
 
 	// ---- 창 제어 ----
@@ -147,6 +148,17 @@ void TopBar::mousePressEvent(QMouseEvent *event)
 	    (window()->windowFlags() & Qt::FramelessWindowHint))
 		window()->windowHandle()->startSystemMove();
 	QWidget::mousePressEvent(event);
+}
+
+void TopBar::setUpdateBadge(const QString &version)
+{
+	// 새 버전이 있으면 "설정 ●" (초록 점) + 툴팁
+	settingsButton_->setText(version.isEmpty() ? QStringLiteral("설정  ▾") : QStringLiteral("설정 ●  ▾"));
+	settingsButton_->setToolTip(version.isEmpty() ? QStringLiteral("설정")
+						      : QStringLiteral("설정 · 새 버전 %1이 있습니다 (설정 › 업데이트)").arg(version));
+	settingsButton_->setProperty("update", !version.isEmpty());
+	settingsButton_->style()->unpolish(settingsButton_);
+	settingsButton_->style()->polish(settingsButton_);
 }
 
 void TopBar::mouseDoubleClickEvent(QMouseEvent *event)

@@ -76,6 +76,7 @@ build/app/GoyoLiveStudio.app/Contents/MacOS/GoyoLiveStudio
 - 버스 장치 출력 확인: `GoyoLiveStudio <BUS A가 켜진 입력이 있는 프로젝트> --bus-out-test 5` (BUS A를 시스템 기본 출력으로 -50 dB로 내보내 재생 시간·끊김·피크를 로그에 남기고 종료, 앱 설정은 바꾸지 않음)
 - 버스 페이드 확인: `GoyoLiveStudio <BUS A가 켜진 입력이 있는 프로젝트> --bus-fade-test 1000` (그 입력을 AFV로 두고 페이드·FTB·컷·오버레이를 1000 ms로 실행하며 MASTER·BUS A 레벨을 0.1초마다 로그에 남기고 종료, 저장 안 함)
 - 헤드폰 확인: `GoyoLiveStudio <오디오 입력이 둘 있는 프로젝트(하나는 BUS A 켜짐)> --headphone-test 2` (헤드폰을 시스템 기본 출력으로 -50 dB 이하로 내보내며 헤드폰 볼륨·마스터·솔로 단계마다 레벨을 로그에 남기고 종료, 앱 설정은 바꾸지 않음)
+- 업데이트 확인: `GoyoLiveStudio <프로젝트> --update-test dialog|install|rollback` (설정의 업데이트 주소로 확인. install은 새 버전을 내려받아 바꿔 끼우고 다시 실행, rollback은 보관된 이전 버전으로. 실제 앱이 바뀌므로 복사본으로 시험할 것, docs/UPDATE.md)
 - 화면 캡처 비교: `GoyoLiveStudio <프로젝트> --window-rect 40,80,1672,941` (창 위치·크기 고정)
 - NDI 수신 확인 도구: `clang++ -std=c++17 -O2 -I external/ndi/include scripts/ndi-check.cpp -o build/ndi-check` 후
   앱에서 NDI 출력을 켜고 `build/ndi-check GOYO 8` (해상도·fps·소리·싱크 표시)

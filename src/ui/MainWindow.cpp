@@ -21,6 +21,8 @@
 #include "ui/TitleEditor.h"
 #include "ui/TopBar.h"
 #include "ui/TransitionPanel.h"
+#include "ui/UpdateDialog.h"
+#include "core/Updater.h"
 
 #include <obs.h>
 
@@ -414,6 +416,11 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		m->addAction(QStringLiteral("입력 분류 이름…"), this, [this]() { inputs_->editCategories(0); });
 		m->addAction(QStringLiteral("플레이리스트…"), this, &MainWindow::showPlaylistWindow);
 		m->addAction(QStringLiteral("매크로…"), this, &MainWindow::showMacroWindow);
+		m->addSeparator();
+		const QString label = updater_->hasAvailable()
+					      ? QStringLiteral("업데이트… (새 버전 %1)").arg(updater_->lastInfo().version)
+					      : QStringLiteral("업데이트…");
+		m->addAction(label, this, [this]() { showUpdateDialog(false); });
 	});
 	connect(topBar_->helpMenu(), &QMenu::aboutToShow, this, [this]() {
 		QMenu *m = topBar_->helpMenu();
@@ -516,6 +523,38 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 
 	QSettings settings;
 	topBar_->setRecentProjects(settings.value(QLatin1String(kRecentKey)).toStringList());
+
+	// ---- 업데이트 (D-046) ----
+	updater_ = std::make_unique<core::Updater>();
+	updater_->onChecked = [this](bool ok, bool available, const QString &) {
+		const QString v = ok && available ? updater_->lastInfo().version : QString();
+		topBar_->setUpdateBadge(v == core::Updater::skippedVersion() ? QString() : v);
+	};
+	{
+		// 지난 실행에서 업데이트·되돌리기를 설치했으면 결과를 한 번 알린다
+		QString from, to;
+		bool ok = false;
+		core::Updater::takeInstallResult(&from, &to, &ok);
+		if (!from.isEmpty()) {
+			blog(ok ? LOG_INFO : LOG_WARNING, "[update] 설치 결과: %s → %s (%s)", qUtf8Printable(from),
+			     qUtf8Printable(to), ok ? "성공" : "실패");
+			QTimer::singleShot(800, this, [this, from, to, ok]() {
+				if (ok)
+					QMessageBox::information(this, QStringLiteral("업데이트"),
+								 QStringLiteral("업데이트를 마쳤습니다: %1 → %2").arg(from, to));
+				else
+					QMessageBox::warning(this, QStringLiteral("업데이트"),
+							     QStringLiteral("%1(으)로 바꾸지 못해 %2 버전 그대로입니다.\n"
+									    "기록: 도움말 › 로그 폴더 열기 › update.log")
+								     .arg(to, core::Updater::currentVersion()));
+			});
+		}
+	}
+	if (core::Updater::autoCheckDue())
+		QTimer::singleShot(5000, this, [this]() {
+			if (!updater_->busy())
+				updater_->check();
+		});
 
 	// ---- 시작 상태 ----
 	mixer_->restoreHeadphones();
@@ -691,6 +730,70 @@ void MainWindow::setInputsDetached(bool detach, bool remember)
 	updateLowerRow();
 }
 
+void MainWindow::runUpdateTest(const QString &mode)
+{
+	blog(LOG_INFO, "[update-test] %s: 현재 %s, 주소 %s, 이전 버전 %s", qUtf8Printable(mode),
+	     qUtf8Printable(core::Updater::currentVersion()), qUtf8Printable(core::Updater::feedUrl().toString()),
+	     qUtf8Printable(core::Updater::backupVersion()));
+	if (mode == QLatin1String("rollback"))
+		installUpdate(true);
+	else
+		showUpdateDialog(true, mode == QLatin1String("install"));
+}
+
+void MainWindow::showUpdateDialog(bool checkNow, bool autoInstall)
+{
+	UpdateDialog dialog(*updater_, this);
+	dialog.setAutoInstall(autoInstall);
+	connect(&dialog, &UpdateDialog::installRequested, this, [this, &dialog]() {
+		dialog.accept();
+		QMetaObject::invokeMethod(this, [this]() { installUpdate(false); }, Qt::QueuedConnection);
+	});
+	connect(&dialog, &UpdateDialog::rollbackRequested, this, [this, &dialog]() {
+		const QString to = core::Updater::backupVersion();
+		if (!askConfirm(&dialog, QStringLiteral("이전 버전으로 되돌리기"),
+				QStringLiteral("%1 버전으로 되돌립니다. 앱을 닫고 바꾼 뒤 다시 실행합니다.\n"
+					       "(지금 버전은 보관되어 다시 되돌릴 수 있습니다)")
+					.arg(to),
+				QStringLiteral("되돌리기")))
+			return;
+		dialog.accept();
+		QMetaObject::invokeMethod(this, [this]() { installUpdate(true); }, Qt::QueuedConnection);
+	});
+	if (checkNow)
+		QTimer::singleShot(0, &dialog, [&dialog]() { dialog.checkNow(); });
+	dialog.exec();
+}
+
+bool MainWindow::readyToQuitForUpdate()
+{
+	// 방송·녹화 중에는 설치하지 않는다 (앱이 다시 시작되므로 끊김)
+	core::Outputs &out = studio_->outputs();
+	if (out.isStreaming() || out.isRecording()) {
+		QMessageBox::warning(this, QStringLiteral("업데이트"),
+				     QStringLiteral("방송 송출·녹화 중에는 설치할 수 없습니다.\n멈춘 뒤 다시 하세요."));
+		return false;
+	}
+	// 저장하지 않은 프로젝트는 먼저 묻는다 (취소하면 설치 안 함)
+	return maybeSave();
+}
+
+void MainWindow::installUpdate(bool rollback)
+{
+	if (!readyToQuitForUpdate())
+		return;
+	QString error;
+	const bool ok = rollback ? core::Updater::launchRollback(projectPath_, &error)
+				 : updater_->launchInstaller(projectPath_, &error);
+	if (!ok) {
+		QMessageBox::warning(this, QStringLiteral("업데이트"), QStringLiteral("설치하지 못했습니다: %1").arg(error));
+		return;
+	}
+	// 도우미가 앱이 끝나기를 기다렸다가 바꿔 끼우고 다시 실행한다
+	updateQuit_ = true;
+	close();
+}
+
 MainWindow::~MainWindow()
 {
 	// 화면 위젯(obs_display, 볼륨미터)을 먼저 없애고, 그다음 입력·전환(libobs 소스)을 해제한다
@@ -729,6 +832,11 @@ MainWindow::~MainWindow()
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+	// 업데이트 설치로 종료할 때는 이미 확인했으므로 묻지 않는다
+	if (updateQuit_) {
+		event->accept();
+		return;
+	}
 	// 장시간 테스트 모드는 묻지 않고 닫는다 (출력은 종료하면서 멈춤)
 	if (soak_) {
 		event->accept();
