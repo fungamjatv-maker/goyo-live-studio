@@ -60,7 +60,7 @@ foreach(_d IN LISTS _dylibs)
 endforeach()
 
 # 4) Qt 프레임워크와 플랫폼 플러그인
-foreach(_fw QtCore QtGui QtWidgets QtDBus QtSvg)
+foreach(_fw QtCore QtGui QtWidgets QtDBus QtSvg QtMultimedia QtNetwork QtConcurrent)
   if(EXISTS "${QT_DEPS_DIR}/lib/${_fw}.framework")
     _sync("${QT_DEPS_DIR}/lib/${_fw}.framework" "${_frameworks}/")
   endif()
@@ -69,6 +69,9 @@ file(MAKE_DIRECTORY "${_plugins}/platforms" "${_plugins}/styles" "${_plugins}/im
 _sync("${QT_DEPS_DIR}/plugins/iconengines/libqsvgicon.dylib" "${_plugins}/iconengines/")
 _sync("${QT_DEPS_DIR}/plugins/platforms/libqcocoa.dylib" "${_plugins}/platforms/")
 _sync("${QT_DEPS_DIR}/plugins/styles/libqmacstyle.dylib" "${_plugins}/styles/")
+# Qt Multimedia 백엔드 (BUS A·B 장치 출력, D-038)
+file(MAKE_DIRECTORY "${_plugins}/multimedia")
+_sync("${QT_DEPS_DIR}/plugins/multimedia/libdarwinmediaplugin.dylib" "${_plugins}/multimedia/")
 foreach(_img libqsvg libqjpeg libqgif)
   if(EXISTS "${QT_DEPS_DIR}/plugins/imageformats/${_img}.dylib")
     _sync("${QT_DEPS_DIR}/plugins/imageformats/${_img}.dylib" "${_plugins}/imageformats/")

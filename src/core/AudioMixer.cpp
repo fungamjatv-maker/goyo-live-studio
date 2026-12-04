@@ -150,10 +150,15 @@ AudioMixer::AudioMixer()
 
 	for (size_t mix = 0; mix < size_t(kBusCount); ++mix)
 		obs_add_raw_audio_callback(mix, nullptr, &AudioMixer::rawAudio, this);
+	busOutputs_[0] = std::make_unique<BusOutput>(1);
+	busOutputs_[1] = std::make_unique<BusOutput>(2);
 }
 
 AudioMixer::~AudioMixer()
 {
+	// 장치 출력을 먼저 멈춘다 (트랙 콜백 해제)
+	for (auto &out : busOutputs_)
+		out.reset();
 	for (size_t mix = 0; mix < size_t(kBusCount); ++mix)
 		obs_remove_raw_audio_callback(mix, &AudioMixer::rawAudio, this);
 

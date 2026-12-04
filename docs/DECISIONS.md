@@ -469,3 +469,19 @@
 - 확인 (`--bus-test 2`, BGM 입력): BUS A -6 dB 단계에서 BUS A만 정확히 6.0 dB 내려감, 마스터 음소거 중에도 BUS A 그대로,
   BUS A 0 → 무음, 입력 음소거 → 둘 다 무음, 입력 페이더 -6 dB → 둘 다 6 dB 내려감, AFV 켬(프로그램에 없음) → 둘 다 무음,
   A 버튼 끔 → BUS A만 무음. MASTER와 BUS A의 차이 29.5 dB = 그 프로젝트의 마스터 페이더 값.
+
+## D-038 BUS A·B를 오디오 출력 장치로 내보내기
+- vMix Audio Outputs처럼 BUS A·B마다 출력 장치를 하나씩 고른다. BUS A·B 스트립 맨 아래 스피커 버튼(메뉴: 내보내지 않음 + 장치 목록).
+  켜져 있으면 초록. 장치 선택은 컴퓨터마다 다르므로 프로젝트가 아니라 앱 설정(`audio/busADeviceId` 등)에 저장, 시작할 때 다시 연다.
+- libobs에는 믹스 트랙을 장치로 보내는 기능이 없다 (모니터링은 소스 단위, 장치 하나). 그래서 `core/BusOutput`:
+  - `obs_add_raw_audio_callback(트랙)`으로 트랙 2(BUS A)·3(BUS B) 믹스를 받아 스테레오 인터리브로 링 버퍼(최대 200 ms)에 쌓고,
+  - Qt Multimedia `QAudioSink`의 콜백 방식(`start(QSpan<float>)`, Qt 6.11)으로 장치 스레드가 꺼내 간다.
+    40 ms 쌓인 뒤 재생을 시작하고, 모자라면 무음을 내며 다시 40 ms를 기다린다. 넘치면 오래된 것부터 버린다 (지연이 늘지 않게).
+  - 장치 형식은 libobs 출력과 같은 샘플레이트·float 스테레오. 장치가 지원하지 않으면 오류로 알리고 켜지 않는다.
+- Qt Multimedia를 고른 까닭: macOS·Windows를 한 코드로 처리하고 장치 목록·형식 처리를 Qt가 맡는다. core의 공개 헤더에는 Qt가 없고
+  `BusOutput.cpp`만 Qt6::Multimedia를 쓴다 (goyo-core에 PRIVATE 링크). 맥 번들에 QtMultimedia·QtNetwork·QtConcurrent와
+  `PlugIns/multimedia/libdarwinmediaplugin.dylib`를 넣는다. Windows 배포(Qt Multimedia 플러그인 복사)는 아직 확인 전.
+- 해제 순서: 트랙 콜백 해제 → QAudioSink 정지 → 링 해제. AudioMixer가 소멸할 때 가장 먼저 멈춘다.
+- 확인 (`--bus-out-test 5`, 시스템 기본 출력 = 외장 헤드폰, BUS A -50 dB로 거의 안 들리게): 5초 동안 장치가 5002 ms 재생,
+  끊김 2번(시작 직후 버퍼가 차기 전), 장치로 보낸 피크 -73.8 dBFS = BGM -23.8 dB + BUS A -50 dB.
+- 메뉴에서 장치를 고르는 클릭은 사람이 직접 확인 필요 (자동 클릭 도구가 팝업 메뉴를 열지 못함).

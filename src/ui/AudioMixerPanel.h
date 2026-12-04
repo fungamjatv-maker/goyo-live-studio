@@ -54,7 +54,7 @@ public:
 	void showChannelsTab();
 	ChannelList *channelList() const { return channelsFull_; }
 
-	// 헤드폰 장치를 앱 설정에서 다시 적용 (시작할 때)
+	// 헤드폰 장치·BUS A·B 출력 장치를 앱 설정에서 다시 적용 (시작할 때)
 	void restoreHeadphones();
 	// 헤드폰 장치 메뉴 채우기 ("사용 안 함" + 장치 목록). 메뉴 막대에서도 쓴다
 	void fillHeadphonesMenu(QMenu *menu);
@@ -73,6 +73,10 @@ private:
 	void updateHeadphonesButton();
 	// 헤드폰 볼륨 다이얼: 고른 헤드폰 장치의 볼륨을 다시 읽어 표시 (지원 안 하면 흐리게)
 	void updateHeadphoneKnob();
+	// BUS A·B 출력 장치 (bus 1 = A, 2 = B). interactive: 사용자가 고름 (실패하면 알림, 앱 설정에 저장)
+	void fillBusDeviceMenu(QMenu *menu, int bus);
+	bool setBusDevice(int bus, const QString &name, const QString &id, bool interactive);
+	void updateBusDeviceButton(int bus);
 	// MASTER "i": 샘플레이트·채널·마스터·싱크·헤드폰·입력·솔로 상태를 작은 창으로
 	void showAudioInfo(const QPoint &globalPos);
 	QString audioInfoText();
@@ -85,6 +89,7 @@ private:
 	BusStrip *buses_[3] = {};
 	QToolButton *headphones_ = nullptr;
 	QDial *hpKnob_ = nullptr;
+	QToolButton *busDevices_[2] = {};
 	QStackedWidget *pages_ = nullptr;
 	QButtonGroup *tabGroup_ = nullptr;
 	ChannelList *channelsFull_ = nullptr;

@@ -411,7 +411,7 @@ QToolButton[role="stripAudio"] { background-color: #7a2020; border-color: #a3303
 QToolButton[role="stripAudio"]:checked { background-color: #1f7a32; border-color: #2fa34a; }
 QFrame#AudioInfoPopup { background-color: #202020; border: 1px solid #4a4a4a; }
 QToolButton#AudioInfo { font-family: "Georgia", serif; font-style: italic; font-size: 12px; }
-QToolButton#Headphones[on="true"] { background-color: #1f7a32; border-color: #2fa34a; }
+QToolButton#BusDevice[on="true"], QToolButton#Headphones[on="true"] { background-color: #1f7a32; border-color: #2fa34a; }
 QPushButton[role="stripBus"] {
 	min-height: 19px;
 	max-height: 20px;

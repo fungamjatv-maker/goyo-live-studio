@@ -16,6 +16,8 @@
 // 모든 공개 함수는 메인 스레드에서 호출한다. 버스 미터 값은 오디오 스레드가 원자 변수에만 쓴다.
 #pragma once
 
+#include "core/BusOutput.h"
+
 #include <obs.hpp>
 
 #include <array>
@@ -76,6 +78,10 @@ public:
 	const std::string &monitoringDeviceId() const { return monitorId_; }
 	bool setMonitoringDevice(const std::string &name, const std::string &id);
 
+	// BUS A·B 출력 장치 (bus 1 = A, 2 = B). 장치 선택은 앱 설정에 저장 (UI가 맡음)
+	BusOutput &busOutput(int bus) { return *busOutputs_[bus == 2 ? 1 : 0]; }
+	const BusOutput &busOutput(int bus) const { return *busOutputs_[bus == 2 ? 1 : 0]; }
+
 	// 마지막 읽은 뒤의 버스(트랙) 최대 피크 dBFS를 돌려주고 초기화
 	void takeBusPeaks(int bus, float &leftDb, float &rightDb);
 
@@ -96,6 +102,7 @@ private:
 	std::map<Input *, OBSSourceAutoRelease> delays_; // 입력마다 오디오 지연 필터 (소유)
 	std::map<Input *, std::array<std::unique_ptr<BusSend>, 2>> sends_; // 입력마다 BUS A·B 보내기 (소유)
 	std::array<float, kBusCount> busVolume_ = {1.0f, 1.0f, 1.0f};
+	std::array<std::unique_ptr<BusOutput>, 2> busOutputs_;
 	float master_ = 1.0f;
 	bool masterMuted_ = false;
 	int syncOffsetMs_ = kDefaultSyncOffsetMs;

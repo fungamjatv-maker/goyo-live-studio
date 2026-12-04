@@ -65,7 +65,7 @@ int main(int argc, char *argv[])
 			if (args[i].startsWith(QLatin1String("--soak-")) || args[i] == QLatin1String("--record-for") ||
 			    args[i] == QLatin1String("--external-test") || args[i] == QLatin1String("--title-editor-test") ||
 			    args[i] == QLatin1String("--playlist-test") || args[i] == QLatin1String("--macro-test") ||
-			    args[i] == QLatin1String("--bus-test") ||
+			    args[i] == QLatin1String("--bus-test") || args[i] == QLatin1String("--bus-out-test") ||
 			    args[i] == QLatin1String("--window-rect")) {
 				++i; // 값 건너뛰기
 				continue;
@@ -112,6 +112,11 @@ int main(int argc, char *argv[])
 		if (const int idx = args.indexOf(QStringLiteral("--bus-test")); idx > 0 && idx + 1 < args.size()) {
 			const int seconds = std::max(2, args[idx + 1].toInt());
 			QTimer::singleShot(3000, &window, [&window, seconds]() { window.runBusTest(seconds); });
+		}
+		// --bus-out-test <초>: BUS A를 시스템 기본 출력으로 아주 작게(-50 dB) 내보내고, 장치가 받아 간 양·크기를 로그에 남기고 종료
+		if (const int idx = args.indexOf(QStringLiteral("--bus-out-test")); idx > 0 && idx + 1 < args.size()) {
+			const int seconds = std::max(2, args[idx + 1].toInt());
+			QTimer::singleShot(3000, &window, [&window, seconds]() { window.runBusOutputTest(seconds); });
 		}
 		// --crash-test: 크래시 로그가 남는지 확인하는 시험용 (3초 뒤 잘못된 메모리 접근)
 		if (args.contains(QStringLiteral("--crash-test")))

@@ -73,6 +73,7 @@ build/app/GoyoLiveStudio.app/Contents/MacOS/GoyoLiveStudio
 - 플레이리스트 확인: `GoyoLiveStudio <프로젝트> --playlist-test 25` (프로젝트의 플레이리스트, 없으면 모든 입력으로 반복 플레이리스트를 만들어 녹화하며 진행하고 종료)
 - 매크로 확인: `GoyoLiveStudio <매크로가 있는 프로젝트> --macro-test 14` (매크로 창을 띄우고 단축키가 있는 첫 매크로를 키 입력으로 실행, 끝에 `<프로젝트>.saved.goyo`로 저장하고 종료)
 - 버스 볼륨 확인: `GoyoLiveStudio <BUS A가 켜진 입력이 있는 프로젝트> --bus-test 2` (BUS A 볼륨·마스터 음소거·입력 음소거·페이더·AFV를 단계마다 바꾸며 트랙 1·2 최고 레벨을 로그에 남기고 종료, 저장 안 함)
+- 버스 장치 출력 확인: `GoyoLiveStudio <BUS A가 켜진 입력이 있는 프로젝트> --bus-out-test 5` (BUS A를 시스템 기본 출력으로 -50 dB로 내보내 재생 시간·끊김·피크를 로그에 남기고 종료, 앱 설정은 바꾸지 않음)
 - 화면 캡처 비교: `GoyoLiveStudio <프로젝트> --window-rect 40,80,1672,941` (창 위치·크기 고정)
 - NDI 수신 확인 도구: `clang++ -std=c++17 -O2 -I external/ndi/include scripts/ndi-check.cpp -o build/ndi-check` 후
   앱에서 NDI 출력을 켜고 `build/ndi-check GOYO 8` (해상도·fps·소리·싱크 표시)

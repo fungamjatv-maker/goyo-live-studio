@@ -61,6 +61,8 @@ public:
 	void runMacroForTest(int seconds);
 	// 시험용 (--bus-test): BUS A가 켜진 첫 입력만 남기고, 단계마다 seconds초씩 트랙 1(MASTER)·2(BUS A) 최고 레벨을 잰다
 	void runBusTest(int seconds);
+	// 시험용 (--bus-out-test): BUS A를 기본 출력 장치로 -50 dB로 내보내 seconds초 동안 재생량·피크·끊김을 잰다 (앱 설정은 바꾸지 않음)
+	void runBusOutputTest(int seconds);
 
 protected:
 	void closeEvent(QCloseEvent *event) override;

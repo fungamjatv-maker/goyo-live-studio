@@ -63,11 +63,16 @@ add_library(goyo-core STATIC
   src/core/VideoMonitor.cpp
   src/core/VideoMonitor.h
   src/core/DeviceVolume.h
+  src/core/BusOutput.cpp
+  src/core/BusOutput.h
 )
 target_include_directories(goyo-core PUBLIC src)
 # NDI SDK 헤더 (MIT, 런타임은 실행 중에 찾아 연다: D-029)
 target_include_directories(goyo-core PRIVATE external/ndi/include)
 target_link_libraries(goyo-core PUBLIC OBS::libobs)
+# BUS A·B 장치 출력만 Qt Multimedia를 쓴다 (D-038, 공개 헤더에는 Qt 없음)
+find_package(Qt6 REQUIRED COMPONENTS Multimedia)
+target_link_libraries(goyo-core PRIVATE Qt6::Multimedia)
 # 스트림 키 보관: macOS 키체인 / Windows 자격 증명 관리자 (D-025)
 if(APPLE)
   target_sources(goyo-core PRIVATE src/core/SecretStore_mac.cpp src/core/Performance_mac.cpp

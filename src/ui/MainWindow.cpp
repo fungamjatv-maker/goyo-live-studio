@@ -1712,4 +1712,28 @@ void MainWindow::runBusTest(int seconds)
 	(*run)();
 }
 
+void MainWindow::runBusOutputTest(int seconds)
+{
+	core::BusOutput &out = studio_->audio().busOutput(1);
+	for (const auto &d : core::BusOutput::devices())
+		blog(LOG_INFO, "[test] 출력 장치: %s", d.name.c_str());
+	studio_->setBusVolume(1, 0.00316f); // -50 dB: 들리지 않을 만큼 작게
+	std::string error;
+	if (!out.setDevice("시스템 기본 출력", "default", error)) {
+		blog(LOG_WARNING, "[test] 장치 열기 실패: %s", error.c_str());
+		QApplication::exit(1);
+		return;
+	}
+	out.takeOutputPeak();
+	QTimer::singleShot(seconds * 1000, this, [this, seconds]() {
+		core::BusOutput &o = studio_->audio().busOutput(1);
+		const float peak = o.takeOutputPeak();
+		blog(LOG_INFO, "[test] %d초 동안 장치 재생 %lld ms, 끊김 %zu번, 장치로 보낸 피크 %.1f dBFS (BUS A -50 dB)", seconds,
+		     o.playedMs(), o.underruns(), peak > 0.0f ? 20.0 * std::log10(double(peak)) : -100.0);
+		std::string e;
+		o.setDevice(std::string(), std::string(), e);
+		QApplication::exit(0);
+	});
+}
+
 } // namespace goyo::ui

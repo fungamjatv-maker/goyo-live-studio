@@ -16,6 +16,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QStackedWidget>
@@ -626,6 +627,19 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	});
 	buses_[0]->addBottomWidget(hpKnob_);
 	buses_[0]->finishBottom();
+	// BUS A·B: 아래 줄에 출력 장치 버튼 (vMix Audio Outputs)
+	for (int bus = 1; bus <= 2; ++bus) {
+		auto *b = squareButton(QString(), QStringLiteral("speaker"), "stripTool", QString(), buses_[bus]);
+		b->setObjectName(QStringLiteral("BusDevice"));
+		b->setFixedWidth(kBusStripWidth - 10);
+		b->setPopupMode(QToolButton::InstantPopup);
+		auto *menu = new QMenu(b);
+		connect(menu, &QMenu::aboutToShow, this, [this, menu, bus]() { fillBusDeviceMenu(menu, bus); });
+		b->setMenu(menu);
+		buses_[bus]->addBottomWidget(b);
+		busDevices_[bus - 1] = b;
+		updateBusDeviceButton(bus);
+	}
 
 	mixer->addSpacing(4);
 	mixer->addWidget(new SideLabel(QStringLiteral("입력"), mixerPage));
@@ -731,6 +745,17 @@ void AudioMixerPanel::tick()
 		emptyHint_->setGeometry(QRect(QPoint(0, 0), scroll_->viewport()->size()));
 }
 
+namespace {
+QString busKey(int bus, const char *what)
+{
+	return QStringLiteral("audio/bus%1%2").arg(bus == 1 ? QStringLiteral("A") : QStringLiteral("B"), QLatin1String(what));
+}
+QString busLabel(int bus)
+{
+	return bus == 1 ? QStringLiteral("BUS A") : QStringLiteral("BUS B");
+}
+} // namespace
+
 // ---------------------------------------------------------------- 오디오 상태 (MASTER "i")
 
 QString AudioMixerPanel::audioInfoText()
@@ -764,6 +789,12 @@ QString AudioMixerPanel::audioInfoText()
 					      : dbText(audio.masterVolume()));
 	html += row.arg(QStringLiteral("BUS A · B"),
 			QStringLiteral("%1 · %2").arg(dbText(audio.busVolume(1)), dbText(audio.busVolume(2))));
+	for (int bus = 1; bus <= 2; ++bus) {
+		const auto &out = audio.busOutput(bus);
+		html += row.arg(QStringLiteral("%1 장치").arg(busLabel(bus)),
+				out.deviceId().empty() ? QStringLiteral("내보내지 않음")
+						       : QString::fromStdString(out.deviceName()).toHtmlEscaped());
+	}
 	html += row.arg(QStringLiteral("싱크 보정"), QStringLiteral("%1 ms").arg(audio.syncOffsetMs()));
 	html += row.arg(QStringLiteral("헤드폰"), hp ? headphoneName_.toHtmlEscaped() : QStringLiteral("사용 안 함"));
 	if (hp)
@@ -856,8 +887,72 @@ void AudioMixerPanel::updateHeadphonesButton()
 	updateHeadphoneKnob();
 }
 
+// ---------------------------------------------------------------- BUS A·B 출력 장치 (D-038)
+
+
+void AudioMixerPanel::fillBusDeviceMenu(QMenu *menu, int bus)
+{
+	menu->clear();
+	const QString current = QString::fromStdString(studio_.audio().busOutput(bus).deviceId());
+	QAction *off = menu->addAction(QStringLiteral("내보내지 않음"));
+	off->setCheckable(true);
+	off->setChecked(current.isEmpty());
+	connect(off, &QAction::triggered, this, [this, bus]() { setBusDevice(bus, QString(), QString(), true); });
+	menu->addSeparator();
+	for (const auto &dev : core::BusOutput::devices()) {
+		const QString name = QString::fromStdString(dev.name);
+		const QString id = QString::fromStdString(dev.id);
+		QAction *a = menu->addAction(name);
+		a->setCheckable(true);
+		a->setChecked(id == current);
+		connect(a, &QAction::triggered, this, [this, bus, name, id]() { setBusDevice(bus, name, id, true); });
+	}
+}
+
+bool AudioMixerPanel::setBusDevice(int bus, const QString &name, const QString &id, bool interactive)
+{
+	std::string error;
+	const bool ok = studio_.audio().busOutput(bus).setDevice(name.toStdString(), id.toStdString(), error);
+	if (!ok) {
+		blog(LOG_WARNING, "[bus-out] %s: %s", busLabel(bus).toUtf8().constData(), error.c_str());
+		if (interactive)
+			QMessageBox::warning(this, QStringLiteral("%1 출력 장치").arg(busLabel(bus)),
+					     QString::fromStdString(error));
+	}
+	if (interactive || ok) {
+		// 사용자가 고른 것은 실패해도 "끔"으로 저장 (다음 시작 때 같은 오류가 반복되지 않게)
+		QSettings settings;
+		settings.setValue(busKey(bus, "DeviceName"), ok ? name : QString());
+		settings.setValue(busKey(bus, "DeviceId"), ok ? id : QString());
+	}
+	updateBusDeviceButton(bus);
+	return ok;
+}
+
+void AudioMixerPanel::updateBusDeviceButton(int bus)
+{
+	QToolButton *b = busDevices_[bus - 1];
+	if (!b)
+		return;
+	const auto &out = studio_.audio().busOutput(bus);
+	const bool on = !out.deviceId().empty();
+	b->setToolTip(QStringLiteral("%1 출력 장치: %2\nA/B 버튼을 켠 입력들의 소리가 이 장치로 나갑니다 (마스터와 따로)")
+			      .arg(busLabel(bus), on ? QString::fromStdString(out.deviceName()) : QStringLiteral("내보내지 않음")));
+	if (b->property("on").toBool() != on) {
+		b->setProperty("on", on);
+		repolish(b);
+	}
+}
+
 void AudioMixerPanel::restoreHeadphones()
 {
+	QSettings busSettings;
+	for (int bus = 1; bus <= 2; ++bus) {
+		const QString id = busSettings.value(busKey(bus, "DeviceId")).toString();
+		if (!id.isEmpty())
+			setBusDevice(bus, busSettings.value(busKey(bus, "DeviceName")).toString(), id, false);
+	}
+
 	QSettings settings;
 	const QString id = settings.value(QString::fromLatin1(kHeadphoneIdKey)).toString();
 	const QString name = settings.value(QString::fromLatin1(kHeadphoneNameKey)).toString();
