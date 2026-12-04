@@ -100,6 +100,8 @@ private:
 	// 송출 창 (vMix Streaming, 모달 아님, 한 번에 하나). channelId: 채널 ID / "new" / 빈 문자열(1번)
 	void openStreamDialog(const QString &channelId);
 	void openStreamStatus();
+	// 목적지 하나만 시작·정지 (방송 송출 옆 번호 단추)
+	void toggleStreamDestination(int slot);
 	// 입력 오디오 설정 창 (모달 아님, 한 번에 하나)
 	void editInputAudio(core::Input *input);
 	// ---- 자막 템플릿 (8단계, D-030) ----

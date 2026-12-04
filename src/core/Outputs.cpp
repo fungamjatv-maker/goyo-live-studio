@@ -6,6 +6,7 @@
 #include <util/platform.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -104,8 +105,16 @@ void applyStreamVideoSettings(obs_encoder_t *enc, const Outputs::StreamSettings 
 	obs_data_set_int(s, "bitrate", q.videoBitrate);
 	obs_data_set_int(s, "keyint_sec", q.keyframeSec);
 	obs_data_set_string(s, "profile", q.codec == "h264" ? q.profile.c_str() : "main");
-	if (std::strcmp(id, kX264) == 0)
+	if (!q.speed.empty())
+		obs_data_set_string(s, "preset", q.speed.c_str());
+	else if (std::strcmp(id, kX264) == 0)
 		obs_data_set_string(s, "preset", "veryfast");
+	if (apple) {
+		// 엄격한 CBR: 최대 비트레이트를 목표와 같게
+		obs_data_set_bool(s, "limit_bitrate", q.strictCbr);
+		if (q.strictCbr)
+			obs_data_set_int(s, "max_bitrate", q.videoBitrate);
+	}
 	obs_encoder_update(enc, s);
 
 	// 인코딩 크기: 출력과 다르면 GPU에서 줄인다 (OBS 고급 출력의 "출력 크기 조정"과 같음)
@@ -115,6 +124,23 @@ void applyStreamVideoSettings(obs_encoder_t *enc, const Outputs::StreamSettings 
 			   (uint32_t(q.width) != ovi.output_width || uint32_t(q.height) != ovi.output_height);
 	obs_encoder_set_scaled_size(enc, scale ? uint32_t(q.width) : 0, scale ? uint32_t(q.height) : 0);
 	obs_encoder_set_gpu_scale_type(enc, scale ? OBS_SCALE_BICUBIC : OBS_SCALE_DISABLE);
+
+	// 프레임 수: 출력보다 낮게만 (나누기). 예: 60 출력 + 30 → 2
+	uint32_t divisor = 1;
+	if (q.fps > 0 && ovi.fps_den > 0) {
+		const double out = double(ovi.fps_num) / ovi.fps_den;
+		divisor = uint32_t(std::max(1.0, std::round(out / q.fps)));
+	}
+	obs_encoder_set_frame_rate_divisor(enc, divisor);
+}
+
+// 품질이 같으면 인코더를 함께 쓴다 (송출 지연은 출력마다라 빼고 비교)
+std::string qualityKey(const Outputs::StreamSettings &q)
+{
+	return q.codec + "|" + std::to_string(q.videoBitrate) + "|" + std::to_string(q.audioBitrate) + "|" +
+	       std::to_string(q.width) + "x" + std::to_string(q.height) + "|" + std::to_string(q.fps) + "|" +
+	       std::to_string(q.keyframeSec) + "|" + q.profile + "|" + q.speed + "|" + (q.cbr ? "c" : "v") +
+	       (q.strictCbr ? "s" : "");
 }
 
 void applyRecordVideoSettings(obs_encoder_t *enc, int quality, int streamBitrate)
@@ -267,6 +293,12 @@ struct Outputs::Live {
 	}
 };
 
+struct Outputs::EncoderSet {
+	std::string key;
+	OBSEncoderAutoRelease video;
+	OBSEncoderAutoRelease audio;
+};
+
 struct Outputs::Recorder {
 	Outputs *owner = nullptr;
 	OBSOutputAutoRelease output;
@@ -413,16 +445,61 @@ std::string Outputs::presetServer(const std::string &preset)
 	return {};
 }
 
+// vMix 기본 프리셋 이름 방식 ("해상도 비트레이트"). vMix 기본값은 360p 1.5Mbps.
+// 720p·1080p 높음·보통·낮음 단계는 vMix 사용자 안내서·StreamGeeks 표를 참고 (D-057)
 const std::vector<Outputs::QualityPreset> &Outputs::qualityPresets()
 {
 	static const std::vector<QualityPreset> list = {
-		{"1080p9", "1080p · 9 Mbps (고화질 · 60fps 권장)", 1920, 1080, 9000},
-		{"1080p6", "1080p · 6 Mbps", 1920, 1080, 6000},
-		{"720p45", "720p · 4.5 Mbps", 1280, 720, 4500},
-		{"720p3", "720p · 3 Mbps", 1280, 720, 3000},
-		{"480p15", "480p · 1.5 Mbps (느린 인터넷)", 852, 480, 1500},
+		{"360p1", "360p 1Mbps", 640, 360, 30, 1000},
+		{"360p15", "360p 1.5Mbps (vMix 기본)", 640, 360, 30, 1500},
+		{"480p2", "480p 2Mbps", 852, 480, 30, 2000},
+		{"720p15", "720p 1.5Mbps (낮음)", 1280, 720, 30, 1500},
+		{"720p25", "720p 2.5Mbps (보통)", 1280, 720, 30, 2500},
+		{"720p35", "720p 3.5Mbps (높음)", 1280, 720, 30, 3500},
+		{"720p60", "720p60 4.5Mbps", 1280, 720, 60, 4500},
+		{"1080p3", "1080p 3Mbps (낮음)", 1920, 1080, 30, 3000},
+		{"1080p45", "1080p 4.5Mbps (보통)", 1920, 1080, 30, 4500},
+		{"1080p6", "1080p 6Mbps (높음)", 1920, 1080, 30, 6000},
+		{"1080p60", "1080p60 6Mbps", 1920, 1080, 60, 6000},
+		{"1080p609", "1080p60 9Mbps", 1920, 1080, 60, 9000},
+		{"1440p9", "1440p 9Mbps", 2560, 1440, 30, 9000},
+		{"1440p60", "1440p60 13.5Mbps", 2560, 1440, 60, 13500},
+		{"4k20", "4K 20Mbps", 3840, 2160, 30, 20000},
+		{"4k60", "4K60 35Mbps", 3840, 2160, 60, 35000},
 	};
 	return list;
+}
+
+std::vector<std::pair<std::string, std::string>> Outputs::speedOptions(const std::string &codec)
+{
+	std::vector<std::pair<std::string, std::string>> out;
+	const char *id = pickVideoEncoder(codec);
+	if (!id)
+		return out;
+	obs_properties_t *props = obs_get_encoder_properties(id);
+	if (!props)
+		return out;
+	obs_property_t *p = obs_properties_get(props, "preset");
+	if (p && obs_property_get_type(p) == OBS_PROPERTY_LIST &&
+	    obs_property_list_format(p) == OBS_COMBO_FORMAT_STRING) {
+		for (size_t i = 0; i < obs_property_list_item_count(p); ++i) {
+			const char *value = obs_property_list_item_string(p, i);
+			const char *name = obs_property_list_item_name(p, i);
+			if (value && *value && !obs_property_list_item_disabled(p, i))
+				out.emplace_back(value, name && *name ? name : value);
+		}
+	}
+	obs_properties_destroy(props);
+	return out;
+}
+
+std::string Outputs::encoderNameFor(const std::string &codec)
+{
+	const char *id = pickVideoEncoder(codec);
+	if (!id)
+		return "없음";
+	const char *name = obs_encoder_get_display_name(id);
+	return name ? name : id;
 }
 
 std::vector<std::string> Outputs::availableCodecs()
@@ -447,12 +524,14 @@ std::string Outputs::codecLabel(const std::string &codec)
 
 std::string Outputs::qualitySummary(const StreamSettings &s)
 {
-	std::string size;
-	if (s.height > 0) {
-		size = std::to_string(s.height) + "p";
-	} else {
-		obs_video_info ovi = {};
-		size = obs_get_video_info(&ovi) ? std::to_string(ovi.output_height) + "p" : "출력 크기";
+	obs_video_info ovi = {};
+	const bool have = obs_get_video_info(&ovi) && ovi.fps_den > 0;
+	std::string size = s.height > 0 ? std::to_string(s.height) + "p"
+					: (have ? std::to_string(ovi.output_height) + "p" : "출력 크기");
+	if (have) {
+		const double out = double(ovi.fps_num) / ovi.fps_den;
+		const double div = s.fps > 0 ? std::max(1.0, std::round(out / s.fps)) : 1.0;
+		size += std::to_string(int(std::lround(out / div)));
 	}
 	char mbps[16];
 	std::snprintf(mbps, sizeof(mbps), "%g", s.videoBitrate / 1000.0);
@@ -498,8 +577,9 @@ void Outputs::notify()
 
 std::string Outputs::videoEncoderName() const
 {
-	obs_encoder_t *enc = streamVideo_ ? streamVideo_.Get() : recordVideo_.Get();
-	const char *id = enc ? obs_encoder_get_id(enc) : pickVideoEncoder();
+	const char *id = pickVideoEncoder(streamSettings_.codec);
+	if (!id && recordVideo_)
+		id = obs_encoder_get_id(recordVideo_);
 	if (!id)
 		return "없음";
 	const char *name = obs_encoder_get_display_name(id);
@@ -528,6 +608,28 @@ const Outputs::Channel *Outputs::channel(const std::string &id) const
 	return it == channels_.end() ? nullptr : &*it;
 }
 
+const Outputs::Channel *Outputs::channelAt(int slot) const
+{
+	auto it = std::find_if(channels_.begin(), channels_.end(), [&](const Channel &c) { return c.slot == slot; });
+	return it == channels_.end() ? nullptr : &*it;
+}
+
+Outputs::StreamSettings Outputs::effectiveQuality(const Channel &channel) const
+{
+	return channel.slot == 0 || channel.useMainQuality ? streamSettings_ : channel.quality;
+}
+
+bool Outputs::mainQualityInUse() const
+{
+	for (const Channel &c : channels_)
+		if ((c.slot == 0 || c.useMainQuality) && liveOf(c.id)) {
+			const State st = liveOf(c.id)->status.state;
+			if (st != State::Idle && st != State::Error)
+				return true;
+		}
+	return false;
+}
+
 Outputs::Live *Outputs::liveOf(const std::string &id) const
 {
 	auto it = std::find_if(lives_.begin(), lives_.end(), [&](const std::unique_ptr<Live> &l) { return l->id == id; });
@@ -542,12 +644,14 @@ Outputs::ChannelStatus Outputs::status(const std::string &id) const
 
 std::string Outputs::addChannel(const Channel &channel)
 {
-	if (channels_.size() >= size_t(kMaxChannels))
+	if (channel.slot < 0 || channel.slot >= kMaxChannels || channelAt(channel.slot))
 		return {};
 	Channel c = channel;
 	if (c.id.empty() || this->channel(c.id))
 		c.id = newId();
-	channels_.push_back(c);
+	channels_.insert(std::upper_bound(channels_.begin(), channels_.end(), c,
+					  [](const Channel &a, const Channel &b) { return a.slot < b.slot; }),
+			 c);
 	auto live = std::make_unique<Live>();
 	live->owner = this;
 	live->id = c.id;
@@ -565,7 +669,9 @@ bool Outputs::updateChannel(const Channel &channel)
 	const State st = status(channel.id).state;
 	if (st != State::Idle && st != State::Error)
 		return false;
+	const int slot = it->slot; // 자리는 바꾸지 않는다
 	*it = channel;
+	it->slot = slot;
 	notify();
 	return true;
 }
@@ -594,6 +700,17 @@ void Outputs::setChannels(const std::vector<Channel> &channels)
 	lives_.clear();
 	for (const Channel &c : channels) {
 		Channel copy = c;
+		// 자리가 없거나 겹치면 비어 있는 첫 자리로 (예전 파일은 순서대로 1, 2, 3…)
+		if (copy.slot < 0 || copy.slot >= kMaxChannels || channelAt(copy.slot)) {
+			copy.slot = -1;
+			for (int i = 0; i < kMaxChannels && copy.slot < 0; ++i)
+				if (!channelAt(i))
+					copy.slot = i;
+			if (copy.slot < 0) {
+				blog(LOG_WARNING, "[stream] 목적지가 %d개를 넘어 뺌: %s", kMaxChannels, copy.name.c_str());
+				continue;
+			}
+		}
 		if (copy.id.empty() || channel(copy.id))
 			copy.id = newId();
 		channels_.push_back(copy);
@@ -602,6 +719,7 @@ void Outputs::setChannels(const std::vector<Channel> &channels)
 		live->id = copy.id;
 		lives_.push_back(std::move(live));
 	}
+	std::stable_sort(channels_.begin(), channels_.end(), [](const Channel &a, const Channel &b) { return a.slot < b.slot; });
 	notify();
 }
 
@@ -640,48 +758,57 @@ void Outputs::setChannelState(const std::string &id, State state, const std::str
 
 // ---------------------------------------------------------------- 송출
 
-bool Outputs::ensureStreamEncoders(std::string &error)
+Outputs::EncoderSet *Outputs::ensureStreamEncoders(const StreamSettings &q, std::string &error)
 {
-	// 코덱을 바꿨으면 (송출 중이 아닐 때) 인코더를 새로 만든다
-	if (streamVideo_ && !obs_encoder_active(streamVideo_)) {
-		const char *codec = obs_encoder_get_codec(streamVideo_);
-		if (!codec || streamSettings_.codec != codec)
-			streamVideo_ = nullptr;
+	// 아무 출력도 쓰지 않는 인코더 묶음은 치운다 (출력이 참조를 갖고 있으면 libobs가 알아서 유지)
+	encoderSets_.erase(std::remove_if(encoderSets_.begin(), encoderSets_.end(),
+					  [&](const std::unique_ptr<EncoderSet> &e) {
+						  if (obs_encoder_active(e->video) || obs_encoder_active(e->audio))
+							  return false;
+						  for (const auto &l : lives_)
+							  if (l->output && obs_output_get_video_encoder(l->output) == e->video &&
+							      obs_output_active(l->output))
+								  return false;
+						  return e->key != qualityKey(q);
+					  }),
+			   encoderSets_.end());
+
+	const std::string key = qualityKey(q);
+	for (const auto &e : encoderSets_)
+		if (e->key == key)
+			return e.get(); // 같은 품질: 송출 중이면 그대로 함께 쓰고, 아니면 아래 설정이 이미 같다
+
+	const char *vid = pickVideoEncoder(q.codec);
+	if (!vid) {
+		error = "이 컴퓨터에서 쓸 수 있는 " + codecLabel(q.codec) + " 인코더가 없습니다";
+		return nullptr;
 	}
-	if (!streamVideo_) {
-		const char *id = pickVideoEncoder(streamSettings_.codec);
-		if (!id) {
-			error = "이 컴퓨터에서 쓸 수 있는 " + codecLabel(streamSettings_.codec) + " 인코더가 없습니다";
-			return false;
-		}
-		streamVideo_ = obs_video_encoder_create(id, "goyo_stream_video", nullptr, nullptr);
-		if (!streamVideo_) {
-			error = "영상 인코더를 만들 수 없습니다: " + std::string(id);
-			return false;
-		}
-		obs_encoder_set_video(streamVideo_, obs_get_video());
-		blog(LOG_INFO, "[stream] 영상 인코더: %s", id);
+	const char *aid = pickAudioEncoder();
+	if (!aid) {
+		error = "사용할 수 있는 AAC 인코더가 없습니다";
+		return nullptr;
 	}
-	if (!streamAudio_) {
-		const char *id = pickAudioEncoder();
-		if (!id) {
-			error = "사용할 수 있는 AAC 인코더가 없습니다";
-			return false;
-		}
-		// 믹서 0 = MASTER 버스 (트랙 1)
-		streamAudio_ = obs_audio_encoder_create(id, "goyo_stream_audio", nullptr, 0, nullptr);
-		if (!streamAudio_) {
-			error = "오디오 인코더를 만들 수 없습니다: " + std::string(id);
-			return false;
-		}
-		obs_encoder_set_audio(streamAudio_, obs_get_audio());
+	auto set = std::make_unique<EncoderSet>();
+	set->key = key;
+	const std::string n = std::to_string(encoderSets_.size() + 1);
+	set->video = obs_video_encoder_create(vid, ("goyo_stream_video_" + n).c_str(), nullptr, nullptr);
+	if (!set->video) {
+		error = "영상 인코더를 만들 수 없습니다: " + std::string(vid);
+		return nullptr;
 	}
-	// 송출 중인 다른 채널이 있으면 인코더가 이미 동작 중이므로 설정을 바꾸지 않는다
-	if (!obs_encoder_active(streamVideo_))
-		applyStreamVideoSettings(streamVideo_, streamSettings_);
-	if (!obs_encoder_active(streamAudio_))
-		applyAudioSettings(streamAudio_, streamSettings_.audioBitrate);
-	return true;
+	obs_encoder_set_video(set->video, obs_get_video());
+	// 믹서 0 = MASTER 버스 (트랙 1)
+	set->audio = obs_audio_encoder_create(aid, ("goyo_stream_audio_" + n).c_str(), nullptr, 0, nullptr);
+	if (!set->audio) {
+		error = "오디오 인코더를 만들 수 없습니다: " + std::string(aid);
+		return nullptr;
+	}
+	obs_encoder_set_audio(set->audio, obs_get_audio());
+	applyStreamVideoSettings(set->video, q);
+	applyAudioSettings(set->audio, q.audioBitrate);
+	blog(LOG_INFO, "[stream] 인코더 묶음 %s: %s (%s)", n.c_str(), vid, qualitySummary(q).c_str());
+	encoderSets_.push_back(std::move(set));
+	return encoderSets_.back().get();
 }
 
 bool Outputs::startChannel(const std::string &id, std::string &error)
@@ -709,7 +836,9 @@ bool Outputs::startChannel(const std::string &id, std::string &error)
 		setChannelState(id, State::Error, error);
 		return false;
 	}
-	if (!ensureStreamEncoders(error)) {
+	const StreamSettings quality = effectiveQuality(*c);
+	EncoderSet *enc = ensureStreamEncoders(quality, error);
+	if (!enc) {
 		setChannelState(id, State::Error, error);
 		return false;
 	}
@@ -751,10 +880,12 @@ bool Outputs::startChannel(const std::string &id, std::string &error)
 		live->connect();
 	}
 
-	obs_output_set_video_encoder(live->output, streamVideo_);
-	obs_output_set_audio_encoder(live->output, streamAudio_, 0);
+	obs_output_set_video_encoder(live->output, enc->video);
+	obs_output_set_audio_encoder(live->output, enc->audio, 0);
 	obs_output_set_service(live->output, live->service);
-	obs_output_set_delay(live->output, 0, 0);
+	// 송출 지연: OBS 프론트엔드처럼 재접속해도 지연을 유지 (PRESERVE)
+	obs_output_set_delay(live->output, uint32_t(std::max(0, quality.delaySec)),
+			     quality.delaySec > 0 ? OBS_OUTPUT_DELAY_PRESERVE : 0);
 	obs_output_set_reconnect_settings(live->output, kMaxRetries, kRetryDelaySec);
 
 	setChannelState(id, State::Starting);
@@ -819,7 +950,7 @@ bool Outputs::isStreaming() const
 
 bool Outputs::setStreamSettings(const StreamSettings &settings)
 {
-	if (isStreaming())
+	if (mainQualityInUse())
 		return false;
 	streamSettings_ = settings;
 	notify();

@@ -179,7 +179,11 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 	enabled_ = new QCheckBox(QStringLiteral("‘모두 시작’·‘방송 송출’ 버튼을 누르면 이 목적지도 함께 시작"), this);
 	form->addRow(QString(), enabled_);
 
-	// ---- 품질 (모든 목적지 공통) ----
+	// ---- 품질: 1번 품질 같이 쓰기 또는 이 목적지만 (vMix "Use Stream 1 Quality") ----
+	useMain_ = new QCheckBox(QStringLiteral("1번 품질 같이 쓰기"), this);
+	useMain_->setToolTip(QStringLiteral("끄면 이 목적지만 다른 품질(해상도·비트레이트·코덱)로 보냅니다.\n"
+					    "품질이 다른 목적지마다 인코더가 하나씩 더 돕니다."));
+	form->addRow(QString(), useMain_);
 	auto *qRow = new QHBoxLayout();
 	qRow->setSpacing(6);
 	quality_ = new QComboBox(this);
@@ -193,8 +197,7 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 	encoder_ = help(QString(), this);
 	form->addRow(QStringLiteral("인코더"), encoder_);
 	root->addLayout(form);
-	root->addWidget(help(QStringLiteral("모든 목적지가 같은 품질로 나갑니다. 스트림 키는 프로젝트 파일이 아니라 키체인(자격 증명 관리자)에 "
-					    "저장됩니다."),
+	root->addWidget(help(QStringLiteral("목적지 1~4. 스트림 키는 프로젝트 파일이 아니라 키체인(자격 증명 관리자)에 저장됩니다."),
 			     this));
 
 	// ---- 아래 줄 ----
@@ -226,6 +229,16 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 	connect(name_, &QLineEdit::textEdited, this, markDirty);
 	connect(key_, &QLineEdit::textEdited, this, markDirty);
 	connect(enabled_, &QCheckBox::toggled, this, markDirty);
+	connect(useMain_, &QCheckBox::toggled, this, [this, markDirty](bool on) {
+		markDirty();
+		// 처음 끌 때는 1번 품질에서 시작
+		if (!on && !loading_ && slotQuality_.preset.empty())
+			slotQuality_ = outputs_.streamSettings();
+		if (!loading_) {
+			reloadQuality();
+			refreshStatus();
+		}
+	});
 	connect(platform_, &QComboBox::currentIndexChanged, this, [this, markDirty]() {
 		markDirty();
 		if (!loading_)
@@ -305,25 +318,25 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 
 	connect(quality_, &QComboBox::activated, this, [this](int index) {
 		const QString key = quality_->itemData(index).toString();
-		if (key == QLatin1String("custom"))
-			return;
 		for (const Outputs::QualityPreset &p : Outputs::qualityPresets()) {
 			if (key != QLatin1String(p.key))
 				continue;
-			Outputs::StreamSettings s = outputs_.streamSettings();
+			Outputs::StreamSettings s = viewQuality();
 			s.preset = p.key;
 			s.width = p.width;
 			s.height = p.height;
+			s.fps = p.fps;
 			s.videoBitrate = p.videoBitrate;
-			if (outputs_.setStreamSettings(s))
-				emit edited();
+			setViewQuality(s);
 		}
 		reloadQuality();
 	});
 	connect(qualityGear_, &QPushButton::clicked, this, [this]() {
-		QualityDialog dlg(outputs_, this);
+		const QString title = usesMain() ? QStringLiteral("송출 품질 — 1번 (같이 쓰는 목적지 포함)")
+						 : QStringLiteral("송출 품질 — %1번만").arg(slot_ + 1);
+		QualityDialog dlg(viewQuality(), title, this);
 		if (dlg.exec() == QDialog::Accepted)
-			emit edited();
+			setViewQuality(dlg.result());
 		reloadQuality();
 	});
 
@@ -361,7 +374,7 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 		dirty_ = false;
 		outputs_.removeChannel(c->id);
 		emit edited();
-		loadSlot(std::min<int>(slot_, int(outputs_.channels().size())));
+		loadSlot(slot_);
 	});
 	connect(startAll_, &QPushButton::clicked, this, [this]() {
 		if (!commit(false))
@@ -381,29 +394,55 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 	});
 
 	reloadProfiles();
-	// "new"면 빈 목적지(새로 추가), 채널 ID면 그 목적지, 비어 있으면 1번
-	int start = channelId == "new" ? int(outputs_.channels().size()) : 0;
-	const auto &channels = outputs_.channels();
-	for (size_t i = 0; i < channels.size(); ++i)
-		if (channels[i].id == channelId)
-			start = int(i);
+	// "new"면 비어 있는 첫 목적지, 채널 ID면 그 목적지, 비어 있으면 1번
+	int start = 0;
+	if (channelId == "new") {
+		while (start < Outputs::kMaxChannels - 1 && outputs_.channelAt(start))
+			++start;
+	} else if (const Outputs::Channel *c = outputs_.channel(channelId)) {
+		start = c->slot;
+	}
 	loadSlot(start);
 }
 
 const Outputs::Channel *StreamDialog::slotChannel(int slot) const
 {
-	const auto &channels = outputs_.channels();
-	return slot >= 0 && slot < int(channels.size()) ? &channels[size_t(slot)] : nullptr;
+	return outputs_.channelAt(slot);
+}
+
+bool StreamDialog::usesMain() const
+{
+	return slot_ == 0 || useMain_->isChecked();
+}
+
+Outputs::StreamSettings StreamDialog::viewQuality() const
+{
+	return usesMain() ? outputs_.streamSettings() : slotQuality_;
+}
+
+void StreamDialog::setViewQuality(const Outputs::StreamSettings &q)
+{
+	if (usesMain()) {
+		if (!outputs_.setStreamSettings(q))
+			QMessageBox::warning(this, windowTitle(),
+					     QStringLiteral("1번 품질을 쓰는 목적지가 송출 중이라 바꿀 수 없습니다. 먼저 멈추세요."));
+		else
+			emit edited();
+	} else {
+		slotQuality_ = q;
+		dirty_ = true;
+	}
 }
 
 void StreamDialog::selectChannel(const std::string &channelId)
 {
-	const auto &channels = outputs_.channels();
-	int slot = channelId == "new" ? int(channels.size()) : 0; // "new" = 빈 목적지 (새로 추가)
-	for (size_t i = 0; i < channels.size(); ++i)
-		if (channels[i].id == channelId)
-			slot = int(i);
-	slot = std::min(slot, Outputs::kMaxChannels - 1);
+	int slot = 0;
+	if (channelId == "new") { // 비어 있는 첫 목적지 (새로 추가)
+		while (slot < Outputs::kMaxChannels - 1 && outputs_.channelAt(slot))
+			++slot;
+	} else if (const Outputs::Channel *c = outputs_.channel(channelId)) {
+		slot = c->slot;
+	}
 	if (slot != slot_ && commit(false))
 		loadSlot(slot);
 }
@@ -419,31 +458,39 @@ void StreamDialog::reloadProfiles()
 
 void StreamDialog::reloadQuality()
 {
-	const Outputs::StreamSettings &s = outputs_.streamSettings();
+	const Outputs::StreamSettings s = viewQuality();
 	const QSignalBlocker b(quality_);
 	quality_->clear();
 	for (const Outputs::QualityPreset &p : Outputs::qualityPresets())
 		quality_->addItem(QString::fromUtf8(p.label), QString::fromLatin1(p.key));
 	int idx = quality_->findData(QString::fromStdString(s.preset));
-	if (idx < 0 || s.codec != "h264" || !s.cbr || s.keyframeSec != 2) {
+	if (idx < 0) {
 		// 프리셋과 다르면 지금 값을 보여 주는 "사용자 지정" 항목
 		quality_->addItem(QStringLiteral("사용자 지정 · %1").arg(QString::fromStdString(Outputs::qualitySummary(s))),
 				  QStringLiteral("custom"));
 		idx = quality_->count() - 1;
-	} else {
-		quality_->setItemText(idx, quality_->itemText(idx) + QStringLiteral(" · H.264"));
+	} else if (s.codec != "h264") {
+		quality_->setItemText(idx, quality_->itemText(idx) + QStringLiteral(" · ") +
+						   QString::fromStdString(Outputs::codecLabel(s.codec)));
 	}
 	quality_->setCurrentIndex(idx);
-	encoder_->setText(QString::fromStdString(outputs_.videoEncoderName()) +
-			  QStringLiteral("  ·  오디오 AAC %1 kbps · MASTER").arg(s.audioBitrate));
+	quality_->setToolTip(QString::fromStdString(Outputs::qualitySummary(s)));
+	QString enc = QString::fromStdString(Outputs::encoderNameFor(s.codec)) +
+		      QStringLiteral("  ·  오디오 AAC %1 kbps · MASTER").arg(s.audioBitrate);
+	if (s.delaySec > 0)
+		enc += QStringLiteral("  ·  지연 %1초").arg(s.delaySec);
+	encoder_->setText(enc);
 }
 
 void StreamDialog::loadSlot(int slot)
 {
-	slot = std::clamp(slot, 0, std::min<int>(int(outputs_.channels().size()), Outputs::kMaxChannels - 1));
+	slot = std::clamp(slot, 0, Outputs::kMaxChannels - 1);
 	slot_ = slot;
 	loading_ = true;
 	const Outputs::Channel *c = slotChannel(slot);
+	useMain_->setVisible(slot != 0);
+	useMain_->setChecked(!c || c->useMainQuality);
+	slotQuality_ = c && !c->useMainQuality ? c->quality : outputs_.streamSettings();
 	if (c) {
 		int idx = platform_->findData(QString::fromStdString(c->preset));
 		if (idx < 0)
@@ -512,6 +559,9 @@ bool StreamDialog::commit(bool quiet)
 	c.name = name_->text().trimmed().toStdString();
 	c.server = server_->text().trimmed().toStdString();
 	c.enabled = enabled_->isChecked();
+	c.slot = slot_;
+	c.useMainQuality = usesMain();
+	c.quality = slotQuality_;
 	if (c.name.empty())
 		c.name = platform_->currentText().toStdString();
 	const std::string key = key_->text().trimmed().toStdString();
@@ -544,7 +594,7 @@ bool StreamDialog::commit(bool quiet)
 		c.id.clear();
 		id = outputs_.addChannel(c);
 		if (id.empty())
-			return fail(QStringLiteral("목적지는 %1개까지입니다.").arg(Outputs::kMaxChannels));
+			return fail(QStringLiteral("이 목적지 자리를 쓸 수 없습니다."));
 	}
 	if (!key.empty()) {
 		std::string error;
@@ -574,17 +624,16 @@ void StreamDialog::refreshStatus()
 	for (int i = 0; i < Outputs::kMaxChannels; ++i) {
 		QPushButton *b = dest_[i];
 		QString state = QStringLiteral("empty");
-		QString tip = QStringLiteral("%1번: 비어 있음").arg(i + 1);
-		if (i < int(channels.size())) {
-			const Outputs::ChannelStatus st = outputs_.status(channels[size_t(i)].id);
+		QString tip = QStringLiteral("%1번: 비어 있음 (눌러서 새 목적지)").arg(i + 1);
+		if (const Outputs::Channel *ch = outputs_.channelAt(i)) {
+			const Outputs::ChannelStatus st = outputs_.status(ch->id);
 			state = st.state == State::Error           ? QStringLiteral("error")
 				: st.state == State::Reconnecting  ? QStringLiteral("retry")
 				: busy(st.state)                    ? QStringLiteral("live")
 								    : QStringLiteral("idle");
 			tip = QStringLiteral("%1번: %2 — %3")
 				      .arg(i + 1)
-				      .arg(QString::fromStdString(channels[size_t(i)].name),
-					   QString::fromUtf8(Outputs::stateText(st.state)));
+				      .arg(QString::fromStdString(ch->name), QString::fromUtf8(Outputs::stateText(st.state)));
 		}
 		if (b->property("state").toString() != state) {
 			b->setProperty("state", state);
@@ -592,8 +641,6 @@ void StreamDialog::refreshStatus()
 		}
 		b->setToolTip(tip);
 		b->setChecked(i == slot_);
-		// 채워진 목적지 + 다음 빈 목적지 하나까지만 고를 수 있다
-		b->setEnabled(i <= int(channels.size()));
 	}
 
 	const Outputs::Channel *c = slotChannel(slot_);
@@ -615,10 +662,14 @@ void StreamDialog::refreshStatus()
 	slotState_->setToolTip(text);
 
 	// 송출 중인 목적지는 고칠 수 없다. 품질·프로필은 하나라도 송출 중이면 잠근다
-	for (QWidget *w : std::initializer_list<QWidget *>{platform_, name_, server_, key_, enabled_, clear_})
+	for (QWidget *w : std::initializer_list<QWidget *>{platform_, name_, server_, key_, enabled_, clear_, useMain_})
 		w->setEnabled(!live);
+	// 품질: 1번 품질이면 그것을 쓰는 목적지가 송출 중일 때, 따로 정한 품질이면 이 목적지가 송출 중일 때 잠근다
+	const bool qualityLocked = usesMain() ? outputs_.mainQualityInUse() : live;
+	quality_->setEnabled(!qualityLocked);
+	qualityGear_->setEnabled(!qualityLocked);
 	const bool any = outputs_.isStreaming();
-	for (QWidget *w : std::initializer_list<QWidget *>{quality_, qualityGear_, profile_, profileAdd_, profileRemove_})
+	for (QWidget *w : std::initializer_list<QWidget *>{profile_, profileAdd_, profileRemove_})
 		w->setEnabled(!any);
 	profileRemove_->setEnabled(!any && outputs_.profileNames().size() > 1);
 	stopAll_->setEnabled(any);

@@ -50,6 +50,11 @@ private:
 	void reloadProfiles();
 	void reloadQuality();
 	const core::Outputs::Channel *slotChannel(int slot) const;
+	// 이 목적지가 1번 품질을 쓰는지 (1번은 항상)
+	bool usesMain() const;
+	// 지금 화면에 보이는 목적지의 품질 (1번 품질 또는 따로 정한 품질)
+	core::Outputs::StreamSettings viewQuality() const;
+	void setViewQuality(const core::Outputs::StreamSettings &q);
 
 	core::Outputs &outputs_;
 	int slot_ = 0;
@@ -68,6 +73,8 @@ private:
 	QLineEdit *key_ = nullptr;
 	QLabel *keyHint_ = nullptr;
 	QCheckBox *enabled_ = nullptr;
+	QCheckBox *useMain_ = nullptr;       // vMix "Use Stream 1 Quality"
+	core::Outputs::StreamSettings slotQuality_; // 이 목적지만의 품질 (저장 전)
 	QComboBox *quality_ = nullptr;
 	QPushButton *qualityGear_ = nullptr;
 	QLabel *encoder_ = nullptr;
@@ -82,16 +89,21 @@ class QualityDialog : public QDialog {
 	Q_OBJECT
 
 public:
-	QualityDialog(core::Outputs &outputs, QWidget *parent = nullptr);
-	void accept() override;
+	QualityDialog(const core::Outputs::StreamSettings &initial, const QString &title, QWidget *parent = nullptr);
+	core::Outputs::StreamSettings result() const;
 
 private:
 	void applyPreset();
 	void markCustom();
 	void updateProfiles();
+	void updateSpeeds();
 
-	core::Outputs &outputs_;
+	core::Outputs::StreamSettings initial_;
 	bool loading_ = false;
+	QComboBox *fps_ = nullptr;
+	QComboBox *speed_ = nullptr;
+	QCheckBox *strict_ = nullptr;
+	QSpinBox *delay_ = nullptr;
 	QComboBox *preset_ = nullptr;
 	QSpinBox *video_ = nullptr;
 	QComboBox *audio_ = nullptr;

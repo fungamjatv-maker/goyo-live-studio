@@ -342,6 +342,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(toolbar, &BottomToolbar::isoSettingsRequested, this, &MainWindow::editIsoSettings);
 	connect(toolbar, &BottomToolbar::streamClicked, this, &MainWindow::toggleStreaming);
 	connect(toolbar, &BottomToolbar::streamSettingsRequested, this, [this]() { openStreamDialog(QString()); });
+	connect(toolbar, &BottomToolbar::streamDestinationClicked, this, &MainWindow::toggleStreamDestination);
 	connect(mixer_->channelList(), &ChannelList::streamDialogRequested, this, &MainWindow::openStreamDialog);
 	connect(toolbar->streamMenu(), &QMenu::aboutToShow, this, [this]() { fillStreamMenu(toolbar_->streamMenu()); });
 	connect(toolbar, &BottomToolbar::externalClicked, this, &MainWindow::toggleExternal);
@@ -1494,9 +1495,8 @@ void MainWindow::fillStreamMenu(QMenu *menu)
 	QAction *stopAll = menu->addAction(QStringLiteral("모두 정지"), this, [this]() { studio_->outputs().stopStreaming(); });
 	stopAll->setEnabled(out.isStreaming());
 	menu->addSeparator();
-	int number = 0;
 	for (const core::Outputs::Channel &c : out.channels()) {
-		++number;
+		const int number = c.slot + 1;
 		const core::Outputs::ChannelStatus st = out.status(c.id);
 		const bool busy = st.state != State::Idle && st.state != State::Error;
 		QAction *a = menu->addAction(QStringLiteral("%1  %2 — %3  →  %4")
@@ -1655,6 +1655,45 @@ void MainWindow::refreshOutputs()
 	} else {
 		toolbar_->setStreamState(QStringLiteral("연결 중…"), QStringLiteral("warn"), QString());
 	}
+	// 목적지 1~4 단추 (D-057): 채워진 자리만 보이고, 색 = 상태
+	QStringList states, tips;
+	for (int i = 0; i < core::Outputs::kMaxChannels; ++i) {
+		const core::Outputs::Channel *c = out.channelAt(i);
+		if (!c) {
+			states << QString();
+			tips << QString();
+			continue;
+		}
+		const core::Outputs::ChannelStatus st = out.status(c->id);
+		const bool on = st.state != State::Idle && st.state != State::Error;
+		states << (st.state == State::Live           ? QStringLiteral("live")
+			   : st.state == State::Error         ? QStringLiteral("error")
+			   : on                               ? QStringLiteral("warn")
+							      : QStringLiteral("idle"));
+		tips << QStringLiteral("%1번 %2 — %3\n눌러서 이 목적지만 %4")
+				.arg(i + 1)
+				.arg(QString::fromStdString(c->name), QString::fromUtf8(core::Outputs::stateText(st.state)),
+				     on ? QStringLiteral("정지") : QStringLiteral("시작"));
+	}
+	toolbar_->setStreamDestinations(states, tips);
+}
+
+void MainWindow::toggleStreamDestination(int slot)
+{
+	core::Outputs &out = studio_->outputs();
+	const core::Outputs::Channel *c = out.channelAt(slot);
+	if (!c) {
+		openStreamDialog(QStringLiteral("new"));
+		return;
+	}
+	const auto st = out.status(c->id).state;
+	if (st != core::Outputs::State::Idle && st != core::Outputs::State::Error) {
+		out.stopChannel(c->id);
+		return;
+	}
+	std::string error;
+	if (!out.startChannel(c->id, error) && !error.empty())
+		QMessageBox::warning(this, QStringLiteral("방송 송출"), QString::fromStdString(error));
 }
 
 // ---------------------------------------------------------------- 외부 출력 (7단계, D-028)

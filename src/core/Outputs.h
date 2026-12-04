@@ -29,13 +29,32 @@ class Outputs {
 public:
 	enum class State { Idle, Starting, Live, Reconnecting, Stopping, Error };
 
-	// 송출 채널 설정 (프로젝트 파일에 저장. 스트림 키는 저장하지 않음)
+	// 송출 품질 (vMix Streaming Quality, D-056·D-057). 1번 목적지 품질이 기본이고, 다른 목적지는 따로 정할 수 있다
+	struct StreamSettings {
+		std::string preset = "1080p6"; // qualityPresets()의 key, 고쳐 쓰면 "custom"
+		int videoBitrate = 6000;       // kbps
+		int audioBitrate = 160;        // kbps
+		int width = 0, height = 0;     // 인코딩 크기. 0 = 출력 크기 그대로
+		int fps = 0;                   // 0 = 출력 그대로. 30이면 60 출력에서 절반으로 (나누기만 됨)
+		std::string codec = "h264";    // "h264", "hevc", "av1"
+		int keyframeSec = 2;
+		std::string profile = "high";  // H.264: baseline/main/high, HEVC: main
+		std::string speed;             // 인코더 속도 프리셋 (인코더의 "preset" 값). 비어 있으면 기본
+		bool cbr = true;               // 고정 비트레이트
+		bool strictCbr = false;        // 비트레이트 위로 넘지 않게 (VideoToolbox max_bitrate)
+		int delaySec = 0;              // 송출 지연 (초)
+	};
+
+	// 송출 목적지 (프로젝트 파일에 저장. 스트림 키는 저장하지 않음)
 	struct Channel {
 		std::string id;     // 키체인 키로도 쓰는 고유 ID
 		std::string name;   // 표시 이름 (예: YouTube)
 		std::string preset; // "youtube", "chzzk", "soop", "twitch", "facebook", "srt", "custom"
 		std::string server; // rtmp://, rtmps://, srt:// 주소
 		bool enabled = true; // "방송 송출"을 누르면 함께 시작
+		int slot = 0;        // 목적지 번호 - 1 (0~3). 빈 번호가 있어도 된다
+		bool useMainQuality = true; // vMix "Use Stream 1 Quality". 1번 목적지는 항상 true
+		StreamSettings quality;     // useMainQuality가 false일 때 이 목적지만의 품질
 	};
 
 	struct ChannelStatus {
@@ -46,21 +65,10 @@ public:
 		int reconnects = 0;    // 이번 송출에서 재접속한 횟수
 	};
 
-	// 송출 품질 (vMix Streaming Quality, D-056). 지금은 모든 목적지가 같은 품질을 쓴다
-	struct StreamSettings {
-		std::string preset = "1080p6"; // qualityPresets()의 key, 고쳐 쓰면 "custom"
-		int videoBitrate = 6000;       // kbps
-		int audioBitrate = 160;        // kbps
-		int width = 0, height = 0;     // 인코딩 크기. 0 = 출력 크기 그대로
-		std::string codec = "h264";    // "h264", "hevc", "av1"
-		int keyframeSec = 2;
-		std::string profile = "high";  // H.264: baseline/main/high, HEVC: main
-		bool cbr = true;               // 고정 비트레이트
-	};
 	struct QualityPreset {
 		const char *key;
 		const char *label;
-		int width, height, videoBitrate;
+		int width, height, fps, videoBitrate;
 	};
 	static const std::vector<QualityPreset> &qualityPresets();
 	// 이 컴퓨터에서 쓸 수 있는 송출 코덱 (h264는 항상 첫 번째)
@@ -68,7 +76,11 @@ public:
 	static std::string codecLabel(const std::string &codec);
 	// 화면 표시용 요약 (예: "1080p · 6 Mbps · H.264")
 	static std::string qualitySummary(const StreamSettings &s);
-	static constexpr int kMaxChannels = 5; // vMix처럼 목적지 1~5
+	static constexpr int kMaxChannels = 4; // 목적지 1~4 (사용자 지시, D-057)
+	// 코덱에 맞는 인코더의 속도 프리셋 목록 (값, 표시 이름). 없으면 빈 목록 (VideoToolbox 등)
+	static std::vector<std::pair<std::string, std::string>> speedOptions(const std::string &codec);
+	// 그 코덱을 송출할 때 쓸 인코더 이름 (표시용)
+	static std::string encoderNameFor(const std::string &codec);
 
 	// 송출 프로필: 목적지 묶음 + 품질 (vMix Streaming "Profile"). 하나만 쓰인다
 	struct Profile {
@@ -95,8 +107,11 @@ public:
 	// ---- 채널 ----
 	const std::vector<Channel> &channels() const { return channels_; }
 	const Channel *channel(const std::string &id) const;
+	const Channel *channelAt(int slot) const;
+	// 이 목적지가 실제로 쓰는 품질 (1번 품질 같이 쓰기면 1번 품질)
+	StreamSettings effectiveQuality(const Channel &channel) const;
 	ChannelStatus status(const std::string &id) const;
-	// 새 채널 (ID는 자동). 반환값 = ID. 목적지가 이미 5개면 빈 문자열
+	// 새 목적지 (ID는 자동, channel.slot 자리에). 반환값 = ID. 그 자리가 차 있거나 범위 밖이면 빈 문자열
 	std::string addChannel(const Channel &channel);
 	// 송출 중인 채널은 바꿀 수 없다 (false)
 	bool updateChannel(const Channel &channel);
@@ -127,7 +142,9 @@ public:
 	void stopChannel(const std::string &id);
 	bool isStreaming() const; // 한 채널이라도 Starting/Live/Reconnecting/Stopping
 	const StreamSettings &streamSettings() const { return streamSettings_; }
-	bool setStreamSettings(const StreamSettings &settings); // 송출 중이면 false
+	// 1번 품질. 이 품질을 쓰는 목적지가 송출 중이면 false
+	bool setStreamSettings(const StreamSettings &settings);
+	bool mainQualityInUse() const;
 
 	// ---- 녹화 ----
 	bool startRecording(std::string &error);
@@ -194,7 +211,8 @@ private:
 	struct Recorder; // 녹화 출력·시그널
 	struct Iso;      // 개별 녹화 하나 (뷰·인코더·출력·시그널)
 
-	bool ensureStreamEncoders(std::string &error);
+	struct EncoderSet; // 품질 하나의 영상·오디오 인코더 (같은 품질 목적지끼리 함께 쓴다)
+	EncoderSet *ensureStreamEncoders(const StreamSettings &q, std::string &error);
 	bool ensureRecordEncoders(std::string &error);
 	Live *liveOf(const std::string &id) const;
 	void setChannelState(const std::string &id, State state, const std::string &error = {}, int retry = 0);
@@ -208,8 +226,7 @@ private:
 	StreamSettings streamSettings_;
 	std::vector<Profile> profiles_ = {Profile{"기본", {}, {}}}; // 쓰는 프로필의 목적지·품질은 channels_·streamSettings_가 최신
 	int activeProfile_ = 0;
-	OBSEncoderAutoRelease streamVideo_;
-	OBSEncoderAutoRelease streamAudio_;
+	std::vector<std::unique_ptr<EncoderSet>> encoderSets_;
 
 	RecordSettings recordSettings_;
 	std::unique_ptr<Recorder> recorder_;

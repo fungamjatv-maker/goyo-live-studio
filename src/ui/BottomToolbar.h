@@ -27,6 +27,9 @@ public:
 	void setRecordState(const QString &text, const QString &tone, const QString &tooltip);
 	// 방송 송출 버튼 표시. tone: "" / "live" / "warn" (재접속 중 등)
 	void setStreamState(const QString &text, const QString &tone, const QString &tooltip);
+	// 방송 송출 버튼 옆 목적지 1~4 단추 (vMix처럼 하나씩 시작·정지, D-057).
+	// state: "" 비어 있음(숨김) / "idle" / "live" / "warn" / "error"
+	void setStreamDestinations(const QStringList &states, const QStringList &tooltips);
 	// 방송 송출 ▼ 메뉴 (MainWindow가 열 때마다 채널 목록으로 채운다)
 	QMenu *streamMenu() const { return streamMenu_; }
 	// 개별 녹화 버튼 표시. tone: "" / "live" / "warn"
@@ -49,6 +52,8 @@ signals:
 	void recordSettingsRequested();
 	void streamClicked();
 	void streamSettingsRequested();
+	// 목적지 단추 (slot 0~3)
+	void streamDestinationClicked(int slot);
 	void isoClicked();
 	void isoSettingsRequested();
 	void externalClicked();
@@ -64,6 +69,7 @@ private:
 	QPushButton *record_ = nullptr;
 	QPushButton *stream_ = nullptr;
 	QMenu *streamMenu_ = nullptr;
+	QPushButton *streamDest_[4] = {};
 	QPushButton *iso_ = nullptr;
 	QPushButton *external_ = nullptr;
 	QMenu *externalMenu_ = nullptr;

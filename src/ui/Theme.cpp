@@ -631,6 +631,13 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 /* ---------- 대화 상자 ---------- */
 QDialog { background-color: #1c1c1c; }
 
+/* ---------- 방송 송출 버튼 옆 목적지 단추 (D-057) ---------- */
+QPushButton#StreamDestMini { font-size: 11px; font-weight: 800; padding: 0; border-radius: 3px; background: #2c2c2c; border: 1px solid #4a4a4a; color: #d0d0d0; }
+QPushButton#StreamDestMini:hover { border-color: #8a8a8a; }
+QPushButton#StreamDestMini[tone="live"] { background: #c62828; border-color: #e53935; color: #ffffff; }
+QPushButton#StreamDestMini[tone="warn"] { background: #b45309; border-color: #f59e0b; color: #ffffff; }
+QPushButton#StreamDestMini[tone="error"] { background: #5a1f1f; border-color: #aa3333; color: #ffaaaa; }
+
 /* ---------- 송출 창 (D-056) ---------- */
 QLabel#StreamField { font-weight: 700; color: #cfcfcf; padding-right: 4px; }
 QPushButton#StreamDest { font-weight: 800; font-size: 13px; background: #2a2a2a; border: 1px solid #444444; border-radius: 4px; padding: 0; }

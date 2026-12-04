@@ -98,6 +98,16 @@ void BottomToolbar::setStreamState(const QString &text, const QString &tone, con
 	setTone(stream_, tone);
 }
 
+void BottomToolbar::setStreamDestinations(const QStringList &states, const QStringList &tooltips)
+{
+	for (int i = 0; i < 4; ++i) {
+		const QString st = i < states.size() ? states[i] : QString();
+		streamDest_[i]->setVisible(!st.isEmpty());
+		streamDest_[i]->setToolTip(i < tooltips.size() ? tooltips[i] : QString());
+		setTone(streamDest_[i], st);
+	}
+}
+
 void BottomToolbar::setExternalState(const QString &text, const QString &tone, const QString &tooltip)
 {
 	external_->setText(text);
@@ -180,13 +190,31 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	connect(externalGear, &QToolButton::clicked, this, &BottomToolbar::externalSettingsRequested);
 	QToolButton *streamGear = nullptr;
 	QToolButton *streamDrop = nullptr;
-	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("broadcast")), QStringLiteral("방송 송출"), stream_,
-				 streamGear, &streamDrop),
-		     1);
+	QWidget *streamGroup = activeGroup(this, theme::icon(QStringLiteral("broadcast")), QStringLiteral("방송 송출"), stream_,
+					   streamGear, &streamDrop);
+	{
+		// 목적지 1~4 단추: 큰 버튼은 모두 시작·정지, 번호 단추는 그 목적지만 (vMix 개별 송출)
+		auto *gl = static_cast<QHBoxLayout *>(streamGroup->layout());
+		auto *dests = new QWidget(streamGroup);
+		auto *dl = new QHBoxLayout(dests);
+		dl->setContentsMargins(3, 0, 3, 0);
+		dl->setSpacing(2);
+		for (int i = 0; i < 4; ++i) {
+			streamDest_[i] = new QPushButton(QString::number(i + 1), dests);
+			streamDest_[i]->setObjectName(QStringLiteral("StreamDestMini"));
+			streamDest_[i]->setFixedSize(20, 20);
+			streamDest_[i]->setFocusPolicy(Qt::NoFocus);
+			streamDest_[i]->hide();
+			dl->addWidget(streamDest_[i]);
+			connect(streamDest_[i], &QPushButton::clicked, this, [this, i]() { emit streamDestinationClicked(i); });
+		}
+		gl->insertWidget(gl->count() - 1, dests);
+	}
+	l->addWidget(streamGroup, 1);
 	stream_->setObjectName(QStringLiteral("StreamButton"));
 	streamMenu_ = new QMenu(streamDrop);
 	streamDrop->setMenu(streamMenu_);
-	streamDrop->setToolTip(QStringLiteral("채널별 송출"));
+	streamDrop->setToolTip(QStringLiteral("모두 시작·정지, 목적지별 시작·정지, 상태 보기"));
 	streamGear->setToolTip(QStringLiteral("송출 설정"));
 	connect(stream_, &QPushButton::clicked, this, &BottomToolbar::streamClicked);
 	connect(streamGear, &QToolButton::clicked, this, &BottomToolbar::streamSettingsRequested);
