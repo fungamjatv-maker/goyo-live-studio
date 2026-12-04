@@ -514,6 +514,9 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(outputsTimer_, &QTimer::timeout, this, [this]() {
 		refreshOutputs();
 		statusBar_->update(perf_->sample());
+		// 유튜브 재생 페이지에 출력 상태 알리기 (페이지가 늦게 열린 경우 처음 상태 맞추기, D-052)
+		for (const auto &in : studio_->inputs())
+			in->syncPlayerActive();
 	});
 	outputsTimer_->start();
 	// 플레이리스트 진행 (항목 시간·미디어 끝 판단)과 매크로 기다리기는 메인 스레드에서

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/Input.h"
 
+#include "core/BrowserPlayer.h"
 #include "core/SyncTestSource.h"
 #include "core/TitleTemplate.h"
 
@@ -174,7 +175,8 @@ std::unique_ptr<Input> Input::create(int number, const std::string &name, Kind k
 		defaults = defaultSettings(kind);
 		settings = defaults;
 	}
-	obs_source_t *content = obs_source_create_private(sourceIdFor(kind), name.c_str(), settings);
+	OBSDataAutoRelease engine = toEngine(kind, settings);
+	obs_source_t *content = obs_source_create_private(sourceIdFor(kind), name.c_str(), engine);
 	if (!content)
 		return nullptr;
 	return std::unique_ptr<Input>(new Input(number, name, kind, content));
@@ -244,19 +246,56 @@ void Input::setName(const std::string &name)
 	obs_source_set_name(source(), name.c_str());
 }
 
+// 엔진 설정에 따로 적어 두는 사용자 원래 주소 (유튜브 주소일 때만 값이 있음)
+static constexpr const char *kUserUrlKey = "goyo_user_url";
+
+obs_data_t *Input::toEngine(Kind kind, obs_data_t *user)
+{
+	obs_data_t *engine = obs_data_create();
+	obs_data_apply(engine, user);
+	if (kind != Kind::Browser)
+		return engine;
+	const std::string url = obs_data_get_string(user, "url");
+	std::string id;
+	int start = 0;
+	if (!obs_data_get_bool(user, "is_local_file") && browser_player::parseYouTube(url, id, start)) {
+		obs_data_set_string(engine, kUserUrlKey, url.c_str());
+		obs_data_set_string(engine, "url", browser_player::playerUrl(id, start).c_str());
+	} else {
+		obs_data_set_string(engine, kUserUrlKey, "");
+	}
+	return engine;
+}
+
+obs_data_t *Input::fromEngine(obs_data_t *engine) const
+{
+	obs_data_t *user = obs_data_create();
+	obs_data_apply(user, engine);
+	if (kind_ == Kind::Browser) {
+		const char *original = obs_data_get_string(engine, kUserUrlKey);
+		if (original && *original)
+			obs_data_set_string(user, "url", original);
+		obs_data_erase(user, kUserUrlKey);
+	}
+	return user;
+}
+
 obs_data_t *Input::settings() const
 {
-	return obs_source_get_settings(content_);
+	OBSDataAutoRelease engine = obs_source_get_settings(content_);
+	return fromEngine(engine);
 }
 
 void Input::updateSettings(obs_data_t *settings)
 {
-	obs_source_update(content_, settings);
+	OBSDataAutoRelease engine = toEngine(kind_, settings);
+	obs_source_update(content_, engine);
 }
 
 void Input::resetSettings(obs_data_t *settings)
 {
-	obs_source_reset_settings(content_, settings);
+	OBSDataAutoRelease engine = toEngine(kind_, settings);
+	obs_source_reset_settings(content_, engine);
 }
 
 obs_properties_t *Input::properties() const
@@ -481,6 +520,25 @@ void Input::sendKey(const std::string &text, bool up, const InteractMods &mods, 
 	e.native_scancode = nativeScanCode;
 	e.native_vkey = nativeVirtualKey;
 	obs_source_send_key_click(content_, &e, up);
+}
+
+void Input::syncPlayerActive()
+{
+	if (kind_ != Kind::Browser)
+		return;
+	OBSDataAutoRelease engine = obs_source_get_settings(content_);
+	const char *original = obs_data_get_string(engine, kUserUrlKey);
+	if (!original || !*original)
+		return;
+	proc_handler_t *ph = obs_source_get_proc_handler(content_);
+	if (!ph)
+		return;
+	const std::string json = obs_source_active(content_) ? "{\"active\":true}" : "{\"active\":false}";
+	calldata_t cd = {};
+	calldata_set_string(&cd, "eventName", "goyoActive");
+	calldata_set_string(&cd, "jsonString", json.c_str());
+	proc_handler_call(ph, "javascript_event", &cd);
+	calldata_free(&cd);
 }
 
 void Input::reloadPage()

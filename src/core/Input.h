@@ -130,6 +130,8 @@ public:
 	void sendFocus(bool focus);
 	void sendKey(const std::string &text, bool up, const InteractMods &mods, uint32_t nativeModifiers,
 		     uint32_t nativeScanCode, uint32_t nativeVirtualKey);
+	// 유튜브 재생 페이지(D-052)를 쓰는 입력이면, 출력에 올라가 있는지를 페이지에 알린다 (처음 상태 맞추기용, 1초마다)
+	void syncPlayerActive();
 	// 웹페이지 다시 읽기 (캐시 무시, obs-browser의 "refreshnocache" 단추와 같음)
 	void reloadPage();
 	// vMix "Keyboard Enabled": 켜면 프로그램 단축키 대신 웹페이지로 글쇠를 보낸다 (저장하지 않음)
@@ -139,6 +141,10 @@ public:
 private:
 	Input(int number, std::string name, Kind kind, obs_source_t *content);
 	void placeContent();
+	// 사용자 설정 ↔ 엔진(obs-browser) 설정. 유튜브 주소는 엔진 쪽에서 재생 페이지 주소로 바뀐다 (D-052).
+	// 둘 다 새 obs_data를 돌려준다 (호출자가 해제)
+	static obs_data_t *toEngine(Kind kind, obs_data_t *user);
+	obs_data_t *fromEngine(obs_data_t *engine) const;
 
 	int number_;
 	std::string name_;
