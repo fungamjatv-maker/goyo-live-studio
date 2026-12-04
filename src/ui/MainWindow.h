@@ -59,6 +59,8 @@ public:
 	void runPlaylistForTest(int seconds);
 	// 시험용 (--macro-test): 매크로 창을 띄우고 첫 단축키 매크로를 키 입력으로 실행, seconds초 뒤 종료
 	void runMacroForTest(int seconds);
+	// 시험용 (--bus-test): BUS A가 켜진 첫 입력만 남기고, 단계마다 seconds초씩 트랙 1(MASTER)·2(BUS A) 최고 레벨을 잰다
+	void runBusTest(int seconds);
 
 protected:
 	void closeEvent(QCloseEvent *event) override;

@@ -15,6 +15,24 @@ namespace {
 
 constexpr const char *kAudioOnlyFilterId = "goyo_audio_only_filter";
 constexpr const char *kAudioDelayFilterId = "goyo_audio_delay_filter";
+constexpr const char *kBusSendId = "goyo_bus_send";
+
+// 버스 보내기 소스: 스스로는 아무것도 만들지 않고, AudioMixer가 obs_source_output_audio로 넣어 주는 소리만 낸다
+void registerBusSend()
+{
+	static bool registered = false;
+	if (registered)
+		return;
+	registered = true;
+	obs_source_info info = {};
+	info.id = kBusSendId;
+	info.type = OBS_SOURCE_TYPE_INPUT;
+	info.output_flags = OBS_SOURCE_AUDIO | OBS_SOURCE_CAP_DISABLED;
+	info.get_name = [](void *) -> const char * { return "GOYO 버스 보내기"; };
+	info.create = [](obs_data_t *, obs_source_t *source) -> void * { return source; };
+	info.destroy = [](void *) {};
+	obs_register_source(&info);
+}
 
 // 영상을 그리지 않는 필터: 오디오 버스 장면의 영상 렌더링을 통째로 건너뛴다 (소리는 그대로)
 void registerAudioOnlyFilter()
@@ -120,6 +138,7 @@ AudioMixer::AudioMixer()
 
 	registerAudioOnlyFilter();
 	registerAudioDelayFilter();
+	registerBusSend();
 	scene_ = obs_scene_create_private("GOYO 오디오 버스");
 	filter_ = obs_source_create_private(kAudioOnlyFilterId, "GOYO 오디오 전용", nullptr);
 	obs_source_t *sceneSource = obs_scene_get_source(scene_);
@@ -144,6 +163,8 @@ AudioMixer::~AudioMixer()
 		obs_sceneitem_remove(item);
 	}
 	items_.clear();
+	while (!sends_.empty())
+		removeSends(sends_.begin()->first);
 	for (auto &[input, delay] : delays_)
 		obs_source_filter_remove(input->content(), delay);
 	delays_.clear();
@@ -168,6 +189,7 @@ void AudioMixer::addInput(Input *input)
 		obs_source_filter_add(input->content(), delay);
 		delays_[input] = std::move(delay);
 	}
+	addSends(input);
 	apply(input);
 }
 
@@ -179,6 +201,7 @@ void AudioMixer::forgetInput(Input *input)
 	obs_source_set_monitoring_enabled(input->content(), false);
 	obs_sceneitem_remove(it->second);
 	items_.erase(it);
+	removeSends(input);
 	if (auto d = delays_.find(input); d != delays_.end()) {
 		obs_source_filter_remove(input->content(), d->second);
 		delays_.erase(d);
@@ -193,7 +216,118 @@ void AudioMixer::apply(Input *input)
 		return;
 	// AFV 꺼짐 = 버스 장면에서 보이게(활성) 해서 항상 믹스. 켜짐 = 프로그램·오버레이 경로로만
 	obs_sceneitem_set_visible(it->second, !input->isAfv());
+	syncSends(input);
 	updateMonitoring();
+}
+
+// ---- BUS A·B 보내기 (D-037) ----
+
+struct AudioMixer::BusSend {
+	Input *input = nullptr;
+	obs_source_t *content = nullptr; // 입력 내용 소스 (입력이 소유)
+	OBSSourceAutoRelease source;     // 보내기 소스 (소유)
+	obs_sceneitem_t *item = nullptr; // 오디오 버스 장면 항목 (장면이 소유)
+	std::atomic<bool> open{false};   // 입력의 A/B 버튼이 켜져 있음
+	speaker_layout speakers = SPEAKERS_STEREO;
+	uint32_t sampleRate = 48000;
+};
+
+void AudioMixer::addSends(Input *input)
+{
+	if (sends_.count(input))
+		return;
+	obs_audio_info oai = {};
+	obs_get_audio_info(&oai);
+	auto &pair = sends_[input];
+	for (int i = 0; i < 2; ++i) {
+		auto send = std::make_unique<BusSend>();
+		send->input = input;
+		send->content = input->content();
+		send->speakers = oai.speakers;
+		send->sampleRate = oai.samples_per_sec;
+		const std::string name = input->name() + (i == 0 ? " → BUS A" : " → BUS B");
+		send->source = obs_source_create_private(kBusSendId, name.c_str(), nullptr);
+		if (!send->source) {
+			blog(LOG_WARNING, "[audio] 버스 보내기 소스를 만들지 못함: %s", name.c_str());
+			continue;
+		}
+		obs_source_set_audio_mixers(send->source, 1u << (i + 1)); // 트랙 2 = BUS A, 트랙 3 = BUS B
+		obs_source_set_monitoring_enabled(send->source, false);
+		// 항상 보이게(활성) 두어 믹스에 들어가게 하고, 소리를 보낼지는 콜백에서 정한다
+		send->item = obs_scene_add(scene_, send->source);
+		obs_source_add_audio_capture_callback(send->content, &AudioMixer::sendAudio, send.get());
+		pair[i] = std::move(send);
+	}
+	syncSends(input);
+}
+
+void AudioMixer::removeSends(Input *input)
+{
+	auto it = sends_.find(input);
+	if (it == sends_.end())
+		return;
+	for (auto &send : it->second) {
+		if (!send)
+			continue;
+		// 콜백을 먼저 뗀다 (libobs가 콜백 목록 잠금을 잡으므로, 돌아오면 더는 불리지 않음)
+		obs_source_remove_audio_capture_callback(send->content, &AudioMixer::sendAudio, send.get());
+		if (send->item)
+			obs_sceneitem_remove(send->item);
+	}
+	sends_.erase(it);
+}
+
+void AudioMixer::syncSends(Input *input)
+{
+	auto it = sends_.find(input);
+	if (it == sends_.end())
+		return;
+	const uint32_t bits[2] = {Input::BusA, Input::BusB};
+	for (int i = 0; i < 2; ++i) {
+		BusSend *send = it->second[i].get();
+		if (!send)
+			continue;
+		send->open = (input->buses() & bits[i]) != 0;
+		obs_source_set_volume(send->source, input->volume() * busVolume_[i + 1]);
+	}
+}
+
+// 오디오(소스) 스레드: 입력의 소리(필터·싱크 보정 뒤, 볼륨 전)를 보내기 소스로 그대로 넘긴다
+void AudioMixer::sendAudio(void *param, obs_source_t *, const struct audio_data *data, bool muted)
+{
+	auto *send = static_cast<BusSend *>(param);
+	// 음소거, 버스 버튼 꺼짐, 또는 입력이 지금 믹스에 없음(AFV 켜짐 + 프로그램·오버레이에 없음)이면 보내지 않는다
+	if (muted || !send->open.load() || !obs_source_active(send->content) || !data)
+		return;
+	obs_source_audio out = {};
+	for (size_t c = 0; c < MAX_AV_PLANES; ++c)
+		out.data[c] = data->data[c];
+	out.frames = data->frames;
+	out.speakers = send->speakers;
+	out.format = AUDIO_FORMAT_FLOAT_PLANAR;
+	out.samples_per_sec = send->sampleRate;
+	out.timestamp = data->timestamp;
+	obs_source_output_audio(send->source, &out);
+}
+
+float AudioMixer::busVolume(int bus) const
+{
+	if (bus == 0)
+		return master_;
+	return bus > 0 && bus < kBusCount ? busVolume_[size_t(bus)] : 1.0f;
+}
+
+void AudioMixer::setBusVolume(int bus, float mul)
+{
+	if (bus == 0) {
+		setMasterVolume(mul);
+		return;
+	}
+	if (bus < 0 || bus >= kBusCount)
+		return;
+	busVolume_[size_t(bus)] = std::max(0.0f, mul);
+	for (auto &[input, pair] : sends_)
+		syncSends(input);
 }
 
 bool AudioMixer::anySolo() const

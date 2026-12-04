@@ -57,6 +57,8 @@ public:
 	void setInputSolo(Input *input, bool solo);
 	void setMasterVolume(float mul);
 	void setMasterMuted(bool muted);
+	// BUS A·B 볼륨 (bus 1 = A, 2 = B). 프로젝트에 저장
+	void setBusVolume(int bus, float mul);
 	// 오디오 싱크 보정 (ms, 양수 = 소리를 늦춤). 프로젝트에 저장
 	void setAudioSyncOffsetMs(int ms);
 	AudioMixer &audio() { return *audio_; }

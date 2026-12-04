@@ -468,8 +468,13 @@ public:
 		l->addLayout(body, 1);
 		bottom_ = bottomRow(l, this);
 
-		connect(fader_, &QSlider::valueChanged, this,
-			[this](int v) { studio_.setMasterVolume(scale_.mulFromSlider(v)); });
+		connect(fader_, &QSlider::valueChanged, this, [this](int v) {
+			const float mul = scale_.mulFromSlider(v);
+			if (bus_ == 0)
+				studio_.setMasterVolume(mul);
+			else
+				studio_.setBusVolume(bus_, mul);
+		});
 		refresh();
 	}
 
@@ -490,7 +495,7 @@ public:
 		if (!column_)
 			return;
 		mute_ = squareButton(QString(), QStringLiteral("speaker"), "stripAudio",
-				     QStringLiteral("MASTER 소리 켜기/끄기 (초록 = 켜짐)\n끄면 BUS A·B와 헤드폰도 함께 조용해집니다"), this);
+				     QStringLiteral("MASTER 소리 켜기/끄기 (초록 = 켜짐)\nBUS A·B에는 걸리지 않습니다. 헤드폰도 함께 조용해집니다"), this);
 		mute_->setCheckable(true);
 		connect(mute_, &QToolButton::toggled, this, [this](bool on) { studio_.setMasterMuted(!on); });
 		column_->addWidget(mute_);
@@ -504,9 +509,8 @@ public:
 	{
 		const bool master = bus_ == 0;
 		const QSignalBlocker block(fader_);
-		const float mul = master ? studio_.audio().masterVolume() : 1.0f;
+		const float mul = studio_.audio().busVolume(bus_);
 		fader_->setValue(scale_.sliderFromMul(mul));
-		fader_->setEnabled(master);
 		if (mute_) {
 			const bool muted = studio_.audio().isMasterMuted();
 			const QSignalBlocker bm(mute_);
@@ -514,8 +518,9 @@ public:
 			mute_->setIcon(theme::icon(muted ? QStringLiteral("speaker-mute") : QStringLiteral("speaker"),
 						   QColor(0xf0, 0xf0, 0xf0)));
 		}
-		fader_->setToolTip(master ? QStringLiteral("마스터 볼륨 %1 (모든 입력 볼륨에 곱해짐)").arg(dbText(mul))
-					  : QStringLiteral("버스 볼륨 조절은 아직 지원하지 않습니다 (레벨 표시만)"));
+		fader_->setToolTip(master ? QStringLiteral("마스터 볼륨 %1 (MASTER로 나가는 모든 입력에 곱해짐)").arg(dbText(mul))
+					  : QStringLiteral("%1 볼륨 %2 (이 버스로 보내는 모든 입력에 곱해짐, 마스터와 따로)")
+						    .arg(bus_ == 1 ? QStringLiteral("BUS A") : QStringLiteral("BUS B"), dbText(mul)));
 	}
 
 	void tick()
@@ -757,6 +762,8 @@ QString AudioMixerPanel::audioInfoText()
 	html += row.arg(QStringLiteral("MASTER"),
 			audio.isMasterMuted() ? QStringLiteral("<span style='color:#ff6a5e'>꺼짐</span>")
 					      : dbText(audio.masterVolume()));
+	html += row.arg(QStringLiteral("BUS A · B"),
+			QStringLiteral("%1 · %2").arg(dbText(audio.busVolume(1)), dbText(audio.busVolume(2))));
 	html += row.arg(QStringLiteral("싱크 보정"), QStringLiteral("%1 ms").arg(audio.syncOffsetMs()));
 	html += row.arg(QStringLiteral("헤드폰"), hp ? headphoneName_.toHtmlEscaped() : QStringLiteral("사용 안 함"));
 	if (hp)

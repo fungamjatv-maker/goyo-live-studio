@@ -65,6 +65,7 @@ int main(int argc, char *argv[])
 			if (args[i].startsWith(QLatin1String("--soak-")) || args[i] == QLatin1String("--record-for") ||
 			    args[i] == QLatin1String("--external-test") || args[i] == QLatin1String("--title-editor-test") ||
 			    args[i] == QLatin1String("--playlist-test") || args[i] == QLatin1String("--macro-test") ||
+			    args[i] == QLatin1String("--bus-test") ||
 			    args[i] == QLatin1String("--window-rect")) {
 				++i; // 값 건너뛰기
 				continue;
@@ -106,6 +107,11 @@ int main(int argc, char *argv[])
 		if (const int idx = args.indexOf(QStringLiteral("--macro-test")); idx > 0 && idx + 1 < args.size()) {
 			const int seconds = std::max(3, args[idx + 1].toInt());
 			QTimer::singleShot(2000, &window, [&window, seconds]() { window.runMacroForTest(seconds); });
+		}
+		// --bus-test <초>: BUS A 볼륨·마스터 음소거·입력 음소거를 단계별로 바꾸며 트랙 1·2 레벨을 로그에 남기고 종료
+		if (const int idx = args.indexOf(QStringLiteral("--bus-test")); idx > 0 && idx + 1 < args.size()) {
+			const int seconds = std::max(2, args[idx + 1].toInt());
+			QTimer::singleShot(3000, &window, [&window, seconds]() { window.runBusTest(seconds); });
 		}
 		// --crash-test: 크래시 로그가 남는지 확인하는 시험용 (3초 뒤 잘못된 메모리 접근)
 		if (args.contains(QStringLiteral("--crash-test")))

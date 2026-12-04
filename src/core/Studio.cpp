@@ -161,6 +161,8 @@ void Studio::clear()
 		audio_->forgetInput(in.get());
 	audio_->setMasterVolume(1.0f);
 	audio_->setMasterMuted(false);
+	audio_->setBusVolume(1, 1.0f);
+	audio_->setBusVolume(2, 1.0f);
 	inputs_.clear();
 	for (auto &label : categoryLabels_)
 		label.clear();
@@ -184,6 +186,7 @@ void Studio::setInputVolume(Input *input, float mul)
 	if (!input || input->volume() == mul)
 		return;
 	input->setVolume(mul);
+	audio_->apply(input); // BUS A·B 보내기 볼륨도 페이더를 따른다
 	notifyAudio();
 }
 
@@ -248,6 +251,14 @@ void Studio::setMasterVolume(float mul)
 	if (audio_->masterVolume() == mul)
 		return;
 	audio_->setMasterVolume(mul);
+	notifyAudio();
+}
+
+void Studio::setBusVolume(int bus, float mul)
+{
+	if (bus < 1 || bus >= AudioMixer::kBusCount || audio_->busVolume(bus) == mul)
+		return;
+	audio_->setBusVolume(bus, mul);
 	notifyAudio();
 }
 
@@ -362,6 +373,8 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	OBSDataAutoRelease audio = obs_data_create();
 	obs_data_set_double(audio, "master_volume", audio_->masterVolume());
 	obs_data_set_bool(audio, "master_muted", audio_->isMasterMuted());
+	obs_data_set_double(audio, "bus_a_volume", audio_->busVolume(1));
+	obs_data_set_double(audio, "bus_b_volume", audio_->busVolume(2));
 	obs_data_set_int(audio, "sync_offset_ms", audio_->syncOffsetMs());
 	obs_data_set_obj(root, "audio", audio);
 
@@ -477,6 +490,10 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		obs_data_set_default_double(audio, "master_volume", 1.0);
 		audio_->setMasterVolume(float(obs_data_get_double(audio, "master_volume")));
 		audio_->setMasterMuted(obs_data_get_bool(audio, "master_muted"));
+		obs_data_set_default_double(audio, "bus_a_volume", 1.0);
+		obs_data_set_default_double(audio, "bus_b_volume", 1.0);
+		audio_->setBusVolume(1, float(obs_data_get_double(audio, "bus_a_volume")));
+		audio_->setBusVolume(2, float(obs_data_get_double(audio, "bus_b_volume")));
 		obs_data_set_default_int(audio, "sync_offset_ms", AudioMixer::kDefaultSyncOffsetMs);
 		audio_->setSyncOffsetMs(int(obs_data_get_int(audio, "sync_offset_ms")));
 	}

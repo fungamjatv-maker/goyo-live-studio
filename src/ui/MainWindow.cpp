@@ -22,6 +22,13 @@
 #include "ui/TopBar.h"
 #include "ui/TransitionPanel.h"
 
+#include <obs.h>
+
+#include <atomic>
+#include <cmath>
+#include <functional>
+#include <memory>
+
 #include <QAction>
 #include <QCloseEvent>
 #include <QDir>
@@ -1603,6 +1610,106 @@ void MainWindow::editAudioSync()
 	dialog.setCancelButtonText(QStringLiteral("취소"));
 	if (dialog.exec() == QDialog::Accepted)
 		studio_->setAudioSyncOffsetMs(dialog.intValue());
+}
+
+// ---- 시험: BUS A 볼륨 (D-037) ----
+namespace {
+struct BusTestPeaks {
+	std::atomic<float> peak[2] = {0.0f, 0.0f};
+};
+void busTestAudio(void *param, size_t mix, struct audio_data *data)
+{
+	auto *p = static_cast<BusTestPeaks *>(param);
+	if (mix > 1 || !data)
+		return;
+	float m = 0.0f;
+	for (size_t c = 0; c < 2 && data->data[c]; ++c) {
+		const auto *s = reinterpret_cast<const float *>(data->data[c]);
+		for (uint32_t i = 0; i < data->frames; ++i)
+			m = std::max(m, std::fabs(s[i]));
+	}
+	float cur = p->peak[mix].load();
+	while (m > cur && !p->peak[mix].compare_exchange_weak(cur, m)) {
+	}
+}
+} // namespace
+
+void MainWindow::runBusTest(int seconds)
+{
+	core::Input *target = nullptr;
+	for (const auto &in : studio_->inputs())
+		if (in->hasAudio() && (in->buses() & core::Input::BusA) && !target)
+			target = in.get();
+	if (!target) {
+		blog(LOG_WARNING, "[test] BUS A가 켜진 입력이 없습니다");
+		QApplication::exit(1);
+		return;
+	}
+	// 다른 입력은 음소거: 두 트랙에 같은 소리만 남긴다
+	for (const auto &in : studio_->inputs())
+		if (in.get() != target && in->hasAudio())
+			studio_->setInputMuted(in.get(), true);
+	studio_->setInputMuted(target, false);
+	studio_->setInputBus(target, core::Input::BusMaster, true);
+	blog(LOG_INFO, "[test] 버스 시험 입력: %d '%s' (AFV %s)", target->number(), target->name().c_str(),
+	     target->isAfv() ? "켬" : "끔");
+
+	auto *peaks = new BusTestPeaks;
+	obs_add_raw_audio_callback(0, nullptr, busTestAudio, peaks);
+	obs_add_raw_audio_callback(1, nullptr, busTestAudio, peaks);
+
+	struct Step {
+		const char *name;
+		std::function<void()> apply;
+	};
+	auto steps = std::make_shared<std::vector<Step>>(std::vector<Step>{
+		{"기준 (BUS A 0 dB)", [this]() { studio_->setBusVolume(1, 1.0f); }},
+		{"BUS A -6 dB", [this]() { studio_->setBusVolume(1, 0.5f); }},
+		{"BUS A -6 dB + MASTER 음소거", [this]() { studio_->setMasterMuted(true); }},
+		{"BUS A 0 (끔) + MASTER 켬", [this]() {
+			 studio_->setMasterMuted(false);
+			 studio_->setBusVolume(1, 0.0f);
+		 }},
+		{"BUS A 0 dB + 입력 음소거", [this, target]() {
+			 studio_->setBusVolume(1, 1.0f);
+			 studio_->setInputMuted(target, true);
+		 }},
+		{"입력 켬 + 입력 페이더 -6 dB", [this, target]() {
+			 studio_->setInputMuted(target, false);
+			 studio_->setInputVolume(target, target->volume() * 0.5f);
+		 }},
+		{"AFV 켬 (프로그램에 없음)", [this, target]() { studio_->setInputAfv(target, true); }},
+		{"AFV 끔 + A 버튼 끔", [this, target]() {
+			 studio_->setInputAfv(target, false);
+			 studio_->setInputBus(target, core::Input::BusA, false);
+		 }},
+	});
+	auto index = std::make_shared<size_t>(0);
+	auto run = std::make_shared<std::function<void()>>();
+	*run = [this, steps, index, peaks, seconds, run]() {
+		auto db = [](float v) { return v > 0.0f ? 20.0f * std::log10(v) : -100.0f; };
+		if (*index > 0) {
+			const float m = peaks->peak[0].exchange(0.0f), a = peaks->peak[1].exchange(0.0f);
+			blog(LOG_INFO, "[test] %-32s MASTER %7.1f dB | BUS A %7.1f dB | 차이 %6.1f dB", (*steps)[*index - 1].name, db(m),
+			     db(a), (m > 0.0f && a > 0.0f) ? db(a) - db(m) : 0.0f);
+		}
+		if (*index >= steps->size()) {
+			obs_remove_raw_audio_callback(0, busTestAudio, peaks);
+			obs_remove_raw_audio_callback(1, busTestAudio, peaks);
+			delete peaks;
+			QApplication::exit(0);
+			return;
+		}
+		(*steps)[*index].apply();
+		++*index;
+		// 바뀐 값이 믹스에 반영될 시간(0.5초)을 두고 잰다
+		QTimer::singleShot(500, this, [peaks, seconds, run, this]() {
+			peaks->peak[0] = 0.0f;
+			peaks->peak[1] = 0.0f;
+			QTimer::singleShot(seconds * 1000, this, [run]() { (*run)(); });
+		});
+	};
+	(*run)();
 }
 
 } // namespace goyo::ui

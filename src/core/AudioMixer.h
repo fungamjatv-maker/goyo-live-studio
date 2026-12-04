@@ -6,8 +6,12 @@
 // - AFV 꺼진 입력: "오디오 버스 장면"(출력 채널 kChannel)에 내용 소스를 항목으로 넣어 항상 믹스한다.
 //   이 장면에는 영상을 그리지 않는 필터를 달아 화면에는 아무것도 나오지 않는다.
 //   같은 입력이 프로그램에도 있으면 libobs가 중복을 알아채고 한 번만 믹스한다 (obs-audio.c push_audio_tree2).
-// - 버스(MASTER/BUS A/BUS B) = libobs 오디오 트랙 1/2/3 (obs_source_set_audio_mixers)
-// - 마스터 페이더 = 모든 입력 볼륨에 곱한다 (libobs에 마스터 볼륨 API 없음)
+// - 버스(MASTER/BUS A/BUS B) = libobs 오디오 트랙 1/2/3
+//   MASTER: 입력 내용 소스 자체를 트랙 1에 (obs_source_set_audio_mixers)
+//   BUS A·B: 입력마다 "버스 보내기" 소스(우리 코드, goyo_bus_send)를 두고, 입력의 소리를 오디오 콜백으로 받아
+//   그대로 내보낸다. 보내기 소스는 트랙 2/3에만 섞이고 볼륨 = 입력 페이더 × 버스 볼륨 (D-037).
+//   libobs에 트랙별 볼륨이 없어서 이렇게 버스 볼륨을 만든다. 마스터 페이더·음소거는 버스에 걸리지 않는다 (vMix와 같음)
+// - 마스터 페이더 = 입력 내용 소스 볼륨에 곱한다 (libobs에 마스터 볼륨 API 없음)
 // - 헤드폰 = libobs 오디오 모니터링. 솔로가 있으면 솔로 입력만, 없으면 MASTER로 나가는 입력 전체
 // 모든 공개 함수는 메인 스레드에서 호출한다. 버스 미터 값은 오디오 스레드가 원자 변수에만 쓴다.
 #pragma once
@@ -17,6 +21,7 @@
 #include <array>
 #include <atomic>
 #include <map>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -52,6 +57,9 @@ public:
 	static constexpr int kDefaultSyncOffsetMs = 70;
 	int syncOffsetMs() const { return syncOffsetMs_; }
 	void setSyncOffsetMs(int ms);
+	// BUS A·B 볼륨 (bus 1 = A, 2 = B, 선형 배율). 0(MASTER)은 masterVolume
+	float busVolume(int bus) const;
+	void setBusVolume(int bus, float mul);
 	float masterVolume() const { return master_; }
 	void setMasterVolume(float mul);
 	// 마스터 소리 끄기 (vMix MASTER 스피커 버튼). 마스터 볼륨처럼 모든 입력의 출력 배율에 0을 곱한다.
@@ -73,12 +81,21 @@ public:
 
 private:
 	static void rawAudio(void *param, size_t mix, struct audio_data *data);
+	// 입력 하나 → BUS A 또는 B 보내기
+	struct BusSend;
+	static void sendAudio(void *param, obs_source_t *source, const struct audio_data *data, bool muted);
+	void addSends(Input *input);
+	void removeSends(Input *input);
+	// 보내기 볼륨·열림(버스 버튼) 다시 맞추기
+	void syncSends(Input *input);
 	bool anySolo() const;
 
 	OBSSceneAutoRelease scene_; // 오디오 버스 장면 (소유)
 	OBSSourceAutoRelease filter_; // 영상을 그리지 않는 필터 (소유)
 	std::map<Input *, obs_sceneitem_t *> items_; // 장면 항목은 장면이 소유
 	std::map<Input *, OBSSourceAutoRelease> delays_; // 입력마다 오디오 지연 필터 (소유)
+	std::map<Input *, std::array<std::unique_ptr<BusSend>, 2>> sends_; // 입력마다 BUS A·B 보내기 (소유)
+	std::array<float, kBusCount> busVolume_ = {1.0f, 1.0f, 1.0f};
 	float master_ = 1.0f;
 	bool masterMuted_ = false;
 	int syncOffsetMs_ = kDefaultSyncOffsetMs;

@@ -173,8 +173,9 @@ Input::Input(int number, std::string name, Kind kind, obs_source_t *content)
 	  afv_(defaultAfv(kind)),
 	  content_(content)
 {
-	// vMix처럼 새 입력은 MASTER 버스에만 보낸다 (libobs 기본값은 모든 트랙)
-	obs_source_set_audio_mixers(content_, buses_);
+	// vMix처럼 새 입력은 MASTER 버스에만 보낸다 (libobs 기본값은 모든 트랙).
+	// 내용 소스는 트랙 1(MASTER)에만 섞는다. BUS A·B는 AudioMixer의 보내기 소스가 맡는다 (D-037)
+	obs_source_set_audio_mixers(content_, buses_ & BusMaster);
 	scene_ = obs_scene_create_private(name_.c_str());
 	item_ = obs_scene_add(scene_, content_);
 	placeContent();
@@ -339,7 +340,7 @@ void Input::setOutputGain(float mul)
 void Input::setBuses(uint32_t buses)
 {
 	buses_ = buses & kAllBuses;
-	obs_source_set_audio_mixers(content_, buses_);
+	obs_source_set_audio_mixers(content_, buses_ & BusMaster);
 }
 
 bool Input::isMuted() const
