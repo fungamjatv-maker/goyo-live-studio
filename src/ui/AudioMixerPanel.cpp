@@ -10,6 +10,7 @@
 
 #include <obs.h>
 
+#include <QActionGroup>
 #include <QButtonGroup>
 #include <QDial>
 #include <QHBoxLayout>
@@ -350,7 +351,40 @@ public:
 			col->addWidget(b);
 		col->addStretch(1);
 		body->addLayout(col);
-		body->addLayout(faderBlock(this, fader_, level_), 1);
+		// 스테레오·한쪽만: 페이더 하나 + L/R 미터
+		stereoBlock_ = new QWidget(this);
+		stereoBlock_->setLayout(faderBlock(stereoBlock_, fader_, level_));
+		stereoBlock_->layout()->setContentsMargins(0, 0, 0, 0);
+		body->addWidget(stereoBlock_, 1);
+		// 좌우 따로 (vMix Separate Mono): L·R 페이더와 미터를 나란히 (D-054)
+		separateBlock_ = new QWidget(this);
+		{
+			auto *sl = new QHBoxLayout(separateBlock_);
+			sl->setContentsMargins(0, 0, 0, 0);
+			sl->setSpacing(3);
+			static const char *names[2] = {"L", "R"};
+			for (int c = 0; c < 2; ++c) {
+				auto *cl = new QVBoxLayout();
+				cl->setSpacing(2);
+				auto *tag = new QLabel(QString::fromLatin1(names[c]), separateBlock_);
+				tag->setObjectName(QStringLiteral("ChannelTag"));
+				tag->setAlignment(Qt::AlignCenter);
+				cl->addWidget(tag);
+				auto *row = new QHBoxLayout();
+				row->setSpacing(1);
+				chFader_[c] = makeFader(separateBlock_);
+				row->addWidget(chFader_[c]);
+				chLevel_[c] = new LevelMeter(Qt::Vertical, separateBlock_);
+				chLevel_[c]->setFixedWidth(6);
+				row->addWidget(chLevel_[c]);
+				cl->addLayout(row, 1);
+				sl->addLayout(cl);
+				connect(chFader_[c], &QSlider::valueChanged, this, [this, c](int v) {
+					studio_.setInputChannelGain(input_, c, scale_.mulFromSlider(v));
+				});
+			}
+		}
+		body->addWidget(separateBlock_, 1);
 		l->addLayout(body, 1);
 
 		auto *bl = bottomRow(l, this);
@@ -379,7 +413,32 @@ public:
 			pan_->setToolTip(panText(v));
 			studio_.setInputBalance(input_, float(v) / kPanSteps);
 		});
-		connect(gear, &QToolButton::clicked, panel, [panel, input]() { emit panel->inputSettingsRequested(input); });
+		// vMix 설정 단추: 오디오 채널 고르기 + 입력 설정
+		{
+			auto *menu = new QMenu(gear);
+			auto *channels = menu->addMenu(QStringLiteral("오디오 채널"));
+			auto *group = new QActionGroup(channels);
+			const std::pair<QString, core::ChannelMode> modes[] = {
+				{QStringLiteral("스테레오"), core::ChannelMode::Stereo},
+				{QStringLiteral("왼쪽만 (모노)"), core::ChannelMode::MonoLeft},
+				{QStringLiteral("오른쪽만 (모노)"), core::ChannelMode::MonoRight},
+				{QStringLiteral("좌우 따로 조정 (마이크 2개)"), core::ChannelMode::SeparateMono},
+			};
+			for (const auto &[label, mode] : modes) {
+				QAction *a = channels->addAction(label);
+				a->setCheckable(true);
+				group->addAction(a);
+				modeActions_.push_back({a, mode});
+				const core::ChannelMode m = mode;
+				connect(a, &QAction::triggered, this, [this, m]() { studio_.setInputChannelMode(input_, m); });
+			}
+			menu->addSeparator();
+			menu->addAction(QStringLiteral("입력 설정…"), this,
+					[panel, input]() { emit panel->inputSettingsRequested(input); });
+			gear->setMenu(menu);
+			gear->setPopupMode(QToolButton::InstantPopup);
+			gear->setToolTip(QStringLiteral("오디오 채널 · 입력 설정"));
+		}
 		connect(afv_, &QToolButton::toggled, this, [this](bool on) { studio_.setInputAfv(input_, on); });
 		connect(audio_, &QToolButton::toggled, this, [this](bool on) { studio_.setInputMuted(input_, !on); });
 		connect(solo_, &QToolButton::toggled, this, [this](bool on) { studio_.setInputSolo(input_, on); });
@@ -390,13 +449,43 @@ public:
 
 	~MixerStrip() override { meter_.attach(nullptr); }
 
+	static QString modeText(core::ChannelMode m)
+	{
+		switch (m) {
+		case core::ChannelMode::MonoLeft:
+			return QStringLiteral("왼쪽만 (모노)");
+		case core::ChannelMode::MonoRight:
+			return QStringLiteral("오른쪽만 (모노)");
+		case core::ChannelMode::SeparateMono:
+			return QStringLiteral("좌우 따로 조정");
+		default:
+			return QStringLiteral("스테레오");
+		}
+	}
+
 	core::Input *input() const { return input_; }
 
 	void refresh()
 	{
 		const QString full = QStringLiteral("%1  %2").arg(input_->number()).arg(QString::fromStdString(input_->name()));
 		name_->setText(name_->fontMetrics().elidedText(full, Qt::ElideRight, kStripWidth - 8));
-		name_->setToolTip(full);
+		name_->setToolTip(QStringLiteral("%1\n오디오 채널: %2").arg(full, modeText(input_->channelMode())));
+
+		const core::ChannelMode mode = input_->channelMode();
+		const bool separate = mode == core::ChannelMode::SeparateMono;
+		if (stereoBlock_->isHidden() != separate)
+			stereoBlock_->setHidden(separate);
+		if (separateBlock_->isHidden() == separate)
+			separateBlock_->setHidden(!separate);
+		for (auto &[a, m] : modeActions_)
+			a->setChecked(m == mode);
+		static const char *chName[2] = {"L (왼쪽 마이크)", "R (오른쪽 마이크)"};
+		for (int c = 0; c < 2; ++c) {
+			const QSignalBlocker bc(chFader_[c]);
+			chFader_[c]->setValue(scale_.sliderFromMul(input_->channelGain(c)));
+			chFader_[c]->setToolTip(
+				QStringLiteral("%1 볼륨 %2").arg(QString::fromUtf8(chName[c]), dbText(input_->channelGain(c))));
+		}
 
 		const QSignalBlocker b1(fader_), b2(afv_), b3(audio_), b4(solo_), b5(pan_);
 		fader_->setValue(scale_.sliderFromMul(input_->volume()));
@@ -428,6 +517,11 @@ public:
 		float l, r;
 		meter_.takePeaks(l, r);
 		level_->setLevels(l, r);
+		if (input_->channelMode() == core::ChannelMode::SeparateMono) {
+			input_->takeChannelPeaks(l, r);
+			chLevel_[0]->setLevels(l, l);
+			chLevel_[1]->setLevels(r, r);
+		}
 	}
 
 private:
@@ -443,6 +537,11 @@ private:
 	QToolButton *audio_ = nullptr;
 	QToolButton *solo_ = nullptr;
 	QPushButton *busButtons_[3] = {};
+	QWidget *stereoBlock_ = nullptr;
+	QWidget *separateBlock_ = nullptr;
+	QSlider *chFader_[2] = {};
+	LevelMeter *chLevel_[2] = {};
+	std::vector<std::pair<QAction *, core::ChannelMode>> modeActions_;
 };
 
 // ---------------------------------------------------------------- 출력 스트립 (MASTER / BUS A / BUS B)

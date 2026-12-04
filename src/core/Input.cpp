@@ -203,6 +203,8 @@ Input::Input(int number, std::string name, Kind kind, obs_source_t *content)
 
 Input::~Input()
 {
+	if (channelFilter_)
+		obs_source_filter_remove(content_, channelFilter_);
 	obs_source_dec_showing(source());
 	// 장면이 해제되면 장면 항목이 가진 내용 소스 참조도 해제된다. 내 참조는 content_가 해제
 	obs_scene_release(scene_);
@@ -301,6 +303,55 @@ void Input::resetSettings(obs_data_t *settings)
 obs_properties_t *Input::properties() const
 {
 	return obs_source_properties(content_);
+}
+
+void Input::setChannelMode(ChannelMode mode)
+{
+	channelMode_ = mode;
+	if (mode == ChannelMode::Stereo) {
+		if (channelFilter_) {
+			obs_source_filter_remove(content_, channelFilter_);
+			channelFilter_ = nullptr;
+		}
+		return;
+	}
+	if (!channelFilter_) {
+		channelFilter_ = channel_filter::create();
+		if (!channelFilter_) {
+			blog(LOG_WARNING, "[audio] 오디오 채널 필터를 만들지 못함: %s", name_.c_str());
+			return;
+		}
+		obs_source_filter_add(content_, channelFilter_);
+	}
+	if (channel_filter::State *st = channel_filter::stateOf(channelFilter_)) {
+		st->gain[0].store(channelGain_[0]);
+		st->gain[1].store(channelGain_[1]);
+		st->mode.store(int(mode));
+	}
+}
+
+void Input::setChannelGain(int ch, float mul)
+{
+	ch &= 1;
+	channelGain_[ch] = std::clamp(mul, 0.0f, 1.0f);
+	if (channel_filter::State *st = channel_filter::stateOf(channelFilter_))
+		st->gain[ch].store(channelGain_[ch]);
+}
+
+void Input::takeChannelPeaks(float &leftDb, float &rightDb)
+{
+	static constexpr float kSilenceDb = -100.0f;
+	float peaks[2] = {0.0f, 0.0f};
+	if (channel_filter::State *st = channel_filter::stateOf(channelFilter_))
+		for (int c = 0; c < 2; ++c)
+			peaks[c] = st->peak[c].exchange(0.0f, std::memory_order_relaxed);
+	const float fader = isMuted() ? 0.0f : fader_;
+	auto toDb = [fader](float p) {
+		const float v = p * fader;
+		return v > 0.0f ? std::max(obs_mul_to_db(v), kSilenceDb) : kSilenceDb;
+	};
+	leftDb = toDb(peaks[0]);
+	rightDb = toDb(peaks[1]);
 }
 
 bool Input::isMedia() const

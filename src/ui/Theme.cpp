@@ -410,6 +410,7 @@ QLabel#StripName {
 	border-bottom: 1px solid #2c2c2c;
 }
 QFrame#MixerStrip[live="true"] QLabel#StripName { color: #5fe07c; }
+QLabel#ChannelTag { color: #c8c8c8; font-size: 10px; font-weight: 700; background: #2a2a2a; border-radius: 2px; }
 QLabel#StripName[master="true"] { background-color: #1e9c3b; color: #ffffff; font-weight: 700; }
 QSlider#Pan::groove:horizontal {
 	height: 2px;

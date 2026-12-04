@@ -55,6 +55,9 @@ public:
 	void setInputVolume(Input *input, float mul);
 	void setInputMuted(Input *input, bool muted);
 	void setInputBalance(Input *input, float balance);
+	// 오디오 채널 (스테레오 / 왼쪽만 / 오른쪽만 / 좌우 따로) 과 좌우 따로일 때 채널별 볼륨 (D-054)
+	void setInputChannelMode(Input *input, ChannelMode mode);
+	void setInputChannelGain(Input *input, int ch, float mul);
 	void setInputAfv(Input *input, bool afv);
 	void setInputBus(Input *input, uint32_t bus, bool on);
 	void setInputSolo(Input *input, bool solo);

@@ -5,6 +5,8 @@
 // 모든 공개 함수는 UI(메인) 스레드에서 호출해야 한다.
 #pragma once
 
+#include "core/ChannelFilter.h"
+
 #include <obs.hpp>
 
 #include <cstdint>
@@ -110,6 +112,14 @@ public:
 	void setSolo(bool solo) { solo_ = solo; }
 	// 오디오가 있는 입력인지 (색상·이미지 등은 false)
 	bool hasAudio() const;
+	// ---- 오디오 채널 (vMix 입력 오디오 설정 "Channel", D-054) ----
+	ChannelMode channelMode() const { return channelMode_; }
+	void setChannelMode(ChannelMode mode);
+	// 좌우 따로일 때 채널별 볼륨 (ch 0 = L, 1 = R, 배율 0.0 ~ 1.0)
+	float channelGain(int ch) const { return channelGain_[ch & 1]; }
+	void setChannelGain(int ch, float mul);
+	// 좌우 따로 미터: 마지막 읽은 뒤의 채널별 최대 피크 (dBFS, 채널 볼륨·입력 페이더 뒤, 음소거면 무음)
+	void takeChannelPeaks(float &leftDb, float &rightDb);
 	// 종류별 기본 AFV (오디오 장치 입력은 꺼짐, 나머지는 켜짐)
 	static bool defaultAfv(Kind kind) { return kind != Kind::Audio; }
 
@@ -158,6 +168,9 @@ private:
 	uint32_t buses_ = BusMaster;
 	bool solo_ = false;
 	bool keyboard_ = false;
+	ChannelMode channelMode_ = ChannelMode::Stereo;
+	float channelGain_[2] = {1.0f, 1.0f};
+	OBSSourceAutoRelease channelFilter_; // 스테레오가 아닐 때만 내용 소스에 붙임 (소유)
 	OBSSourceAutoRelease content_; // 생성 시 받은 참조 1개를 소유
 	obs_scene_t *scene_ = nullptr;  // 소유 (소멸자에서 obs_scene_release)
 	obs_sceneitem_t *item_ = nullptr; // 장면이 소유 (빌린 포인터)
