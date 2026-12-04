@@ -222,7 +222,7 @@ QSlider#TBar::groove:horizontal {
 }
 QSlider#TBar::handle:horizontal {
 	width: 18px;
-	margin: -20px 0;
+	margin: -18px 0;
 	border-radius: 2px;
 	border: 1px solid #6e6e6e;
 	background: qlineargradient(x1:0, y1:0, x2:0, y2:1,

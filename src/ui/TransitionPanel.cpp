@@ -50,11 +50,10 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 	// ---- 현재 시간 (맨 위, 모니터 제목 줄 높이부터 시작) ----
 	{
 		QLabel *pill = nullptr;
-		layout->addWidget(clockBox(QStringLiteral("NowBox"), pill, nowTime_, 54));
+		layout->addWidget(clockBox(QStringLiteral("NowBox"), pill, nowTime_, 66)); // ON AIR 칸과 같은 높이·간격
 		pill->setText(QStringLiteral("현재 시간"));
 		nowTime_->setToolTip(QStringLiteral("이 컴퓨터의 현재 시각"));
 	}
-	layout->addSpacing(4);
 
 	// QUICK PLAY: 마지막으로 고른 효과(FADE/WIPE)로 자동 전환
 	quickPlay_ = new QPushButton(QStringLiteral("Quick Play"), this);
@@ -153,7 +152,7 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 	tbar_ = new QSlider(Qt::Horizontal, this);
 	tbar_->setObjectName(QStringLiteral("TBar"));
 	tbar_->setRange(0, kTBarPrecision);
-	tbar_->setFixedHeight(48);
+	tbar_->setFixedHeight(44);
 	tbar_->setPageStep(0); // 트랙 클릭으로 값이 튀지 않게 (끌어서만 조작)
 	tbar_->setFocusPolicy(Qt::NoFocus);
 	tbar_->setToolTip(QStringLiteral("T-bar: 끌어서 수동 전환"));
