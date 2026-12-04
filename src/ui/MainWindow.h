@@ -145,6 +145,10 @@ private:
 	void dockPanel(QWidget *panel, QWidget *window, const QString &geometryKey, int index, int stretch);
 	// 입력 창이 떼어졌으면 믹서가 아래 줄을 채운다
 	void updateLowerRow();
+	// 모니터 줄·아래 영역 높이 다시 계산 (창 크기·줄 수·떼어 내기)
+	void updateRowHeights();
+	// 구분선 끌기 → 입력 줄 수
+	void dragRows(int globalY);
 	void addRecent(const QString &path);
 
 	// 소멸자에서 화면 위젯을 먼저 지운 뒤 해제한다 (libobs 객체 해제 순서)
@@ -157,6 +161,11 @@ private:
 	InputPanel *inputs_ = nullptr;
 	AudioMixerPanel *mixer_ = nullptr;
 	QHBoxLayout *lower_ = nullptr;   // 아래 영역 (입력 | 믹서)
+	QWidget *lowerBox_ = nullptr;    // 아래 영역 위젯 (높이 = 입력 줄 수, D-044)
+	QWidget *divider_ = nullptr;     // 모니터와 아래 영역 사이 구분선 (끌면 줄 수 변경)
+	QWidget *monitorRow_ = nullptr;
+	QWidget *content_ = nullptr;
+	int inputRows_ = 1;
 	QWidget *mixerWindow_ = nullptr; // 떼어 낸 오디오 믹서 창 (D-042)
 	QWidget *inputsWindow_ = nullptr; // 떼어 낸 입력 창 (D-043)
 	BottomToolbar *toolbar_ = nullptr;

@@ -194,15 +194,19 @@ protected:
 	{
 		QPainter p(this);
 		p.fillRect(rect(), QColor(0x1d, 0x5f, 0xa8));
+		// vMix는 영어(OUTPUTS)를 눕혀 쓰지만 한글은 눕히면 읽기 어려워 글자를 바로 세워 위아래로 쌓는다
 		QFont f = font();
-		f.setPixelSize(15);
+		f.setPixelSize(13);
 		f.setBold(true);
-		f.setLetterSpacing(QFont::AbsoluteSpacing, 10);
 		p.setFont(f);
 		p.setPen(QColor(0xf0, 0xf4, 0xfa));
-		p.translate(0, height());
-		p.rotate(-90);
-		p.drawText(QRect(0, 0, height(), width()), Qt::AlignCenter, text_);
+		const int lineH = 18;
+		const int n = int(text_.size());
+		int y = (height() - n * lineH) / 2;
+		for (const QChar c : text_) {
+			p.drawText(QRect(0, y, width(), lineH), Qt::AlignCenter, QString(c));
+			y += lineH;
+		}
 	}
 
 private:

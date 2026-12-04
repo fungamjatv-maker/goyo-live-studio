@@ -44,6 +44,11 @@ public:
 	// vMix "Input Categories" 창 (색 탭 오른쪽 클릭, 메뉴 입력 › 입력 분류 이름). tab: 처음 입력할 분류
 	void editCategories(int tab);
 
+	// 타일 rows줄이 딱 들어가는 패널 높이 (vMix: 아래 영역 높이 = 입력 줄 수, D-044)
+	int heightForRows(int rows) const;
+	// 한 줄 늘 때 늘어나는 높이
+	static int rowStep();
+
 	// 떼어 낸 창에 있는지 (핀 버튼 표시)
 	void setDetached(bool detached);
 	bool isDetached() const { return detached_; }
@@ -98,6 +103,7 @@ private:
 	QGridLayout *gridLayout_ = nullptr;
 	int columns_ = 1;
 	QToolButton *pin_ = nullptr;
+	QWidget *bar_ = nullptr; // 색 탭 줄
 	bool detached_ = false;
 	QLabel *emptyHint_ = nullptr; // 입력이 없을 때 빈 곳에 보이는 안내
 	std::map<core::Input *, InputTile *> tiles_;

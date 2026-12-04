@@ -32,9 +32,11 @@ namespace {
 
 // vMix처럼 타일 폭은 창 크기와 상관없이 고정, 왼쪽부터 채우고 남는 폭은 비워 둔다 (D-042)
 constexpr int kTileWidth = 260;
-constexpr int kVisibleRows = 2;
 constexpr int kGap = 8;
 constexpr int kTileChrome = 22 + 6 + 24 + 24 + 2; // 헤더 + 미디어 막대 + 버튼 2줄 + 테두리
+// vMix처럼 타일 크기는 창 크기와 상관없이 고정 (vMix 210×183과 같은 비율). 영상 칸은 16:9
+constexpr int kTileHeight = kTileChrome + kTileWidth * 9 / 16;
+constexpr int kGridMargin = 6;
 
 } // namespace
 
@@ -46,6 +48,7 @@ InputPanel::InputPanel(core::Studio &studio, QWidget *parent) : QWidget(parent),
 
 	// ---- 색 탭 (vMix Categories) ----
 	auto *bar = new QWidget(this);
+	bar_ = bar;
 	bar->setObjectName(QStringLiteral("CategoryBar"));
 	auto *bl = new QHBoxLayout(bar);
 	bl->setContentsMargins(2, 0, 2, 0);
@@ -142,7 +145,7 @@ InputPanel::InputPanel(core::Studio &studio, QWidget *parent) : QWidget(parent),
 	grid_ = new QWidget();
 	grid_->setObjectName(QStringLiteral("InputGrid"));
 	gridLayout_ = new QGridLayout(grid_);
-	gridLayout_->setContentsMargins(6, 6, 6, 6);
+	gridLayout_->setContentsMargins(kGridMargin, kGridMargin, kGridMargin, kGridMargin);
 	gridLayout_->setSpacing(kGap);
 	gridLayout_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
 	scroll_->setWidget(grid_);
@@ -362,20 +365,27 @@ void InputPanel::relayout()
 
 void InputPanel::resizeTiles()
 {
-	// 폭은 고정, 높이는 2줄이 영역에 들어가게 (16:9 영상 높이보다 크게는 안 함).
-	// 영상 비율은 화면 위젯이 맞춘다(레터박스). 열 수가 바뀌면 다시 배치
+	// 타일 크기는 고정. 열 수가 바뀌면 다시 배치
 	const QSize area = scroll_->viewport()->size();
 	if (columnsFor(area.width()) != columns_) {
 		relayout();
 		return;
 	}
-	const int w = kTileWidth;
-	const int ideal = kTileChrome + w * 9 / 16;
-	const int fit = (area.height() - 12 - kGap * (kVisibleRows - 1)) / kVisibleRows;
-	const int h = std::max(110, std::min(ideal, fit));
 	for (auto &[input, tile] : tiles_)
-		tile->setFixedSize(w, h);
+		tile->setFixedSize(kTileWidth, kTileHeight);
 	emptyHint_->setGeometry(QRect(QPoint(0, 0), area));
+}
+
+int InputPanel::heightForRows(int rows) const
+{
+	// 색 탭 줄 + 간격 + 분류 색 줄 + 격자 여백 + 타일 rows줄
+	rows = std::max(1, rows);
+	return bar_->sizeHint().height() + 4 + 3 + kGridMargin * 2 + rows * kTileHeight + (rows - 1) * kGap;
+}
+
+int InputPanel::rowStep()
+{
+	return kTileHeight + kGap;
 }
 
 // ---------------------------------------------------------------- 끌어다 놓기
