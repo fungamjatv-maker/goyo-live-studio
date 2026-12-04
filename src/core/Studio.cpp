@@ -451,6 +451,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 		obs_data_set_bool(d, "cbr", q.cbr);
 		obs_data_set_bool(d, "strict_cbr", q.strictCbr);
 		obs_data_set_int(d, "delay_sec", q.delaySec);
+		obs_data_set_int(d, "audio_track", q.audioTrack);
 	};
 	OBSDataArrayAutoRelease profiles = obs_data_array_create();
 	for (const Outputs::Profile &p : outputs_->profilesSnapshot()) {
@@ -466,6 +467,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 			obs_data_set_bool(item, "enabled", c.enabled);
 			obs_data_set_int(item, "slot", c.slot);
 			obs_data_set_bool(item, "use_main_quality", c.useMainQuality);
+			obs_data_set_string(item, "username", c.username.c_str());
 			OBSDataAutoRelease own = obs_data_create();
 			writeQuality(own, c.quality);
 			obs_data_set_obj(item, "quality", own);
@@ -631,6 +633,7 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 			q.speed = obs_data_get_string(d, "speed");
 			q.strictCbr = obs_data_get_bool(d, "strict_cbr");
 			q.delaySec = int(obs_data_get_int(d, "delay_sec"));
+			q.audioTrack = int(obs_data_get_int(d, "audio_track"));
 			return q;
 		};
 		auto readChannels = [&readQuality](obs_data_array_t *channels) {
@@ -649,6 +652,7 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 				obs_data_set_default_bool(item, "use_main_quality", true);
 				c.slot = int(obs_data_get_int(item, "slot"));
 				c.useMainQuality = obs_data_get_bool(item, "use_main_quality");
+				c.username = obs_data_get_string(item, "username");
 				OBSDataAutoRelease own = obs_data_get_obj(item, "quality");
 				if (own)
 					c.quality = readQuality(own);

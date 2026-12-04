@@ -1345,7 +1345,7 @@ void MainWindow::startStreamingForTest(int seconds, bool showDialogs)
 	if (showDialogs) {
 		openStreamDialog(QString());
 		openStreamStatus();
-		auto *quality = new QualityDialog(out, this);
+		auto *quality = new QualityDialog(out.streamSettings(), QStringLiteral("송출 품질 — 1번"), true, this);
 		quality->setAttribute(Qt::WA_DeleteOnClose);
 		quality->show();
 	}

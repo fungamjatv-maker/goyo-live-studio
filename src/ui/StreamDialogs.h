@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 송출 창 (vMix "Streaming" 창, D-056)
-// - StreamDialog: 목적지 1~5 버튼 · 프로필 · 플랫폼 · URL · 스트림 키 · 품질 · x번 시작/정지 · 모두 시작/정지 · 상태 보기
+// 송출 창 (vMix 29 "Streaming Settings" 창과 같은 배치, D-056·D-058)
+// - StreamDialog: 프로필(추가·삭제) · 목적지 1~4 번호 · 목적지(없음/플랫폼) · URL · 스트림 키 · 고급 ·
+//   1번 품질 같이 쓰기 · 품질 + 톱니 · 아래 줄(모두 시작 · N번 시작 · 상태 보기 · 저장 후 닫기)
 //   하단 "방송 송출" 톱니로 연다. 모달이 아니며 송출 상태를 바로 보여 준다. 한 번에 하나만.
-// - QualityDialog: 송출 품질 (프리셋 · 비트레이트 · 인코딩 크기 · 코덱 · 키프레임 · 프로필 · CBR)
+// - QualityDialog: vMix "Streaming Quality" (영상 비트레이트 · 인코딩 크기 · 오디오 비트레이트 / 영상 / 오디오 /
+//   모든 목적지 공통 설정)
+// - StreamAuthDialog: vMix "Advanced" (RTMP 인증 사용자 이름 · 비밀번호)
 // - StreamStatusDialog: 목적지별 상태 · 송출 시간 · 비트레이트 · 버린 프레임 · 재접속 횟수 (1초마다)
 #pragma once
 
@@ -16,6 +19,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -47,6 +51,7 @@ private:
 	void loadSlot(int slot);   // 고른 목적지를 칸에 채운다
 	bool commit(bool quiet);   // 칸에서 고친 내용을 저장 (quiet: 경고 창 없이)
 	void platformChanged();
+	void updateFieldRows();
 	void reloadProfiles();
 	void reloadQuality();
 	const core::Outputs::Channel *slotChannel(int slot) const;
@@ -60,58 +65,71 @@ private:
 	int slot_ = 0;
 	bool loading_ = false;
 	bool dirty_ = false;
-	QString lastAutoName_;
 
+	QFormLayout *form_ = nullptr;
 	QPushButton *dest_[core::Outputs::kMaxChannels] = {};
 	QComboBox *profile_ = nullptr;
 	QPushButton *profileAdd_ = nullptr;
-	QPushButton *profileRename_ = nullptr;
 	QPushButton *profileRemove_ = nullptr;
-	QComboBox *platform_ = nullptr;
-	QLineEdit *name_ = nullptr;
+	QComboBox *platform_ = nullptr;      // vMix "Destination" (첫 항목 = 없음)
 	QLineEdit *server_ = nullptr;
 	QLineEdit *key_ = nullptr;
-	QLabel *keyHint_ = nullptr;
-	QCheckBox *enabled_ = nullptr;
+	QPushButton *advanced_ = nullptr;    // vMix "Advanced" (RTMP 인증)
+	QString username_;                   // 고급: 사용자 이름 (저장 전)
+	QString password_;                   // 고급: 새 비밀번호 (저장 전, 비어 있으면 그대로)
+	bool clearPassword_ = false;
+	QWidget *fieldRows_[3] = {};          // URL · 키 · 고급 줄 (목적지가 없음이면 숨김)
 	QCheckBox *useMain_ = nullptr;       // vMix "Use Stream 1 Quality"
 	core::Outputs::StreamSettings slotQuality_; // 이 목적지만의 품질 (저장 전)
 	QComboBox *quality_ = nullptr;
 	QPushButton *qualityGear_ = nullptr;
 	QLabel *encoder_ = nullptr;
-	QLabel *slotState_ = nullptr;
 	QPushButton *startOne_ = nullptr;
-	QPushButton *clear_ = nullptr;
 	QPushButton *startAll_ = nullptr;
-	QPushButton *stopAll_ = nullptr;
 };
 
 class QualityDialog : public QDialog {
 	Q_OBJECT
 
 public:
-	QualityDialog(const core::Outputs::StreamSettings &initial, const QString &title, QWidget *parent = nullptr);
+	// shared: 모든 목적지 공통 설정(키프레임·지연·CBR)을 고칠 수 있는지 (vMix처럼 1번 품질에서만)
+	QualityDialog(const core::Outputs::StreamSettings &initial, const QString &title, bool shared,
+		      QWidget *parent = nullptr);
 	core::Outputs::StreamSettings result() const;
 
 private:
-	void applyPreset();
-	void markCustom();
 	void updateProfiles();
 	void updateSpeeds();
 
 	core::Outputs::StreamSettings initial_;
-	bool loading_ = false;
-	QComboBox *fps_ = nullptr;
-	QComboBox *speed_ = nullptr;
-	QCheckBox *strict_ = nullptr;
-	QSpinBox *delay_ = nullptr;
-	QComboBox *preset_ = nullptr;
-	QSpinBox *video_ = nullptr;
+	QComboBox *video_ = nullptr;   // 영상 비트레이트 (목록 + 직접 입력)
+	QSpinBox *width_ = nullptr;
+	QSpinBox *height_ = nullptr;
 	QComboBox *audio_ = nullptr;
-	QComboBox *size_ = nullptr;
 	QComboBox *codec_ = nullptr;
-	QSpinBox *keyframe_ = nullptr;
 	QComboBox *profile_ = nullptr;
+	QComboBox *speed_ = nullptr;
+	QComboBox *fps_ = nullptr;
+	QComboBox *aspect_ = nullptr;
+	QComboBox *track_ = nullptr;
+	QComboBox *keyframe_ = nullptr;
+	QComboBox *delay_ = nullptr;
 	QCheckBox *cbr_ = nullptr;
+	QCheckBox *strict_ = nullptr;
+};
+
+class StreamAuthDialog : public QDialog {
+	Q_OBJECT
+
+public:
+	StreamAuthDialog(const QString &username, bool hasPassword, QWidget *parent = nullptr);
+	QString username() const;
+	QString password() const;  // 비어 있으면 바꾸지 않음
+	bool clearPassword() const; // 사용자 이름을 지우면 비밀번호도 지운다
+
+private:
+	QLineEdit *user_ = nullptr;
+	QLineEdit *pass_ = nullptr;
 };
 
 class StreamStatusDialog : public QDialog {

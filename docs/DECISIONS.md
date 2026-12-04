@@ -758,3 +758,29 @@
 - 확인 (로컬 RTMP 두 곳 동시): 720p · 3 Mbps · H.264 Main → 두 곳 모두 1280×720 H.264 Main 약 3.1 Mbps, 키프레임 약 2초.
   HEVC 4 Mbps → 1920×1080 HEVC Main 약 4.1 Mbps. 버린 프레임 0. 서버가 없는 목적지는 그것만 오류.
 - 2차: 목적지별 다른 품질("1번 품질 같이 쓰기" 끄기), 세로 9:16 자르기, 송출 지연, 영상 소스 고르기.
+
+## D-058 송출 2차: 목적지 1~4 · 목적지별 품질 · vMix 품질 창 (2026-12-05)
+- 근거: 사용자가 Parallels에 설치한 vMix 29(체험판)의 Streaming Settings · Streaming Quality · Advanced · Streaming Status 창을
+  직접 열어 보고 배치와 목록을 옮겼다. 실행 파일 분해(리버스 엔지니어링)는 하지 않았다 (EULA·GPL 문제).
+- 목적지 수: vMix는 5개지만 사용자 지시("2 3 4번까지만, 5번은 없애")대로 1~4.
+- 송출 창 배치 (vMix와 같음): 프로필(추가·삭제) / 번호 1~4(고른 번호 초록, 송출 중 빨강) / 목적지 / URL / 스트림 이름 또는 키 /
+  고급 / 1번 품질 같이 쓰기(2번부터) / 품질 + 톱니 / 아래 줄: 모두 시작 · N번 시작 · 상태 보기 · 저장 후 닫기.
+  vMix "Application: FFMPEG" 자리는 우리 인코더 이름. 목적지 첫 항목 "없음"(vMix None): 고르면 URL·키 칸을 숨기고,
+  저장하면 그 번호를 비운다(키체인 키도 지움). 이름 칸·"함께 시작" 체크·지우기 단추는 vMix에 없어 뺐다
+  (이름은 플랫폼 이름, 사용자 지정이면 주소의 호스트).
+- 품질 목록: vMix 29 목록 순서·값 그대로 (H264 720p 2.5Mbps AAC 128kbps가 기본, Facebook·Twitch 프리셋, 240p~2160p).
+  이름에 프로필이 없는 것은 vMix 기본 Baseline, Twitch는 High. Twitter·Vertical 프리셋은 화면 자르기가 필요해 3차로.
+  고른 값이 어느 프리셋과 같은지는 값으로 찾는다(matchPreset). 다르면 "사용자 지정 · …".
+- 품질 창 (vMix Streaming Quality): 맨 위 영상 비트레이트(목록 50~30000 + 직접 입력) · 인코딩 크기 W×H · 오디오 비트레이트(64~320) /
+  영상: 소스(프로그램만, 3차) · 포맷(H.264·HEVC·AV1 중 쓸 수 있는 것) · 프로필 · 프리셋(인코더 속도, 하드웨어는 기본) ·
+  프레임 수 · 비율/자르기(원본만, 3차) / 오디오: AAC · 채널(MASTER · BUS A · BUS B = 믹서 트랙 1~3) /
+  모든 목적지 공통 설정: 키프레임 간격 · 송출 지연 · CBR · 엄격한 CBR.
+  vMix처럼 공통 설정은 1번 품질에서만 고치고, 다른 목적지는 1번 값을 쓴다(effectiveQuality).
+  vMix의 Level · Threads · Network Buffer · NAL CBR · Keyframe Aligned는 FFmpeg x264 전용 값이라 넣지 않았다.
+- 고급 (vMix Advanced): RTMP 인증 사용자 이름(프로젝트 파일) · 비밀번호(키체인 "stream-auth/<id>").
+  rtmp_custom 서비스의 use_auth · username · password로 넘긴다. 프로필 복사·삭제·목적지 삭제 때 함께 복사·삭제.
+- 인코더: 품질이 같은 목적지끼리 인코더 한 벌을 함께 쓴다. 시작 중(아직 active 전)인 출력이 쓰는 인코더 묶음을
+  다른 품질 목적지를 시작할 때 지워 버리던 문제를 고쳤다 (상태가 Idle·Error가 아닌 출력이 쓰면 남김).
+- 번호 단추는 clicked 대신 toggled로 받는다 (손쉬운 사용 AXPress는 clicked를 보내지 않음).
+- 확인 (로컬 RTMP 세 곳 동시): 1번·3번 720p Baseline 2.5 Mbps(인코더 하나를 함께 씀, 바이트 수 같음),
+  2번 따로 정한 480p 1 Mbps · AAC 96 kbps · BUS A. 버린 프레임 0.

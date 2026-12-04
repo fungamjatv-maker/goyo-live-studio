@@ -31,18 +31,20 @@ public:
 
 	// 송출 품질 (vMix Streaming Quality, D-056·D-057). 1번 목적지 품질이 기본이고, 다른 목적지는 따로 정할 수 있다
 	struct StreamSettings {
-		std::string preset = "1080p6"; // qualityPresets()의 key, 고쳐 쓰면 "custom"
-		int videoBitrate = 6000;       // kbps
-		int audioBitrate = 160;        // kbps
+		std::string preset = "720p25"; // qualityPresets()의 key, 프리셋과 다르면 "custom" (vMix 기본 = 720p 2.5Mbps)
+		int videoBitrate = 2500;       // kbps
+		int audioBitrate = 128;        // kbps
 		int width = 0, height = 0;     // 인코딩 크기. 0 = 출력 크기 그대로
 		int fps = 0;                   // 0 = 출력 그대로. 30이면 60 출력에서 절반으로 (나누기만 됨)
 		std::string codec = "h264";    // "h264", "hevc", "av1"
 		int keyframeSec = 2;
-		std::string profile = "high";  // H.264: baseline/main/high, HEVC: main
+		std::string profile = "baseline"; // H.264: baseline/main/high, HEVC: main (vMix 기본 프리셋 = Baseline)
 		std::string speed;             // 인코더 속도 프리셋 (인코더의 "preset" 값). 비어 있으면 기본
 		bool cbr = true;               // 고정 비트레이트
 		bool strictCbr = false;        // 비트레이트 위로 넘지 않게 (VideoToolbox max_bitrate)
 		int delaySec = 0;              // 송출 지연 (초)
+		int audioTrack = 0;            // 오디오 채널 (vMix "Channels"): 0 MASTER, 1 BUS A, 2 BUS B (= 믹서 트랙 1~3)
+		// 키프레임 · 송출 지연 · CBR · 엄격한 CBR은 vMix처럼 "모든 목적지 공통" (1번 품질 값을 쓴다)
 	};
 
 	// 송출 목적지 (프로젝트 파일에 저장. 스트림 키는 저장하지 않음)
@@ -55,6 +57,7 @@ public:
 		int slot = 0;        // 목적지 번호 - 1 (0~3). 빈 번호가 있어도 된다
 		bool useMainQuality = true; // vMix "Use Stream 1 Quality". 1번 목적지는 항상 true
 		StreamSettings quality;     // useMainQuality가 false일 때 이 목적지만의 품질
+		std::string username;       // vMix "Advanced" RTMP 인증 사용자 이름 (비밀번호는 키체인)
 	};
 
 	struct ChannelStatus {
@@ -65,12 +68,18 @@ public:
 		int reconnects = 0;    // 이번 송출에서 재접속한 횟수
 	};
 
+	// vMix 품질 목록과 같은 프리셋 (D-058)
 	struct QualityPreset {
 		const char *key;
 		const char *label;
-		int width, height, fps, videoBitrate;
+		int width, height, fps, videoBitrate, audioBitrate;
+		const char *profile;
 	};
 	static const std::vector<QualityPreset> &qualityPresets();
+	// 프리셋 값을 품질에 적용 (공통 설정·코덱·오디오 채널은 그대로)
+	static void applyPreset(StreamSettings &s, const QualityPreset &p);
+	// 값이 같은 프리셋의 key (없으면 "custom")
+	static std::string matchPreset(const StreamSettings &s);
 	// 이 컴퓨터에서 쓸 수 있는 송출 코덱 (h264는 항상 첫 번째)
 	static std::vector<std::string> availableCodecs();
 	static std::string codecLabel(const std::string &codec);
@@ -119,6 +128,9 @@ public:
 	void setChannels(const std::vector<Channel> &channels); // 프로젝트 열기 (송출 중이 아닐 때만)
 	bool hasStreamKey(const std::string &id) const;
 	bool setStreamKey(const std::string &id, const std::string &key, std::string &error);
+	// RTMP 인증 비밀번호 (vMix Advanced). 키체인에만 저장. 빈 값이면 지운다
+	bool hasStreamPassword(const std::string &id) const;
+	bool setStreamPassword(const std::string &id, const std::string &password, std::string &error);
 
 	// ---- 프로필 ----
 	int activeProfile() const { return activeProfile_; }

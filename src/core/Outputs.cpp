@@ -140,7 +140,7 @@ std::string qualityKey(const Outputs::StreamSettings &q)
 	return q.codec + "|" + std::to_string(q.videoBitrate) + "|" + std::to_string(q.audioBitrate) + "|" +
 	       std::to_string(q.width) + "x" + std::to_string(q.height) + "|" + std::to_string(q.fps) + "|" +
 	       std::to_string(q.keyframeSec) + "|" + q.profile + "|" + q.speed + "|" + (q.cbr ? "c" : "v") +
-	       (q.strictCbr ? "s" : "");
+	       (q.strictCbr ? "s" : "") + "|a" + std::to_string(q.audioTrack);
 }
 
 void applyRecordVideoSettings(obs_encoder_t *enc, int quality, int streamBitrate)
@@ -220,6 +220,11 @@ std::string newId()
 std::string secretKey(const std::string &channelId)
 {
 	return "stream-key/" + channelId;
+}
+
+std::string secretAuth(const std::string &channelId)
+{
+	return "stream-auth/" + channelId;
 }
 
 std::string defaultRecordFolder()
@@ -445,29 +450,60 @@ std::string Outputs::presetServer(const std::string &preset)
 	return {};
 }
 
-// vMix 기본 프리셋 이름 방식 ("해상도 비트레이트"). vMix 기본값은 360p 1.5Mbps.
-// 720p·1080p 높음·보통·낮음 단계는 vMix 사용자 안내서·StreamGeeks 표를 참고 (D-057)
+// vMix 29 "Quality" 목록과 같은 순서·값 (Parallels의 vMix에서 직접 확인, D-058).
+// 크기 0 = 출력 크기 그대로가 아니라 vMix처럼 정해진 인코딩 크기. fps 0 = 출력 그대로.
+// 이름에 프로필이 없는 프리셋은 vMix 기본값 Baseline, Twitch는 High.
+// 세로(Vertical)·Twitter 프리셋은 화면 자르기가 필요해 아직 넣지 않음.
 const std::vector<Outputs::QualityPreset> &Outputs::qualityPresets()
 {
 	static const std::vector<QualityPreset> list = {
-		{"360p1", "360p 1Mbps", 640, 360, 30, 1000},
-		{"360p15", "360p 1.5Mbps (vMix 기본)", 640, 360, 30, 1500},
-		{"480p2", "480p 2Mbps", 852, 480, 30, 2000},
-		{"720p15", "720p 1.5Mbps (낮음)", 1280, 720, 30, 1500},
-		{"720p25", "720p 2.5Mbps (보통)", 1280, 720, 30, 2500},
-		{"720p35", "720p 3.5Mbps (높음)", 1280, 720, 30, 3500},
-		{"720p60", "720p60 4.5Mbps", 1280, 720, 60, 4500},
-		{"1080p3", "1080p 3Mbps (낮음)", 1920, 1080, 30, 3000},
-		{"1080p45", "1080p 4.5Mbps (보통)", 1920, 1080, 30, 4500},
-		{"1080p6", "1080p 6Mbps (높음)", 1920, 1080, 30, 6000},
-		{"1080p60", "1080p60 6Mbps", 1920, 1080, 60, 6000},
-		{"1080p609", "1080p60 9Mbps", 1920, 1080, 60, 9000},
-		{"1440p9", "1440p 9Mbps", 2560, 1440, 30, 9000},
-		{"1440p60", "1440p60 13.5Mbps", 2560, 1440, 60, 13500},
-		{"4k20", "4K 20Mbps", 3840, 2160, 30, 20000},
-		{"4k60", "4K60 35Mbps", 3840, 2160, 60, 35000},
+		{"720p25", "H264 720p 2.5Mbps · AAC 128kbps", 1280, 720, 0, 2500, 128, "baseline"},
+		{"720p15", "H264 720p 1.5Mbps · AAC 96kbps", 1280, 720, 0, 1500, 96, "baseline"},
+		{"fb720p15", "Facebook H264 720p 1.5Mbps · AAC 128kbps", 1280, 720, 0, 1500, 128, "baseline"},
+		{"fb720p25", "Facebook H264 720p 2.5Mbps · AAC 128kbps", 1280, 720, 0, 2500, 128, "baseline"},
+		{"fb720p35", "Facebook H264 720p 3.5Mbps · AAC 128kbps", 1280, 720, 0, 3500, 128, "baseline"},
+		{"fb1080p45", "Facebook H264 1080p 4.5Mbps · AAC 128kbps", 1920, 1080, 0, 4500, 128, "baseline"},
+		{"fb1080p6", "Facebook H264 1080p 6Mbps · AAC 128kbps", 1920, 1080, 0, 6000, 128, "baseline"},
+		{"480p1", "H264 480p 1Mbps · AAC 96kbps", 854, 480, 0, 1000, 96, "baseline"},
+		{"480p05", "H264 480p 500kbps · AAC 96kbps", 854, 480, 0, 500, 96, "baseline"},
+		{"360p075", "H264 360p 750kbps · AAC 96kbps", 640, 360, 0, 750, 96, "baseline"},
+		{"360p04", "H264 360p 400kbps · AAC 96kbps", 640, 360, 0, 400, 96, "baseline"},
+		{"240p04", "H264 240p 400kbps · AAC 96kbps", 426, 240, 0, 400, 96, "baseline"},
+		{"240p03", "H264 240p 300kbps · AAC 96kbps", 426, 240, 0, 300, 96, "baseline"},
+		{"1080p6", "H264 1080p 6Mbps · AAC 128kbps", 1920, 1080, 0, 6000, 128, "baseline"},
+		{"1080p45", "H264 1080p 4.5Mbps · AAC 128kbps", 1920, 1080, 0, 4500, 128, "baseline"},
+		{"1080p3", "H264 1080p 3Mbps · AAC 128kbps", 1920, 1080, 0, 3000, 128, "baseline"},
+		{"tw1080p60", "Twitch H264 1080p60 6Mbps High · AAC 128kbps", 1920, 1080, 60, 6000, 128, "high"},
+		{"tw1080p30", "Twitch H264 1080p30 4.5Mbps High · AAC 128kbps", 1920, 1080, 30, 4500, 128, "high"},
+		{"tw720p60", "Twitch H264 720p60 4.5Mbps High · AAC 128kbps", 1280, 720, 60, 4500, 128, "high"},
+		{"tw720p30", "Twitch H264 720p30 3.5Mbps High · AAC 128kbps", 1280, 720, 30, 3500, 128, "high"},
+		{"2160p8", "H264 2160p 8Mbps · AAC 128kbps", 3840, 2160, 0, 8000, 128, "baseline"},
+		{"2160p13", "H264 2160p 13Mbps · AAC 128kbps", 3840, 2160, 0, 13000, 128, "baseline"},
+		{"2160p20", "H264 2160p 20Mbps · AAC 128kbps", 3840, 2160, 0, 20000, 128, "baseline"},
+		{"2160p30", "H264 2160p 30Mbps · AAC 128kbps", 3840, 2160, 0, 30000, 128, "baseline"},
 	};
 	return list;
+}
+
+void Outputs::applyPreset(StreamSettings &s, const QualityPreset &p)
+{
+	s.preset = p.key;
+	s.width = p.width;
+	s.height = p.height;
+	s.fps = p.fps;
+	s.videoBitrate = p.videoBitrate;
+	s.audioBitrate = p.audioBitrate;
+	s.codec = "h264";
+	s.profile = p.profile;
+}
+
+std::string Outputs::matchPreset(const StreamSettings &s)
+{
+	for (const QualityPreset &p : qualityPresets())
+		if (s.codec == "h264" && s.width == p.width && s.height == p.height && s.fps == p.fps &&
+		    s.videoBitrate == p.videoBitrate && s.audioBitrate == p.audioBitrate && s.profile == p.profile)
+			return p.key;
+	return "custom";
 }
 
 std::vector<std::pair<std::string, std::string>> Outputs::speedOptions(const std::string &codec)
@@ -616,7 +652,15 @@ const Outputs::Channel *Outputs::channelAt(int slot) const
 
 Outputs::StreamSettings Outputs::effectiveQuality(const Channel &channel) const
 {
-	return channel.slot == 0 || channel.useMainQuality ? streamSettings_ : channel.quality;
+	if (channel.slot == 0 || channel.useMainQuality)
+		return streamSettings_;
+	// vMix "Settings shared across all streams": 키프레임·지연·CBR은 1번 값
+	StreamSettings q = channel.quality;
+	q.keyframeSec = streamSettings_.keyframeSec;
+	q.delaySec = streamSettings_.delaySec;
+	q.cbr = streamSettings_.cbr;
+	q.strictCbr = streamSettings_.strictCbr;
+	return q;
 }
 
 bool Outputs::mainQualityInUse() const
@@ -684,6 +728,8 @@ void Outputs::removeChannel(const std::string &id)
 	std::string error;
 	if (!secret::remove(secretKey(id), error))
 		blog(LOG_WARNING, "[stream] 스트림 키 삭제 실패: %s", error.c_str());
+	if (secret::exists(secretAuth(id)) && !secret::remove(secretAuth(id), error))
+		blog(LOG_WARNING, "[stream] 인증 비밀번호 삭제 실패: %s", error.c_str());
 	channels_.erase(std::remove_if(channels_.begin(), channels_.end(), [&](const Channel &c) { return c.id == id; }),
 			channels_.end());
 	lives_.erase(std::remove_if(lives_.begin(), lives_.end(),
@@ -735,6 +781,18 @@ bool Outputs::setStreamKey(const std::string &id, const std::string &key, std::s
 	return secret::store(secretKey(id), key, error);
 }
 
+bool Outputs::hasStreamPassword(const std::string &id) const
+{
+	return secret::exists(secretAuth(id));
+}
+
+bool Outputs::setStreamPassword(const std::string &id, const std::string &password, std::string &error)
+{
+	if (password.empty())
+		return !secret::exists(secretAuth(id)) || secret::remove(secretAuth(id), error);
+	return secret::store(secretAuth(id), password, error);
+}
+
 void Outputs::setChannelState(const std::string &id, State state, const std::string &error, int retry)
 {
 	Live *live = liveOf(id);
@@ -765,9 +823,11 @@ Outputs::EncoderSet *Outputs::ensureStreamEncoders(const StreamSettings &q, std:
 					  [&](const std::unique_ptr<EncoderSet> &e) {
 						  if (obs_encoder_active(e->video) || obs_encoder_active(e->audio))
 							  return false;
+						  // 시작 중(아직 active 아님)인 출력도 이 인코더를 쓰면 남긴다
 						  for (const auto &l : lives_)
 							  if (l->output && obs_output_get_video_encoder(l->output) == e->video &&
-							      obs_output_active(l->output))
+							      (obs_output_active(l->output) ||
+							       (l->status.state != State::Idle && l->status.state != State::Error)))
 								  return false;
 						  return e->key != qualityKey(q);
 					  }),
@@ -790,15 +850,17 @@ Outputs::EncoderSet *Outputs::ensureStreamEncoders(const StreamSettings &q, std:
 	}
 	auto set = std::make_unique<EncoderSet>();
 	set->key = key;
-	const std::string n = std::to_string(encoderSets_.size() + 1);
+	static int serial = 0; // 인코더 이름이 겹치지 않게
+	const std::string n = std::to_string(++serial);
 	set->video = obs_video_encoder_create(vid, ("goyo_stream_video_" + n).c_str(), nullptr, nullptr);
 	if (!set->video) {
 		error = "영상 인코더를 만들 수 없습니다: " + std::string(vid);
 		return nullptr;
 	}
 	obs_encoder_set_video(set->video, obs_get_video());
-	// 믹서 0 = MASTER 버스 (트랙 1)
-	set->audio = obs_audio_encoder_create(aid, ("goyo_stream_audio_" + n).c_str(), nullptr, 0, nullptr);
+	// 오디오 채널: 믹서 0 = MASTER, 1 = BUS A, 2 = BUS B (vMix "Channels")
+	set->audio = obs_audio_encoder_create(aid, ("goyo_stream_audio_" + n).c_str(), nullptr,
+					      size_t(std::clamp(q.audioTrack, 0, 2)), nullptr);
 	if (!set->audio) {
 		error = "오디오 인코더를 만들 수 없습니다: " + std::string(aid);
 		return nullptr;
@@ -847,6 +909,17 @@ bool Outputs::startChannel(const std::string &id, std::string &error)
 	OBSDataAutoRelease serviceSettings = obs_data_create();
 	obs_data_set_string(serviceSettings, "server", c->server.c_str());
 	obs_data_set_string(serviceSettings, "key", key.c_str());
+	// RTMP 인증 (vMix Advanced: Username/Password). rtmp_custom의 use_auth·username·password
+	if (!c->username.empty()) {
+		std::string pass, passError;
+		if (secret::exists(secretAuth(id)))
+			secret::load(secretAuth(id), pass, passError);
+		obs_data_set_bool(serviceSettings, "use_auth", true);
+		obs_data_set_string(serviceSettings, "username", c->username.c_str());
+		obs_data_set_string(serviceSettings, "password", pass.c_str());
+	} else {
+		obs_data_set_bool(serviceSettings, "use_auth", false);
+	}
 	if (!live->service)
 		live->service = obs_service_create_private("rtmp_custom", c->name.c_str(), serviceSettings);
 	else
@@ -1006,6 +1079,9 @@ int Outputs::addProfile(const std::string &name, std::string &error)
 		std::string key, e;
 		if (secret::exists(secretKey(oldId)) && secret::load(secretKey(oldId), key, e) && !key.empty())
 			secret::store(secretKey(c.id), key, e);
+		std::string pass;
+		if (secret::exists(secretAuth(oldId)) && secret::load(secretAuth(oldId), pass, e) && !pass.empty())
+			secret::store(secretAuth(c.id), pass, e);
 		p.channels.push_back(c);
 	}
 	profiles_[size_t(activeProfile_)].channels = channels_;
@@ -1037,6 +1113,8 @@ bool Outputs::removeProfile(int index)
 	for (const Channel &c : gone) {
 		std::string e;
 		secret::remove(secretKey(c.id), e);
+		if (secret::exists(secretAuth(c.id)))
+			secret::remove(secretAuth(c.id), e);
 	}
 	profiles_.erase(profiles_.begin() + index);
 	if (activeProfile_ >= index && activeProfile_ > 0)

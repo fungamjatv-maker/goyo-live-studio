@@ -641,14 +641,15 @@ QPushButton#StreamDestMini[tone="error"] { background: #5a1f1f; border-color: #a
 /* ---------- 송출 창 (D-056) ---------- */
 QLabel#StreamField { font-weight: 700; color: #cfcfcf; padding-right: 4px; }
 QPushButton#StreamDest { font-weight: 800; font-size: 13px; background: #2a2a2a; border: 1px solid #444444; border-radius: 4px; padding: 0; }
-QPushButton#StreamDest:checked { border: 2px solid #3d8bfd; }
+QPushButton#StreamDest:checked { background: #137a2b; border: 1px solid #2fb24c; color: #ffffff; }
 QPushButton#StreamDest[state="live"] { background: #c62828; border-color: #e53935; color: #ffffff; }
-QPushButton#StreamDest[state="live"]:checked { border: 2px solid #3d8bfd; }
+QPushButton#StreamDest[state="live"]:checked { border: 2px solid #2fb24c; }
 QPushButton#StreamDest[state="retry"] { background: #b45309; border-color: #f59e0b; color: #ffffff; }
 QPushButton#StreamDest[state="error"] { background: #5a1f1f; border-color: #aa3333; color: #ffffff; }
 QPushButton#StreamDest[state="empty"] { color: #777777; }
+QPushButton#StreamDest[state="empty"]:checked { color: #ffffff; }
 QPushButton#StreamDest:disabled { color: #444444; background: #1e1e1e; border-color: #2c2c2c; }
-QPushButton#StreamStartOne[live="true"] { background: #c62828; border-color: #e53935; color: #ffffff; font-weight: 700; }
+QPushButton#StreamStartAll[live="true"], QPushButton#StreamStartOne[live="true"] { background: #c62828; border-color: #e53935; color: #ffffff; font-weight: 700; }
 QPushButton#StreamStartAll { background: #1e9c3b; border-color: #2fb24c; color: #ffffff; font-weight: 700; }
 QPushButton#StreamStartAll:disabled { background: #233a28; color: #6a8a70; }
 QTableWidget#StreamStatus { background: #141414; border: 1px solid #2c2c2c; }
