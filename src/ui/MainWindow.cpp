@@ -1516,6 +1516,8 @@ void MainWindow::refreshOutputs()
 		if (st.state != State::Idle && st.state != State::Error)
 			++busy;
 	}
+	// 전환 패널 아래 ON AIR 송출 시간 (D-053). 재접속 중에도 송출은 이어지는 중으로 본다
+	transitions_->setOnAir(live > 0, since);
 	if (busy == 0) {
 		toolbar_->setStreamState(QStringLiteral("방송 송출"), QString(),
 					 out.channels().empty() ? QStringLiteral("눌러서 송출 채널 추가")

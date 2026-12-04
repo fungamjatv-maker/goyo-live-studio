@@ -222,12 +222,38 @@ QSlider#TBar::groove:horizontal {
 }
 QSlider#TBar::handle:horizontal {
 	width: 18px;
-	margin: -22px 0;
+	margin: -20px 0;
 	border-radius: 2px;
 	border: 1px solid #6e6e6e;
 	background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
 		stop:0 #d6d6d6, stop:0.44 #a9a9a9, stop:0.45 #3d8bfd, stop:0.55 #3d8bfd, stop:0.56 #a9a9a9, stop:1 #8a8a8a);
 }
+
+/* 현재 시간 · ON AIR 상자 (D-053): 빨간 테두리 + 빨간 둥근 이름표 + 빨간 큰 숫자 */
+QFrame[clockBox="true"] {
+	background-color: #131314;
+	border: 1px solid #8c1f1f;
+	border-radius: 5px;
+}
+QFrame[clockBox="true"] QLabel#ClockPill {
+	background-color: #ff4540;
+	color: #ffffff;
+	border-radius: 8px;
+	font-size: 10px;
+	font-weight: 800;
+	letter-spacing: 1px;
+}
+QFrame[clockBox="true"] QLabel#ClockTime {
+	color: #ff4540;
+	font-size: 22px;
+	font-weight: 700;
+	background: transparent;
+	letter-spacing: 1px;
+}
+/* 송출 전: 회색 */
+QFrame#OnAirBox[live="false"] { border-color: #383838; }
+QFrame#OnAirBox[live="false"] QLabel#ClockPill { background-color: #3a3a3a; color: #a8a8a8; }
+QFrame#OnAirBox[live="false"] QLabel#ClockTime { color: #575757; }
 
 /* ---------- 입력 영역 ---------- */
 QLineEdit {

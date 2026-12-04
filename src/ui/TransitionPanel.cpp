@@ -5,14 +5,22 @@
 #include "core/Studio.h"
 
 #include <QActionGroup>
+
+#include <algorithm>
 #include <QComboBox>
+#include <QDateTime>
+#include <QFrame>
+#include <QLabel>
 #include <QGridLayout>
 #include <QMenu>
 #include <QPushButton>
 #include <QSlider>
 #include <QStyle>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <util/platform.h>
 
 namespace goyo::ui {
 
@@ -34,10 +42,19 @@ void repolish(QWidget *w)
 TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidget(parent), studio_(studio)
 {
 	auto *layout = new QVBoxLayout(this);
-	layout->setContentsMargins(0, 22, 0, 0); // 모니터 제목 줄 높이만큼 내려서 화면과 맞춤
+	layout->setContentsMargins(0, 0, 0, 0);
 	layout->setSpacing(4);
 
 	Switcher &sw = studio_.switcher();
+
+	// ---- 현재 시간 (맨 위, 모니터 제목 줄 높이부터 시작) ----
+	{
+		QLabel *pill = nullptr;
+		layout->addWidget(clockBox(QStringLiteral("NowBox"), pill, nowTime_, 54));
+		pill->setText(QStringLiteral("현재 시간"));
+		nowTime_->setToolTip(QStringLiteral("이 컴퓨터의 현재 시각"));
+	}
+	layout->addSpacing(4);
 
 	// QUICK PLAY: 마지막으로 고른 효과(FADE/WIPE)로 자동 전환
 	quickPlay_ = new QPushButton(QStringLiteral("Quick Play"), this);
@@ -132,16 +149,28 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 	}
 	layout->addLayout(grid);
 
-	layout->addStretch(1);
-
+	layout->addSpacing(2);
 	tbar_ = new QSlider(Qt::Horizontal, this);
 	tbar_->setObjectName(QStringLiteral("TBar"));
 	tbar_->setRange(0, kTBarPrecision);
-	tbar_->setFixedHeight(54);
+	tbar_->setFixedHeight(48);
 	tbar_->setPageStep(0); // 트랙 클릭으로 값이 튀지 않게 (끌어서만 조작)
 	tbar_->setFocusPolicy(Qt::NoFocus);
 	tbar_->setToolTip(QStringLiteral("T-bar: 끌어서 수동 전환"));
 	layout->addWidget(tbar_);
+
+	layout->addStretch(1);
+
+	// ---- ON AIR 송출 시간 (맨 아래, 모니터 아래 조작줄과 끝을 맞춤) ----
+	onAirBox_ = clockBox(QStringLiteral("OnAirBox"), onAirPill_, onAirTime_, 66);
+	layout->addWidget(onAirBox_);
+	setOnAir(false, 0);
+
+	auto *clock = new QTimer(this);
+	clock->setInterval(200); // 초가 바뀌는 순간을 놓치지 않게 자주 보고, 글자는 바뀔 때만 갱신
+	connect(clock, &QTimer::timeout, this, &TransitionPanel::tickClocks);
+	clock->start();
+	tickClocks();
 
 	// ---- 동작 연결 ----
 	connect(quickPlay_, &QPushButton::clicked, this, [this]() {
@@ -228,6 +257,70 @@ void TransitionPanel::refresh()
 		tbar_->setValue(0);
 		tbar_->blockSignals(false);
 	}
+}
+
+QFrame *TransitionPanel::clockBox(const QString &objectName, QLabel *&pill, QLabel *&time, int height)
+{
+	auto *box = new QFrame(this);
+	box->setObjectName(objectName);
+	box->setProperty("clockBox", true);
+	box->setFixedHeight(height);
+	auto *v = new QVBoxLayout(box);
+	v->setContentsMargins(4, 6, 4, 5);
+	v->setSpacing(0);
+
+	pill = new QLabel(box);
+	pill->setObjectName(QStringLiteral("ClockPill"));
+	pill->setAlignment(Qt::AlignCenter);
+	pill->setFixedSize(72, 17);
+	v->addWidget(pill, 0, Qt::AlignHCenter);
+	v->addStretch(1);
+
+	time = new QLabel(QStringLiteral("00:00:00"), box);
+	time->setObjectName(QStringLiteral("ClockTime"));
+	time->setAlignment(Qt::AlignCenter);
+	QFont f = time->font();
+	f.setPixelSize(22);
+	f.setWeight(QFont::Bold);
+	f.setFeature(QFont::Tag("tnum"), 1); // 숫자 폭을 같게 해서 초가 바뀔 때 글자가 흔들리지 않게
+	time->setFont(f);
+	v->addWidget(time);
+	return box;
+}
+
+void TransitionPanel::setOnAir(bool live, int64_t startedNs)
+{
+	const bool changed = live != onAir_ || !onAirBox_->property("live").isValid();
+	onAir_ = live;
+	onAirSinceNs_ = live ? startedNs : 0;
+	if (changed) {
+		onAirPill_->setText(live ? QStringLiteral("● ON AIR") : QStringLiteral("OFF AIR"));
+		onAirBox_->setToolTip(live ? QStringLiteral("방송 송출 중: 송출을 시작한 뒤 지난 시간")
+					   : QStringLiteral("방송 송출 전"));
+		onAirBox_->setProperty("live", live);
+		for (QWidget *w : {static_cast<QWidget *>(onAirBox_), static_cast<QWidget *>(onAirPill_),
+				   static_cast<QWidget *>(onAirTime_)})
+			repolish(w);
+	}
+	tickClocks();
+}
+
+void TransitionPanel::tickClocks()
+{
+	const QString now = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));
+	if (nowTime_->text() != now)
+		nowTime_->setText(now);
+
+	QString elapsed = QStringLiteral("00:00:00");
+	if (onAir_ && onAirSinceNs_ > 0) {
+		const int64_t sec = std::max<int64_t>(0, (int64_t(os_gettime_ns()) - onAirSinceNs_) / 1000000000);
+		elapsed = QStringLiteral("%1:%2:%3")
+				  .arg(sec / 3600, 2, 10, QLatin1Char('0'))
+				  .arg((sec / 60) % 60, 2, 10, QLatin1Char('0'))
+				  .arg(sec % 60, 2, 10, QLatin1Char('0'));
+	}
+	if (onAirTime_->text() != elapsed)
+		onAirTime_->setText(elapsed);
 }
 
 } // namespace goyo::ui
