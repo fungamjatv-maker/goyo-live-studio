@@ -70,6 +70,7 @@ build/app/GoyoLiveStudio.app/Contents/MacOS/GoyoLiveStudio
   실행하려면 NDI 런타임 설치: https://downloads.ndi.tv/SDK/NDI_SDK_Mac/libNDI_for_Mac.pkg (→ /usr/local/lib/libndi.dylib),
   Windows는 http://ndi.link/NDIRedistV6 (NDI_RUNTIME_DIR_V6 환경 변수 폴더)
 - 자막 편집 창 확인: `GoyoLiveStudio <자막 입력이 있는 프로젝트> --title-editor-test 7` (첫 자막의 편집 창을 열어 글자·템플릿을 바꾼 뒤 취소하고 종료)
+- 플레이리스트 확인: `GoyoLiveStudio <프로젝트> --playlist-test 25` (프로젝트의 플레이리스트, 없으면 모든 입력으로 반복 플레이리스트를 만들어 녹화하며 진행하고 종료)
 - NDI 수신 확인 도구: `clang++ -std=c++17 -O2 -I external/ndi/include scripts/ndi-check.cpp -o build/ndi-check` 후
   앱에서 NDI 출력을 켜고 `build/ndi-check GOYO 8` (해상도·fps·소리·싱크 표시)
 

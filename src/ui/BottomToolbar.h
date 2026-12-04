@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // 하단 툴바 (docs/design.png): 입력 추가 ▼, 녹화, 방송 송출 ▼, 외부 출력, 개별 녹화, 리플레이,
-// 플레이리스트, 타이틀, 매크로. 5단계: 녹화·방송 송출, 7단계: 외부 출력, 8단계: 타이틀(자막 템플릿) 동작. 나머지는 이후 단계.
+// 플레이리스트, 타이틀, 매크로. 5단계: 녹화·방송 송출, 7단계: 외부 출력, 8단계: 타이틀(자막 템플릿), 9단계: 플레이리스트 동작. 나머지는 이후 단계.
 #pragma once
 
 #include <QWidget>
@@ -34,6 +34,8 @@ public:
 	QMenu *externalMenu() const { return externalMenu_; }
 	// 타이틀 ▼ 메뉴 (MainWindow가 열 때마다 자막 입력 목록으로 채운다)
 	QMenu *titleMenu() const { return titleMenu_; }
+	// 플레이리스트 버튼 표시. tone: "" / "live" (진행 중)
+	void setPlaylistState(const QString &text, const QString &tone, const QString &tooltip);
 
 signals:
 	// core::Input::Kind 값
@@ -45,6 +47,8 @@ signals:
 	void externalClicked();
 	void externalSettingsRequested();
 	void titleClicked();
+	void playlistClicked();
+	void playlistSettingsRequested();
 
 private:
 	QPushButton *record_ = nullptr;
@@ -53,6 +57,7 @@ private:
 	QPushButton *external_ = nullptr;
 	QMenu *externalMenu_ = nullptr;
 	QMenu *titleMenu_ = nullptr;
+	QPushButton *playlist_ = nullptr;
 };
 
 } // namespace goyo::ui

@@ -10,6 +10,7 @@
 #include "core/MainThread.h"
 #include "core/Outputs.h"
 #include "core/Overlays.h"
+#include "core/Playlist.h"
 #include "core/Switcher.h"
 
 #include <array>
@@ -70,6 +71,8 @@ public:
 	Outputs &outputs() { return *outputs_; }
 	// 외부 출력 (7단계, D-028): 전체화면 출력·DeckLink. 설정은 프로젝트 파일에 저장
 	ExternalOutputs &external() { return *external_; }
+	// 플레이리스트 (9단계, D-031). 항목은 프로젝트 파일에 저장
+	Playlist &playlist() { return *playlist_; }
 
 	// 프로젝트 파일(JSON) 저장/열기. 실패하면 false와 오류 설명
 	bool saveProject(const std::string &path, std::string &error) const;
@@ -92,6 +95,7 @@ private:
 	std::array<std::string, Input::kColorTagCount> categoryLabels_; // [0](None)은 쓰지 않음
 	std::unique_ptr<Switcher> switcher_;
 	std::unique_ptr<Overlays> overlays_;
+	std::unique_ptr<Playlist> playlist_; // 스위처를 쓰므로 스위처보다 먼저 파괴
 	std::unique_ptr<AudioMixer> audio_; // 입력보다 먼저 파괴 (장면 항목·모니터링 정리)
 	std::unique_ptr<Outputs> outputs_;  // 가장 먼저 파괴 (출력이 멈춘 뒤 장면을 정리)
 	std::unique_ptr<ExternalOutputs> external_; // outputs_와 함께 먼저 파괴

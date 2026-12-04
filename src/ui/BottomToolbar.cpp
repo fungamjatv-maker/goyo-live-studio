@@ -104,6 +104,13 @@ void BottomToolbar::setRecordState(const QString &text, const QString &tone, con
 	setTone(record_, tone);
 }
 
+void BottomToolbar::setPlaylistState(const QString &text, const QString &tone, const QString &tooltip)
+{
+	playlist_->setText(text);
+	playlist_->setToolTip(tooltip);
+	setTone(playlist_, tone);
+}
+
 void BottomToolbar::setStreamState(const QString &text, const QString &tone, const QString &tooltip)
 {
 	stream_->setText(text);
@@ -209,8 +216,15 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 			       QStringLiteral("개별 녹화 (확장 기능)"), false, true), 1);
 	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("replay")), QStringLiteral("리플레이"),
 			       QStringLiteral("리플레이 (확장 기능)"), false, true), 1);
-	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("playlist")), QStringLiteral("플레이리스트"),
-			       later.arg(QStringLiteral("플레이리스트")), true), 1);
+	// ---- 플레이리스트 (9단계): 누르면 시작·정지, 톱니로 플레이리스트 창 ----
+	QToolButton *playlistGear = nullptr;
+	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("playlist")), QStringLiteral("플레이리스트"), playlist_,
+				 playlistGear),
+		     1);
+	playlist_->setObjectName(QStringLiteral("PlaylistButton"));
+	playlistGear->setToolTip(QStringLiteral("플레이리스트 창"));
+	connect(playlist_, &QPushButton::clicked, this, &BottomToolbar::playlistClicked);
+	connect(playlistGear, &QToolButton::clicked, this, &BottomToolbar::playlistSettingsRequested);
 	// ---- 타이틀 (8단계): 누르면 자막 편집, ▼ 자막 입력 목록·새 자막 ----
 	QToolButton *titleGear = nullptr;
 	QToolButton *titleDrop = nullptr;

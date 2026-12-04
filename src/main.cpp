@@ -63,7 +63,8 @@ int main(int argc, char *argv[])
 		}
 		for (int i = 1; i < args.size(); ++i) {
 			if (args[i].startsWith(QLatin1String("--soak-")) || args[i] == QLatin1String("--record-for") ||
-			    args[i] == QLatin1String("--external-test") || args[i] == QLatin1String("--title-editor-test")) {
+			    args[i] == QLatin1String("--external-test") || args[i] == QLatin1String("--title-editor-test") ||
+			    args[i] == QLatin1String("--playlist-test")) {
 				++i; // 값 건너뛰기
 				continue;
 			}
@@ -88,6 +89,11 @@ int main(int argc, char *argv[])
 		if (const int idx = args.indexOf(QStringLiteral("--title-editor-test")); idx > 0 && idx + 1 < args.size()) {
 			const int seconds = std::max(2, args[idx + 1].toInt());
 			QTimer::singleShot(1500, &window, [&window, seconds]() { window.openTitleEditorForTest(seconds); });
+		}
+		// --playlist-test <초>: 프로젝트의 입력 전부로 플레이리스트(반복)를 만들어 녹화하며 진행하고 정한 시간 뒤 종료
+		if (const int idx = args.indexOf(QStringLiteral("--playlist-test")); idx > 0 && idx + 1 < args.size()) {
+			const int seconds = std::max(3, args[idx + 1].toInt());
+			QTimer::singleShot(2000, &window, [&window, seconds]() { window.runPlaylistForTest(seconds); });
 		}
 		// --crash-test: 크래시 로그가 남는지 확인하는 시험용 (3초 뒤 잘못된 메모리 접근)
 		if (args.contains(QStringLiteral("--crash-test")))

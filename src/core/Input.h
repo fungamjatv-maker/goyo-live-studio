@@ -74,6 +74,8 @@ public:
 	void seekMs(int64_t ms);
 	int64_t mediaTimeMs() const;
 	int64_t mediaDurationMs() const;
+	// 미디어가 끝까지 재생되어 멈춘 상태인지 (반복 재생이면 끝나지 않음)
+	bool isMediaEnded() const;
 
 	// ---- 오디오 (UI는 Studio의 setInput… 함수를 쓴다. 믹서·화면 갱신 알림이 함께 간다) ----
 	// 오디오 버스 = libobs 오디오 트랙(믹서) 번호: MASTER = 트랙 1, BUS A = 트랙 2, BUS B = 트랙 3

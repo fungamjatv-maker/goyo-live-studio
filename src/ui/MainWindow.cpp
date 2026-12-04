@@ -16,6 +16,7 @@
 #include "ui/InputPanel.h"
 #include "ui/MonitorPanel.h"
 #include "ui/PropertiesDialog.h"
+#include "ui/PlaylistWindow.h"
 #include "ui/TitleEditor.h"
 #include "ui/TopBar.h"
 #include "ui/TransitionPanel.h"
@@ -189,6 +190,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		preview_->refreshTitle();
 		program_->refreshTitle();
 		transitions_->refresh();
+		if (playlistWindow_)
+			playlistWindow_->refresh(); // 입력 이름·번호
 		if (!loading_)
 			setModified(true);
 	};
@@ -196,6 +199,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	// 녹화·송출 상태 (출력 스레드 시그널 → core가 메인 스레드로 넘겨 호출)
 	studio_->outputs().onChanged = [this]() { refreshOutputs(); };
 	studio_->external().onStateChanged = [this]() { refreshExternal(); };
+	studio_->playlist().onChanged = [this]() { refreshPlaylist(); };
 
 	// ---- 동작 연결 ----
 	connect(toolbar, &BottomToolbar::addInputRequested, this, &MainWindow::addInput);
@@ -208,6 +212,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(toolbar, &BottomToolbar::externalSettingsRequested, this, &MainWindow::editExternalSettings);
 	connect(toolbar, &BottomToolbar::titleClicked, this, &MainWindow::titleButtonClicked);
 	connect(toolbar->titleMenu(), &QMenu::aboutToShow, this, [this]() { fillTitleMenu(toolbar_->titleMenu()); });
+	connect(toolbar, &BottomToolbar::playlistClicked, this, &MainWindow::togglePlaylist);
+	connect(toolbar, &BottomToolbar::playlistSettingsRequested, this, &MainWindow::showPlaylistWindow);
 	connect(toolbar->externalMenu(), &QMenu::aboutToShow, this, [this]() { fillExternalMenu(toolbar_->externalMenu()); });
 	// 모니터 패널의 외부 모니터 버튼: 화면을 골라 그 모니터의 화면을 띄운다
 	for (MonitorPanel *panel : {preview_, program_}) {
@@ -298,6 +304,17 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	QMenu *externalMenu = menuBar()->addMenu(QStringLiteral("외부 출력"));
 	connect(externalMenu, &QMenu::aboutToShow, this, [this, externalMenu]() { fillExternalMenu(externalMenu); });
 	fillExternalMenu(externalMenu);
+	// 플레이리스트 (툴바 플레이리스트 버튼과 같음)
+	QMenu *playlistMenu = menuBar()->addMenu(QStringLiteral("플레이리스트"));
+	QAction *playlistToggle = playlistMenu->addAction(QString(), this, &MainWindow::togglePlaylist);
+	playlistMenu->addAction(QStringLiteral("다음 항목"), this, [this]() { studio_->playlist().next(); });
+	playlistMenu->addAction(QStringLiteral("이전 항목"), this, [this]() { studio_->playlist().previous(); });
+	playlistMenu->addSeparator();
+	playlistMenu->addAction(QStringLiteral("플레이리스트 창…"), this, &MainWindow::showPlaylistWindow);
+	connect(playlistMenu, &QMenu::aboutToShow, this, [this, playlistToggle]() {
+		playlistToggle->setText(studio_->playlist().isRunning() ? QStringLiteral("플레이리스트 정지")
+								      : QStringLiteral("플레이리스트 시작"));
+	});
 	// 도움말: 로그 폴더 (문제가 생기면 이 파일을 보내 달라고 할 수 있게)
 	QMenu *helpMenu = menuBar()->addMenu(QStringLiteral("도움말"));
 	helpMenu->addAction(QStringLiteral("로그 폴더 열기"), this, []() {
@@ -328,6 +345,15 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		statusBar_->update(perf_->sample());
 	});
 	outputsTimer_->start();
+	// 플레이리스트 진행 (항목 시간·미디어 끝 판단은 메인 스레드에서)
+	playlistTimer_ = new QTimer(this);
+	playlistTimer_->setInterval(100);
+	connect(playlistTimer_, &QTimer::timeout, this, [this]() {
+		studio_->playlist().tick();
+		if (playlistWindow_ && playlistWindow_->isVisible())
+			playlistWindow_->tickProgress();
+	});
+	playlistTimer_->start();
 
 	QSettings settings;
 	topBar_->setRecentProjects(settings.value(QLatin1String(kRecentKey)).toStringList());
@@ -339,6 +365,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	onSwitcherChanged();
 	refreshOutputs();
 	refreshExternal();
+	refreshPlaylist();
 	setModified(false);
 
 	// ---- 장시간 테스트 모드: 창이 뜬 뒤 시작, 끝나면 앱 종료 ----
@@ -365,6 +392,10 @@ MainWindow::~MainWindow()
 	// 화면 위젯(obs_display, 볼륨미터)을 먼저 없애고, 그다음 입력·전환(libobs 소스)을 해제한다
 	meterTimer_->stop();
 	outputsTimer_->stop();
+	playlistTimer_->stop();
+	studio_->playlist().onChanged = nullptr;
+	delete playlistWindow_; // 표가 입력 포인터를 들고 있으므로 studio_보다 먼저
+	playlistWindow_ = nullptr;
 	studio_->outputs().onChanged = nullptr;
 	studio_->external().onStateChanged = nullptr;
 	studio_->switcher().onChanged = nullptr;
@@ -1241,6 +1272,99 @@ void MainWindow::fillTitleMenu(QMenu *menu)
 	if (any)
 		menu->addSeparator();
 	menu->addAction(QStringLiteral("새 자막 템플릿…"), this, [this]() { addInput(int(Kind::Template)); });
+}
+
+// ---- 플레이리스트 (9단계, D-031) ----
+
+void MainWindow::togglePlaylist()
+{
+	core::Playlist &p = studio_->playlist();
+	if (p.isRunning()) {
+		p.stop();
+		return;
+	}
+	if (p.entries().empty()) {
+		showPlaylistWindow(); // 항목이 없으면 창에서 먼저 항목을 넣게
+		return;
+	}
+	p.start(0);
+}
+
+void MainWindow::showPlaylistWindow()
+{
+	if (!playlistWindow_) {
+		playlistWindow_ = new PlaylistWindow(*studio_, this);
+		playlistWindow_->setModal(false);
+		connect(playlistWindow_, &PlaylistWindow::edited, this, [this]() {
+			if (!loading_)
+				setModified(true);
+		});
+	}
+	playlistWindow_->refresh();
+	playlistWindow_->show();
+	playlistWindow_->raise();
+	playlistWindow_->activateWindow();
+}
+
+void MainWindow::refreshPlaylist()
+{
+	const core::Playlist &p = studio_->playlist();
+	const bool running = p.isRunning();
+	if (running) {
+		const int i = p.currentIndex();
+		toolbar_->setPlaylistState(QStringLiteral("플레이리스트 %1/%2").arg(i + 1).arg(p.entries().size()),
+					   QStringLiteral("live"), QStringLiteral("누르면 정지 · 톱니: 플레이리스트 창"));
+	} else {
+		toolbar_->setPlaylistState(QStringLiteral("플레이리스트"), QString(),
+					   p.entries().empty() ? QStringLiteral("항목이 없습니다 · 톱니: 플레이리스트 창")
+							       : QStringLiteral("누르면 처음부터 시작 · 톱니: 플레이리스트 창"));
+	}
+	if (playlistWindow_)
+		playlistWindow_->refresh();
+}
+
+void MainWindow::runPlaylistForTest(int seconds)
+{
+	// 프로젝트에 플레이리스트가 없으면 입력을 순서대로 넣는다: 미디어는 끝까지, 나머지는 3초, 효과는 FADE·CUT 번갈아
+	if (studio_->playlist().entries().empty()) {
+		std::vector<core::Playlist::Entry> entries;
+		int k = 0;
+		for (const auto &in : studio_->inputs()) {
+			core::Playlist::Entry e;
+			e.input = in.get();
+			e.durationMs = 3000;
+			e.effect = (k++ % 2 == 0) ? core::Switcher::Effect::Fade : core::Switcher::Effect::Cut;
+			entries.push_back(e);
+		}
+		studio_->playlist().setEntries(std::move(entries));
+		studio_->playlist().setLoop(true);
+	}
+	blog(LOG_INFO, "[test] 플레이리스트 항목 %zu개%s", studio_->playlist().entries().size(),
+	     studio_->playlist().loop() ? " (반복)" : "");
+	showPlaylistWindow();
+	playlistWindow_->move(60, 60);
+	std::string error;
+	if (!studio_->outputs().startRecording(error))
+		blog(LOG_WARNING, "[test] 녹화 시작 실패: %s", error.c_str());
+	studio_->playlist().start(0);
+	QTimer::singleShot(seconds * 1000, this, [this]() {
+		blog(LOG_INFO, "[test] 플레이리스트 %s, 지금 항목 %d", studio_->playlist().isRunning() ? "진행 중" : "정지",
+		     studio_->playlist().currentIndex() + 1);
+		studio_->playlist().stop();
+		studio_->outputs().stopRecording();
+		auto *wait = new QTimer(this);
+		wait->setInterval(200);
+		connect(wait, &QTimer::timeout, this, [this, wait]() {
+			const auto st = studio_->outputs().recordingState();
+			if (st == core::Outputs::State::Idle || st == core::Outputs::State::Error) {
+				wait->stop();
+				blog(LOG_INFO, "[test] 녹화 끝: %s", studio_->outputs().recordingPath().c_str());
+				setModified(false);
+				QApplication::exit(0);
+			}
+		});
+		wait->start();
+	});
 }
 
 } // namespace goyo::ui

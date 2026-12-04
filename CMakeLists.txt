@@ -42,6 +42,8 @@ add_library(goyo-core STATIC
   src/core/ObsCore.h
   src/core/Overlays.cpp
   src/core/Performance.cpp
+  src/core/Playlist.cpp
+  src/core/Playlist.h
   src/core/Performance.h
   src/core/Overlays.h
   src/core/Outputs.cpp
@@ -105,6 +107,8 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/PropertiesDialog.cpp
   src/ui/PropertiesDialog.h
   src/ui/Theme.cpp
+  src/ui/PlaylistWindow.cpp
+  src/ui/PlaylistWindow.h
   src/ui/TitleEditor.cpp
   src/ui/TitleEditor.h
   src/ui/Theme.h

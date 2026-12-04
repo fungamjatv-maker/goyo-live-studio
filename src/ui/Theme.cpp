@@ -611,11 +611,20 @@ QListWidget#TitleList::item { padding: 6px 8px; border-bottom: 1px solid #22242c
 QListWidget#TitleList::item:hover { background-color: #1f2029; }
 QListWidget#TitleList::item:selected { background-color: #5b2bd6; color: #ffffff; }
 
+/* 플레이리스트 창 (9단계) */
+QTableWidget#PlaylistTable {
+	background-color: #15161c; color: #e6e8ee; border: 1px solid #2a2d38; gridline-color: #22242c;
+	selection-background-color: #3a2a6e; selection-color: #ffffff;
+}
+QLabel#PlaylistStatus { color: #c9ccd6; }
+QPushButton#PlaylistStart[tone="live"] { background-color: #1f6f4a; color: #ffffff; font-weight: 700; }
+
 /* 툴바: 녹화 / 방송 송출 상태 */
 QPushButton#StreamButton { color: #e6dcff; }
 QPushButton#RecordButton[tone="live"] { background-color: #8e1f24; color: #ffffff; font-weight: 700; }
 QPushButton#StreamButton[tone="live"] { background-color: #5b2bd6; color: #ffffff; font-weight: 700; }
 QPushButton#ExternalButton[tone="live"] { background-color: #1f6f4a; color: #ffffff; font-weight: 700; }
+QPushButton#PlaylistButton[tone="live"] { background-color: #1f6f4a; color: #ffffff; font-weight: 700; }
 QPushButton#RecordButton[tone="warn"], QPushButton#StreamButton[tone="warn"] {
 	background-color: #6b4a10; color: #ffffff; font-weight: 700;
 }

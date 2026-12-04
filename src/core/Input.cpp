@@ -303,6 +303,11 @@ int64_t Input::mediaTimeMs() const
 	return isMedia() ? obs_source_media_get_time(content_) : 0;
 }
 
+bool Input::isMediaEnded() const
+{
+	return isMedia() && obs_source_media_get_state(content_) == OBS_MEDIA_STATE_ENDED;
+}
+
 int64_t Input::mediaDurationMs() const
 {
 	return isMedia() ? obs_source_media_get_duration(content_) : 0;

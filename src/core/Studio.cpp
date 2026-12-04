@@ -21,6 +21,7 @@ int numberOf(const Input *input)
 Studio::Studio(MainThreadPoster post)
 	: switcher_(std::make_unique<Switcher>(post)),
 	  overlays_(std::make_unique<Overlays>()),
+	  playlist_(std::make_unique<Playlist>(*switcher_)),
 	  audio_(std::make_unique<AudioMixer>()),
 	  outputs_(std::make_unique<Outputs>(post)),
 	  external_(std::make_unique<ExternalOutputs>(std::move(post)))
@@ -33,6 +34,7 @@ Studio::~Studio()
 	external_.reset();
 	outputs_.reset();
 	audio_.reset();
+	playlist_.reset();
 	overlays_.reset();
 	switcher_.reset();
 	inputs_.clear();
@@ -65,6 +67,7 @@ void Studio::removeInput(Input *input)
 		return;
 	if (onInputRemoving)
 		onInputRemoving(input);
+	playlist_->forgetInput(input);
 	overlays_->forgetInput(input);
 	switcher_->forgetInput(input);
 	audio_->forgetInput(input);
@@ -147,6 +150,8 @@ void Studio::clear()
 			onInputRemoving(in.get());
 	for (int i = 0; i < Overlays::kCount; ++i)
 		overlays_->hide(i, false);
+	playlist_->setEntries({});
+	playlist_->setLoop(false);
 	switcher_->restore(nullptr, nullptr);
 	for (const auto &in : inputs_)
 		audio_->forgetInput(in.get());
@@ -289,6 +294,21 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 		obs_data_array_push_back(overlays, item);
 	}
 	obs_data_set_array(root, "overlays", overlays);
+
+	// 플레이리스트 (입력은 번호로)
+	OBSDataAutoRelease playlist = obs_data_create();
+	obs_data_set_bool(playlist, "loop", playlist_->loop());
+	OBSDataArrayAutoRelease entries = obs_data_array_create();
+	for (const Playlist::Entry &e : playlist_->entries()) {
+		OBSDataAutoRelease item = obs_data_create();
+		obs_data_set_int(item, "input", numberOf(e.input));
+		obs_data_set_bool(item, "until_end", e.untilEnd);
+		obs_data_set_int(item, "duration_ms", e.durationMs);
+		obs_data_set_int(item, "effect", int(e.effect));
+		obs_data_array_push_back(entries, item);
+	}
+	obs_data_set_array(playlist, "entries", entries);
+	obs_data_set_obj(root, "playlist", playlist);
 
 	OBSDataAutoRelease transition = obs_data_create();
 	obs_data_set_int(transition, "duration_ms", switcher_->durationMs());
@@ -484,6 +504,30 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		if (Input *in = inputByNumber(int(obs_data_get_int(item, "input"))))
 			overlays_->show(int(i), in, false);
 	}
+
+	// 플레이리스트: 파일의 번호로 입력을 찾은 뒤(번호를 다시 매기기 전) 항목을 만든다
+	OBSDataAutoRelease playlist = obs_data_get_obj(root, "playlist");
+	std::vector<Playlist::Entry> entries;
+	OBSDataArrayAutoRelease items = playlist ? obs_data_get_array(playlist, "entries") : nullptr;
+	for (size_t i = 0; items && i < obs_data_array_count(items); ++i) {
+		OBSDataAutoRelease item = obs_data_array_item(items, i);
+		obs_data_set_default_bool(item, "until_end", true);
+		obs_data_set_default_int(item, "duration_ms", 10000);
+		obs_data_set_default_int(item, "effect", int(Switcher::Effect::Fade));
+		Playlist::Entry e;
+		e.input = inputByNumber(int(obs_data_get_int(item, "input")));
+		if (!e.input)
+			continue;
+		e.untilEnd = obs_data_get_bool(item, "until_end");
+		e.durationMs = std::max(500, int(obs_data_get_int(item, "duration_ms")));
+		const long long effect = obs_data_get_int(item, "effect");
+		e.effect = effect >= 0 && effect <= int(Switcher::Effect::Wipe) && Switcher::isEffectAvailable(Switcher::Effect(effect))
+				   ? Switcher::Effect(effect)
+				   : Switcher::Effect::Fade;
+		entries.push_back(e);
+	}
+	playlist_->setEntries(std::move(entries));
+	playlist_->setLoop(playlist && obs_data_get_bool(playlist, "loop"));
 
 	renumber();
 	blog(LOG_INFO, "[studio] 프로젝트 열기: %s (입력 %zu개, 실패 %zu개)", path.c_str(), inputs_.size(), failed);

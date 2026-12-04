@@ -31,6 +31,7 @@ class SoakRunner;
 class StatusBar;
 class InputPanel;
 class MonitorPanel;
+class PlaylistWindow;
 class TopBar;
 class TransitionPanel;
 
@@ -52,6 +53,8 @@ public:
 	void startExternalForTest(int seconds);
 	// 시험용 (--title-editor-test): 첫 자막 입력의 편집 창을 열어 글자를 바꾸고 seconds초 뒤 취소하고 종료
 	void openTitleEditorForTest(int seconds);
+	// 시험용 (--playlist-test): 입력 1~3으로 플레이리스트를 만들어 녹화하며 진행하고 seconds초 뒤 종료
+	void runPlaylistForTest(int seconds);
 
 protected:
 	void closeEvent(QCloseEvent *event) override;
@@ -69,6 +72,10 @@ private:
 	void editTitle(core::Input *input);
 	void titleButtonClicked();
 	void fillTitleMenu(QMenu *menu);
+	// ---- 플레이리스트 (9단계, D-031) ----
+	void togglePlaylist();
+	void showPlaylistWindow();
+	void refreshPlaylist();
 	void removeInput(core::Input *input);
 	void renameInput(core::Input *input);
 
@@ -122,6 +129,8 @@ private:
 	std::unique_ptr<core::Performance> perf_; // studio_의 출력을 읽으므로 먼저 해제
 	QTimer *meterTimer_ = nullptr;
 	QTimer *outputsTimer_ = nullptr;
+	QTimer *playlistTimer_ = nullptr; // 플레이리스트 진행 판단 (100 ms)
+	PlaylistWindow *playlistWindow_ = nullptr;
 	int lastRecordState_ = 0;
 	QPointer<ProjectorWindow> externalProjector_; // 외부 출력 버튼이 띄운 프로그램 창
 	QList<QPointer<ProjectorWindow>> projectors_;  // 모든 외부 모니터 창
