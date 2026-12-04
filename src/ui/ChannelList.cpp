@@ -287,7 +287,7 @@ ChannelList::ChannelList(core::Studio &studio, bool full, QWidget *parent)
 		head->addStretch(1);
 		encoder_ = new QLabel(this);
 		encoder_->setObjectName(QStringLiteral("ChannelDetail"));
-		encoder_->setMaximumWidth(220);
+		encoder_->setMaximumWidth(170);
 		head->addWidget(encoder_);
 		root->addLayout(head);
 	}
