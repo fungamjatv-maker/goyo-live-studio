@@ -44,6 +44,8 @@ public:
 		bool strictCbr = false;        // 비트레이트 위로 넘지 않게 (VideoToolbox max_bitrate)
 		int delaySec = 0;              // 송출 지연 (초)
 		int audioTrack = 0;            // 오디오 채널 (vMix "Channels"): 0 MASTER, 1 BUS A, 2 BUS B (= 믹서 트랙 1~3)
+		std::string aspect = "original"; // 비율/자르기 (vMix Aspect Ratio / Crop): original, square(1:1), vertical(9:16) — 가운데를 자른다
+		int sourceInput = 0;           // 영상 소스 (vMix Source): 0 = 프로그램, N = N번 입력만
 		// 키프레임 · 송출 지연 · CBR · 엄격한 CBR은 vMix처럼 "모든 목적지 공통" (1번 품질 값을 쓴다)
 	};
 
@@ -51,7 +53,8 @@ public:
 	struct Channel {
 		std::string id;     // 키체인 키로도 쓰는 고유 ID
 		std::string name;   // 표시 이름 (예: YouTube)
-		std::string preset; // "youtube", "chzzk", "soop", "twitch", "facebook", "srt", "custom"
+		std::string preset; // "youtube", "chzzk", "soop", "twitch", "facebook", "srt", "custom",
+				    // "mb1" = 1번 다중 비트레이트 (vMix Stream 1 Multi-Bitrate: 1번 서버로 다른 품질을 다른 이름으로)
 		std::string server; // rtmp://, rtmps://, srt:// 주소
 		bool enabled = true; // "방송 송출"을 누르면 함께 시작
 		int slot = 0;        // 목적지 번호 - 1 (0~3). 빈 번호가 있어도 된다
@@ -74,6 +77,7 @@ public:
 		const char *label;
 		int width, height, fps, videoBitrate, audioBitrate;
 		const char *profile;
+		const char *aspect;
 	};
 	static const std::vector<QualityPreset> &qualityPresets();
 	// 프리셋 값을 품질에 적용 (공통 설정·코덱·오디오 채널은 그대로)
@@ -217,6 +221,9 @@ public:
 
 	// 상태가 바뀔 때 (메인 스레드)
 	std::function<void()> onChanged;
+	// 영상 소스로 고를 입력 (Studio가 채운다). 번호 → 장면 소스(빌린 포인터), 목록 = (번호, 이름)
+	std::function<obs_source_t *(int number)> inputSource;
+	std::function<std::vector<std::pair<int, std::string>>()> inputList;
 
 private:
 	struct Live;     // 채널별 libobs 출력·서비스·시그널
@@ -231,7 +238,9 @@ private:
 	void notify();
 
 	MainThreadPoster post_;
-	std::shared_ptr<bool> alive_; // 시그널 → 메인 스레드 람다가 파괴 뒤에 실행되지 않도록
+	std::shared_ptr<bool> alive_;
+	OBSSignal sigChannel_; // 프로그램 채널이 바뀌면 자르기 뷰의 장면을 다시 채운다
+	static void onChannelChange(void *param, calldata_t *cd); // 시그널 → 메인 스레드 람다가 파괴 뒤에 실행되지 않도록
 
 	std::vector<Channel> channels_;
 	std::vector<std::unique_ptr<Live>> lives_;

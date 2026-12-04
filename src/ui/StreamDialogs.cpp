@@ -54,6 +54,7 @@ const struct {
 	{"facebook", "Facebook Live", "Facebook"},
 	{"custom", "사용자 지정 RTMP", "사용자 지정"},
 	{"srt", "SRT", "SRT"},
+	{"mb1", "1번 다중 비트레이트", "1번 다중"},
 };
 
 QLabel *help(const QString &text, QWidget *parent)
@@ -336,7 +337,8 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 		q.delaySec = main.delaySec;
 		q.cbr = main.cbr;
 		q.strictCbr = main.strictCbr;
-		QualityDialog dlg(q, title, usesMain(), this);
+		QualityDialog dlg(q, title, usesMain(), outputs_.inputList ? outputs_.inputList() : std::vector<std::pair<int, std::string>>{},
+				  this);
 		if (dlg.exec() == QDialog::Accepted)
 			setViewQuality(dlg.result());
 		reloadQuality();
@@ -400,6 +402,9 @@ const Outputs::Channel *StreamDialog::slotChannel(int slot) const
 
 bool StreamDialog::usesMain() const
 {
+	// 1번 다중 비트레이트는 1번과 다른 품질이어야 뜻이 있다
+	if (slot_ != 0 && platform_->currentData().toString() == QLatin1String("mb1"))
+		return false;
 	return slot_ == 0 || useMain_->isChecked();
 }
 
@@ -476,6 +481,8 @@ void StreamDialog::loadSlot(int slot)
 	slot = std::clamp(slot, 0, Outputs::kMaxChannels - 1);
 	slot_ = slot;
 	loading_ = true;
+	if (auto *m = qobject_cast<QStandardItemModel *>(platform_->model()))
+		m->item(platform_->findData(QStringLiteral("mb1")))->setEnabled(slot != 0);
 	const Outputs::Channel *c = slotChannel(slot);
 	useMain_->setChecked(!c || c->useMainQuality);
 	slotQuality_ = c && !c->useMainQuality ? c->quality : outputs_.streamSettings();
@@ -512,17 +519,26 @@ void StreamDialog::loadSlot(int slot)
 void StreamDialog::updateFieldRows()
 {
 	// 목적지가 "없음"이면 URL·키·고급·1번 품질 같이 쓰기를 숨긴다 (vMix와 같음)
-	const bool none = platform_->currentData().toString() == QLatin1String("none");
-	for (QWidget *w : fieldRows_)
-		form_->setRowVisible(w, !none);
-	form_->setRowVisible(useMain_, !none && slot_ != 0);
+	const QString key = platform_->currentData().toString();
+	const bool none = key == QLatin1String("none");
+	const bool mb = key == QLatin1String("mb1"); // URL은 1번 목적지 것
+	form_->setRowVisible(fieldRows_[0], !none && !mb);
+	form_->setRowVisible(fieldRows_[1], !none);
+	form_->setRowVisible(fieldRows_[2], !none);
+	form_->setRowVisible(useMain_, !none && !mb && slot_ != 0);
+	key_->setPlaceholderText(mb ? QStringLiteral("이 품질의 스트림 이름 (예: 1번 키_720p)") : key_->placeholderText());
 }
 
 void StreamDialog::platformChanged()
 {
 	const std::string key = platform_->currentData().toString().toStdString();
 	const std::string server = Outputs::presetServer(key);
-	if (!server.empty()) {
+	if (key == "mb1") {
+		server_->clear();
+		if (slotQuality_.preset.empty() || useMain_->isChecked())
+			slotQuality_ = outputs_.streamSettings();
+		reloadQuality();
+	} else if (!server.empty()) {
 		server_->setText(QString::fromStdString(server));
 	} else {
 		// 다른 플랫폼 주소가 남아 있으면 비운다
@@ -590,15 +606,22 @@ bool StreamDialog::commit(bool quiet)
 	const bool srt = server.startsWith(QLatin1String("srt://")) || server.startsWith(QLatin1String("rist://"));
 
 	// 새 목적지인데 키도 주소도 안 넣었으면 아무것도 만들지 않는다
-	if (!existing && key.empty() && (c.server.empty() || c.server == Outputs::presetServer(c.preset))) {
+	if (!existing && key.empty() && c.preset != "mb1" && (c.server.empty() || c.server == Outputs::presetServer(c.preset))) {
 		dirty_ = false;
 		return true;
 	}
-	if (c.server.empty())
+	if (c.preset == "mb1") {
+		// 1번 서버로 보내므로 주소는 저장하지 않는다. 스트림 이름(키)만 있으면 된다
+		c.server.clear();
+		if (!outputs_.channelAt(0))
+			return fail(QStringLiteral("1번 목적지를 먼저 정하세요."));
+		if (!existing && key.empty())
+			return fail(QStringLiteral("이 품질의 스트림 이름(키)을 입력하세요."));
+	} else if (c.server.empty())
 		return fail(QStringLiteral("URL을 입력하세요."));
-	if (!server.startsWith(QLatin1String("rtmp://")) && !server.startsWith(QLatin1String("rtmps://")) && !srt)
+	else if (!server.startsWith(QLatin1String("rtmp://")) && !server.startsWith(QLatin1String("rtmps://")) && !srt)
 		return fail(QStringLiteral("URL은 rtmp://, rtmps://, srt:// 중 하나로 시작해야 합니다."));
-	if (!existing && key.empty() && !srt)
+	if (!existing && key.empty() && !srt && c.preset != "mb1")
 		return fail(QStringLiteral("스트림 키를 입력하세요."));
 
 	std::string id;
@@ -697,7 +720,7 @@ void StreamDialog::refreshStatus()
 // ================================================================ 품질 창 (vMix "Streaming Quality")
 
 QualityDialog::QualityDialog(const core::Outputs::StreamSettings &initial, const QString &title, bool shared,
-			     QWidget *parent)
+			     const std::vector<std::pair<int, std::string>> &inputs, QWidget *parent)
 	: QDialog(parent),
 	  initial_(initial)
 {
@@ -760,11 +783,13 @@ QualityDialog::QualityDialog(const core::Outputs::StreamSettings &initial, const
 
 	// ---- 영상 ----
 	form->addRow(heading(QStringLiteral("영상")), new QWidget(this));
-	auto *source = new QComboBox(this);
-	source->addItem(QStringLiteral("프로그램 (출력 1)"));
-	source->setEnabled(false);
-	source->setToolTip(QStringLiteral("출력 2~4는 나중 단계에서 추가합니다"));
-	form->addRow(QStringLiteral("소스"), source);
+	source_ = new QComboBox(this);
+	source_->addItem(QStringLiteral("프로그램"), 0);
+	for (const auto &[number, name] : inputs)
+		source_->addItem(QStringLiteral("%1  %2").arg(number).arg(QString::fromStdString(name)), number);
+	source_->setToolTip(QStringLiteral("프로그램 대신 입력 하나만 보낼 수 있습니다 (예: 카메라 원본).\n"
+					   "오디오는 아래 채널(버스)을 따릅니다"));
+	form->addRow(QStringLiteral("소스"), source_);
 	codec_ = new QComboBox(this);
 	for (const std::string &c : Outputs::availableCodecs())
 		codec_->addItem(QString::fromStdString(Outputs::codecLabel(c)), QString::fromStdString(c));
@@ -783,13 +808,10 @@ QualityDialog::QualityDialog(const core::Outputs::StreamSettings &initial, const
 	fps_->setToolTip(QStringLiteral("출력보다 낮게만 (예: 60 출력을 30으로)"));
 	form->addRow(QStringLiteral("프레임 수"), fps_);
 	aspect_ = new QComboBox(this);
-	aspect_->addItem(QStringLiteral("원본"));
-	aspect_->addItem(QStringLiteral("정사각형 (1:1)"));
-	aspect_->addItem(QStringLiteral("세로 (9:16)"));
-	for (int i : {1, 2})
-		if (auto *m = qobject_cast<QStandardItemModel *>(aspect_->model()))
-			m->item(i)->setEnabled(false);
-	aspect_->setToolTip(QStringLiteral("정사각형·세로 자르기는 다음 단계에서 추가합니다"));
+	aspect_->addItem(QStringLiteral("원본"), QStringLiteral("original"));
+	aspect_->addItem(QStringLiteral("정사각형 (1:1)"), QStringLiteral("square"));
+	aspect_->addItem(QStringLiteral("세로 (9:16)"), QStringLiteral("vertical"));
+	aspect_->setToolTip(QStringLiteral("가운데를 잘라 보냅니다 (쇼츠·릴스 같은 세로 방송).\n화면 출력·녹화는 그대로"));
 	form->addRow(QStringLiteral("비율 / 자르기"), aspect_);
 
 	// ---- 오디오 ----
@@ -862,6 +884,13 @@ QualityDialog::QualityDialog(const core::Outputs::StreamSettings &initial, const
 	}
 	fps_->setCurrentIndex(fi);
 	track_->setCurrentIndex(std::max(0, track_->findData(std::clamp(s.audioTrack, 0, 2))));
+	aspect_->setCurrentIndex(std::max(0, aspect_->findData(QString::fromStdString(s.aspect))));
+	int si = source_->findData(s.sourceInput);
+	if (si < 0) {
+		source_->addItem(QStringLiteral("%1  (없는 입력)").arg(s.sourceInput), s.sourceInput);
+		si = source_->count() - 1;
+	}
+	source_->setCurrentIndex(si);
 	int ki = keyframe_->findData(s.keyframeSec);
 	keyframe_->setCurrentIndex(ki < 0 ? 1 : ki);
 	int di = delay_->findData(s.delaySec);
@@ -876,6 +905,22 @@ QualityDialog::QualityDialog(const core::Outputs::StreamSettings &initial, const
 	connect(codec_, &QComboBox::activated, this, [this]() {
 		updateProfiles();
 		updateSpeeds();
+	});
+	// 비율을 바꾸면 인코딩 크기도 그 비율로 (긴 변 유지: 1280×720 → 세로 720×1280, 정사각형 720×720)
+	connect(aspect_, &QComboBox::activated, this, [this]() {
+		const QString a = aspect_->currentData().toString();
+		const int w = width_->value(), h = height_->value();
+		const int shortSide = std::min(w, h), longSide = std::max(w, h);
+		if (a == QLatin1String("vertical")) {
+			width_->setValue(shortSide);
+			height_->setValue(longSide);
+		} else if (a == QLatin1String("square")) {
+			width_->setValue(shortSide);
+			height_->setValue(shortSide);
+		} else if (h > w || h == w) {
+			height_->setValue(shortSide);
+			width_->setValue((shortSide * 16 / 9 + 1) & ~1);
+		}
 	});
 }
 
@@ -919,6 +964,8 @@ Outputs::StreamSettings QualityDialog::result() const
 	s.speed = speed_->currentData().toString().toStdString();
 	s.fps = fps_->currentData().toInt();
 	s.audioTrack = track_->currentData().toInt();
+	s.aspect = aspect_->currentData().toString().toStdString();
+	s.sourceInput = source_->currentData().toInt();
 	s.keyframeSec = keyframe_->currentData().toInt();
 	s.delaySec = delay_->currentData().toInt();
 	s.cbr = cbr_->isChecked();

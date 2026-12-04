@@ -3,6 +3,7 @@
 
 #include "core/SecretStore.h"
 
+#include <graphics/vec2.h>
 #include <util/platform.h>
 
 #include <algorithm>
@@ -95,7 +96,7 @@ const char *pickAudioEncoder()
 	return encoderAvailable("ffmpeg_aac") ? "ffmpeg_aac" : nullptr;
 }
 
-void applyStreamVideoSettings(obs_encoder_t *enc, const Outputs::StreamSettings &q)
+void applyStreamVideoSettings(obs_encoder_t *enc, const Outputs::StreamSettings &q, bool ownView)
 {
 	const char *id = obs_encoder_get_id(enc);
 	const bool apple = std::strncmp(id, "com.apple.videotoolbox", 22) == 0;
@@ -120,7 +121,8 @@ void applyStreamVideoSettings(obs_encoder_t *enc, const Outputs::StreamSettings 
 	// 인코딩 크기: 출력과 다르면 GPU에서 줄인다 (OBS 고급 출력의 "출력 크기 조정"과 같음)
 	obs_video_info ovi = {};
 	obs_get_video_info(&ovi);
-	const bool scale = q.width > 0 && q.height > 0 &&
+	// 자기 뷰(자르기·입력 소스)는 뷰가 이미 인코딩 크기로 그린다
+	const bool scale = !ownView && q.width > 0 && q.height > 0 &&
 			   (uint32_t(q.width) != ovi.output_width || uint32_t(q.height) != ovi.output_height);
 	obs_encoder_set_scaled_size(enc, scale ? uint32_t(q.width) : 0, scale ? uint32_t(q.height) : 0);
 	obs_encoder_set_gpu_scale_type(enc, scale ? OBS_SCALE_BICUBIC : OBS_SCALE_DISABLE);
@@ -140,7 +142,8 @@ std::string qualityKey(const Outputs::StreamSettings &q)
 	return q.codec + "|" + std::to_string(q.videoBitrate) + "|" + std::to_string(q.audioBitrate) + "|" +
 	       std::to_string(q.width) + "x" + std::to_string(q.height) + "|" + std::to_string(q.fps) + "|" +
 	       std::to_string(q.keyframeSec) + "|" + q.profile + "|" + q.speed + "|" + (q.cbr ? "c" : "v") +
-	       (q.strictCbr ? "s" : "") + "|a" + std::to_string(q.audioTrack);
+	       (q.strictCbr ? "s" : "") + "|a" + std::to_string(q.audioTrack) + "|" + q.aspect + "|i" +
+	       std::to_string(q.sourceInput);
 }
 
 void applyRecordVideoSettings(obs_encoder_t *enc, int quality, int streamBitrate)
@@ -298,10 +301,61 @@ struct Outputs::Live {
 	}
 };
 
+// 품질 하나의 인코더. 자르기(세로·정사각형)나 입력 소스를 쓰면 자기 뷰에서 그린다:
+// 비공개 장면에 프로그램 채널(0번 + 오버레이 채널)이나 고른 입력을 넣고 가운데를 보이도록 왼쪽으로 민다.
+// 뷰의 기준 크기 = 자른 크기, 출력 크기 = 인코딩 크기 (libobs가 GPU에서 맞춘다)
 struct Outputs::EncoderSet {
 	std::string key;
 	OBSEncoderAutoRelease video;
 	OBSEncoderAutoRelease audio;
+	obs_view_t *view = nullptr;
+	OBSSceneAutoRelease scene;
+	bool program = false; // 프로그램 채널을 따라감
+	int offsetX = 0;
+
+	~EncoderSet()
+	{
+		// 인코더 참조를 먼저 놓고(멈춘 출력이 남은 참조를 가질 수 있음) 뷰를 정리
+		video = nullptr;
+		audio = nullptr;
+		if (view) {
+			obs_view_remove(view);
+			obs_view_set_source(view, 0, nullptr);
+			obs_view_destroy(view);
+			view = nullptr;
+		}
+		scene = nullptr;
+	}
+
+	void addItem(obs_source_t *src)
+	{
+		if (!src || !(obs_source_get_output_flags(src) & OBS_SOURCE_VIDEO))
+			return;
+		obs_sceneitem_t *item = obs_scene_add(scene, src);
+		if (!item)
+			return;
+		vec2 pos;
+		vec2_set(&pos, float(-offsetX), 0.0f);
+		obs_sceneitem_set_pos(item, &pos);
+	}
+
+	// 프로그램 채널을 아래(0번)부터 다시 쌓는다
+	void rebuildProgram()
+	{
+		if (!scene || !program)
+			return;
+		obs_scene_enum_items(
+			scene,
+			[](obs_scene_t *, obs_sceneitem_t *item, void *) {
+				obs_sceneitem_remove(item);
+				return true;
+			},
+			nullptr);
+		for (uint32_t ch = 0; ch < MAX_CHANNELS; ++ch) {
+			OBSSourceAutoRelease src = obs_get_output_source(ch);
+			addItem(src);
+		}
+	}
 };
 
 struct Outputs::Recorder {
@@ -453,34 +507,41 @@ std::string Outputs::presetServer(const std::string &preset)
 // vMix 29 "Quality" 목록과 같은 순서·값 (Parallels의 vMix에서 직접 확인, D-058).
 // 크기 0 = 출력 크기 그대로가 아니라 vMix처럼 정해진 인코딩 크기. fps 0 = 출력 그대로.
 // 이름에 프로필이 없는 프리셋은 vMix 기본값 Baseline, Twitch는 High.
-// 세로(Vertical)·Twitter 프리셋은 화면 자르기가 필요해 아직 넣지 않음.
+// 세로(Vertical) 프리셋은 프로그램 가운데를 9:16으로 잘라 보낸다 (D-059).
 const std::vector<Outputs::QualityPreset> &Outputs::qualityPresets()
 {
 	static const std::vector<QualityPreset> list = {
-		{"720p25", "H264 720p 2.5Mbps · AAC 128kbps", 1280, 720, 0, 2500, 128, "baseline"},
-		{"720p15", "H264 720p 1.5Mbps · AAC 96kbps", 1280, 720, 0, 1500, 96, "baseline"},
-		{"fb720p15", "Facebook H264 720p 1.5Mbps · AAC 128kbps", 1280, 720, 0, 1500, 128, "baseline"},
-		{"fb720p25", "Facebook H264 720p 2.5Mbps · AAC 128kbps", 1280, 720, 0, 2500, 128, "baseline"},
-		{"fb720p35", "Facebook H264 720p 3.5Mbps · AAC 128kbps", 1280, 720, 0, 3500, 128, "baseline"},
-		{"fb1080p45", "Facebook H264 1080p 4.5Mbps · AAC 128kbps", 1920, 1080, 0, 4500, 128, "baseline"},
-		{"fb1080p6", "Facebook H264 1080p 6Mbps · AAC 128kbps", 1920, 1080, 0, 6000, 128, "baseline"},
-		{"480p1", "H264 480p 1Mbps · AAC 96kbps", 854, 480, 0, 1000, 96, "baseline"},
-		{"480p05", "H264 480p 500kbps · AAC 96kbps", 854, 480, 0, 500, 96, "baseline"},
-		{"360p075", "H264 360p 750kbps · AAC 96kbps", 640, 360, 0, 750, 96, "baseline"},
-		{"360p04", "H264 360p 400kbps · AAC 96kbps", 640, 360, 0, 400, 96, "baseline"},
-		{"240p04", "H264 240p 400kbps · AAC 96kbps", 426, 240, 0, 400, 96, "baseline"},
-		{"240p03", "H264 240p 300kbps · AAC 96kbps", 426, 240, 0, 300, 96, "baseline"},
-		{"1080p6", "H264 1080p 6Mbps · AAC 128kbps", 1920, 1080, 0, 6000, 128, "baseline"},
-		{"1080p45", "H264 1080p 4.5Mbps · AAC 128kbps", 1920, 1080, 0, 4500, 128, "baseline"},
-		{"1080p3", "H264 1080p 3Mbps · AAC 128kbps", 1920, 1080, 0, 3000, 128, "baseline"},
-		{"tw1080p60", "Twitch H264 1080p60 6Mbps High · AAC 128kbps", 1920, 1080, 60, 6000, 128, "high"},
-		{"tw1080p30", "Twitch H264 1080p30 4.5Mbps High · AAC 128kbps", 1920, 1080, 30, 4500, 128, "high"},
-		{"tw720p60", "Twitch H264 720p60 4.5Mbps High · AAC 128kbps", 1280, 720, 60, 4500, 128, "high"},
-		{"tw720p30", "Twitch H264 720p30 3.5Mbps High · AAC 128kbps", 1280, 720, 30, 3500, 128, "high"},
-		{"2160p8", "H264 2160p 8Mbps · AAC 128kbps", 3840, 2160, 0, 8000, 128, "baseline"},
-		{"2160p13", "H264 2160p 13Mbps · AAC 128kbps", 3840, 2160, 0, 13000, 128, "baseline"},
-		{"2160p20", "H264 2160p 20Mbps · AAC 128kbps", 3840, 2160, 0, 20000, 128, "baseline"},
-		{"2160p30", "H264 2160p 30Mbps · AAC 128kbps", 3840, 2160, 0, 30000, 128, "baseline"},
+		{"720p25", "H264 720p 2.5Mbps · AAC 128kbps", 1280, 720, 0, 2500, 128, "baseline", "original"},
+		{"720p15", "H264 720p 1.5Mbps · AAC 96kbps", 1280, 720, 0, 1500, 96, "baseline", "original"},
+		{"fb720p15", "Facebook H264 720p 1.5Mbps · AAC 128kbps", 1280, 720, 0, 1500, 128, "baseline", "original"},
+		{"fb720p25", "Facebook H264 720p 2.5Mbps · AAC 128kbps", 1280, 720, 0, 2500, 128, "baseline", "original"},
+		{"fb720p35", "Facebook H264 720p 3.5Mbps · AAC 128kbps", 1280, 720, 0, 3500, 128, "baseline", "original"},
+		{"fb1080p45", "Facebook H264 1080p 4.5Mbps · AAC 128kbps", 1920, 1080, 0, 4500, 128, "baseline", "original"},
+		{"fb1080p6", "Facebook H264 1080p 6Mbps · AAC 128kbps", 1920, 1080, 0, 6000, 128, "baseline", "original"},
+		{"480p1", "H264 480p 1Mbps · AAC 96kbps", 854, 480, 0, 1000, 96, "baseline", "original"},
+		{"480p05", "H264 480p 500kbps · AAC 96kbps", 854, 480, 0, 500, 96, "baseline", "original"},
+		{"360p075", "H264 360p 750kbps · AAC 96kbps", 640, 360, 0, 750, 96, "baseline", "original"},
+		{"360p04", "H264 360p 400kbps · AAC 96kbps", 640, 360, 0, 400, 96, "baseline", "original"},
+		{"240p04", "H264 240p 400kbps · AAC 96kbps", 426, 240, 0, 400, 96, "baseline", "original"},
+		{"240p03", "H264 240p 300kbps · AAC 96kbps", 426, 240, 0, 300, 96, "baseline", "original"},
+		{"1080p6", "H264 1080p 6Mbps · AAC 128kbps", 1920, 1080, 0, 6000, 128, "baseline", "original"},
+		{"1080p45", "H264 1080p 4.5Mbps · AAC 128kbps", 1920, 1080, 0, 4500, 128, "baseline", "original"},
+		{"1080p3", "H264 1080p 3Mbps · AAC 128kbps", 1920, 1080, 0, 3000, 128, "baseline", "original"},
+		{"tw1080p60", "Twitch H264 1080p60 6Mbps High · AAC 128kbps", 1920, 1080, 60, 6000, 128, "high", "original"},
+		{"tw1080p30", "Twitch H264 1080p30 4.5Mbps High · AAC 128kbps", 1920, 1080, 30, 4500, 128, "high", "original"},
+		{"tw720p60", "Twitch H264 720p60 4.5Mbps High · AAC 128kbps", 1280, 720, 60, 4500, 128, "high", "original"},
+		{"tw720p30", "Twitch H264 720p30 3.5Mbps High · AAC 128kbps", 1280, 720, 30, 3500, 128, "high", "original"},
+		{"2160p8", "H264 2160p 8Mbps · AAC 128kbps", 3840, 2160, 0, 8000, 128, "baseline", "original"},
+		{"2160p13", "H264 2160p 13Mbps · AAC 128kbps", 3840, 2160, 0, 13000, 128, "baseline", "original"},
+		{"2160p20", "H264 2160p 20Mbps · AAC 128kbps", 3840, 2160, 0, 20000, 128, "baseline", "original"},
+		{"2160p30", "H264 2160p 30Mbps · AAC 128kbps", 3840, 2160, 0, 30000, 128, "baseline", "original"},
+		{"x720p09", "Twitter Low H264 720p 900kbps · AAC 96kbps", 1280, 720, 0, 900, 96, "baseline", "original"},
+		{"x720p25", "Twitter Recommended H264 720p 2.5Mbps · AAC 128kbps", 1280, 720, 0, 2500, 128, "baseline", "original"},
+		{"x720p4", "Twitter Max H264 720p 4Mbps · AAC 128kbps", 1280, 720, 0, 4000, 128, "baseline", "original"},
+		{"v1280p25", "Vertical H264 1280p 2.5Mbps Main · AAC 128kbps", 720, 1280, 0, 2500, 128, "main", "vertical"},
+		{"v1280p35", "Vertical H264 1280p 3.5Mbps Main · AAC 128kbps", 720, 1280, 0, 3500, 128, "main", "vertical"},
+		{"v1920p45", "Vertical H264 1920p 4.5Mbps Main · AAC 128kbps", 1080, 1920, 0, 4500, 128, "main", "vertical"},
+		{"v1920p6", "Vertical H264 1920p 6Mbps Main · AAC 128kbps", 1080, 1920, 0, 6000, 128, "main", "vertical"},
 	};
 	return list;
 }
@@ -495,13 +556,15 @@ void Outputs::applyPreset(StreamSettings &s, const QualityPreset &p)
 	s.audioBitrate = p.audioBitrate;
 	s.codec = "h264";
 	s.profile = p.profile;
+	s.aspect = p.aspect;
 }
 
 std::string Outputs::matchPreset(const StreamSettings &s)
 {
 	for (const QualityPreset &p : qualityPresets())
 		if (s.codec == "h264" && s.width == p.width && s.height == p.height && s.fps == p.fps &&
-		    s.videoBitrate == p.videoBitrate && s.audioBitrate == p.audioBitrate && s.profile == p.profile)
+		    s.videoBitrate == p.videoBitrate && s.audioBitrate == p.audioBitrate && s.profile == p.profile &&
+		    s.aspect == p.aspect)
 			return p.key;
 	return "custom";
 }
@@ -571,6 +634,12 @@ std::string Outputs::qualitySummary(const StreamSettings &s)
 	}
 	char mbps[16];
 	std::snprintf(mbps, sizeof(mbps), "%g", s.videoBitrate / 1000.0);
+	if (s.aspect == "vertical")
+		size = "세로 " + size;
+	else if (s.aspect == "square")
+		size = "정사각형 " + size;
+	if (s.sourceInput > 0)
+		size = std::to_string(s.sourceInput) + "번 입력 · " + size;
 	return size + " · " + mbps + " Mbps · " + (s.codec == "hevc" ? "HEVC" : s.codec == "av1" ? "AV1" : "H.264");
 }
 
@@ -593,14 +662,32 @@ const char *Outputs::stateText(State state)
 	return "";
 }
 
-Outputs::Outputs(MainThreadPoster post) : post_(std::move(post)), alive_(std::make_shared<bool>(true)) {}
+Outputs::Outputs(MainThreadPoster post) : post_(std::move(post)), alive_(std::make_shared<bool>(true))
+{
+	sigChannel_.Connect(obs_get_signal_handler(), "channel_change", &Outputs::onChannelChange, this);
+}
+
+// 메인 캔버스 채널이 바뀜 (채널 잠금을 잡은 채로 부르므로 여기서는 장면을 건드리지 않고 다음 차례로 넘긴다)
+void Outputs::onChannelChange(void *param, calldata_t *)
+{
+	auto *self = static_cast<Outputs *>(param);
+	std::weak_ptr<bool> alive = self->alive_;
+	self->post_([self, alive]() {
+		if (!alive.lock())
+			return;
+		for (const auto &e : self->encoderSets_)
+			e->rebuildProgram();
+	});
+}
 
 Outputs::~Outputs()
 {
 	shutdown();
+	sigChannel_.Disconnect();
 	alive_.reset();
 	// 시그널을 끊고 출력을 해제한 뒤 인코더를 해제한다 (출력이 인코더 참조를 가짐)
 	lives_.clear();
+	encoderSets_.clear(); // 출력을 놓은 뒤 인코더·자르기 뷰
 	recorder_.reset();
 	isos_.clear(); // 출력 → 인코더 → 뷰 순서로 해제 (Iso::destroy)
 }
@@ -857,7 +944,48 @@ Outputs::EncoderSet *Outputs::ensureStreamEncoders(const StreamSettings &q, std:
 		error = "영상 인코더를 만들 수 없습니다: " + std::string(vid);
 		return nullptr;
 	}
-	obs_encoder_set_video(set->video, obs_get_video());
+	// 영상: 프로그램 그대로면 메인 영상, 자르기·입력 소스면 자기 뷰
+	video_t *videoOut = obs_get_video();
+	const bool own = q.aspect == "square" || q.aspect == "vertical" || q.sourceInput > 0;
+	if (own) {
+		obs_video_info ovi = {};
+		obs_get_video_info(&ovi);
+		const int bw = int(ovi.base_width), bh = int(ovi.base_height);
+		int cw = bw;
+		if (q.aspect == "vertical")
+			cw = (bh * 9 / 16 + 1) & ~1;
+		else if (q.aspect == "square")
+			cw = bh;
+		cw = std::min(cw, bw);
+		obs_source_t *inputSrc = nullptr;
+		if (q.sourceInput > 0) {
+			inputSrc = inputSource ? inputSource(q.sourceInput) : nullptr;
+			if (!inputSrc) {
+				error = std::to_string(q.sourceInput) + "번 입력이 없습니다 (품질 창의 영상 소스 확인)";
+				return nullptr;
+			}
+		}
+		set->scene = obs_scene_create_private(("goyo_stream_view_" + n).c_str());
+		set->offsetX = (bw - cw) / 2;
+		set->program = q.sourceInput <= 0;
+		if (set->program)
+			set->rebuildProgram();
+		else
+			set->addItem(inputSrc);
+		set->view = obs_view_create();
+		obs_view_set_source(set->view, 0, obs_scene_get_source(set->scene));
+		obs_video_info vo = ovi;
+		vo.base_width = uint32_t(cw);
+		vo.base_height = uint32_t(bh);
+		vo.output_width = uint32_t(q.width > 0 ? q.width : cw) & ~1u;
+		vo.output_height = uint32_t(q.height > 0 ? q.height : bh) & ~1u;
+		videoOut = obs_view_add2(set->view, &vo);
+		if (!videoOut) {
+			error = "자른 화면을 만들 수 없습니다";
+			return nullptr;
+		}
+	}
+	obs_encoder_set_video(set->video, videoOut);
 	// 오디오 채널: 믹서 0 = MASTER, 1 = BUS A, 2 = BUS B (vMix "Channels")
 	set->audio = obs_audio_encoder_create(aid, ("goyo_stream_audio_" + n).c_str(), nullptr,
 					      size_t(std::clamp(q.audioTrack, 0, 2)), nullptr);
@@ -866,7 +994,7 @@ Outputs::EncoderSet *Outputs::ensureStreamEncoders(const StreamSettings &q, std:
 		return nullptr;
 	}
 	obs_encoder_set_audio(set->audio, obs_get_audio());
-	applyStreamVideoSettings(set->video, q);
+	applyStreamVideoSettings(set->video, q, own);
 	applyAudioSettings(set->audio, q.audioBitrate);
 	blog(LOG_INFO, "[stream] 인코더 묶음 %s: %s (%s)", n.c_str(), vid, qualitySummary(q).c_str());
 	encoderSets_.push_back(std::move(set));
@@ -887,13 +1015,19 @@ bool Outputs::startChannel(const std::string &id, std::string &error)
 
 	std::string key, keyError;
 	// SRT·RIST는 주소에 모든 정보가 들어 있어 키가 없어도 된다
-	const bool keyless = c->server.rfind("srt://", 0) == 0 || c->server.rfind("rist://", 0) == 0;
+	// 1번 다중 비트레이트: 1번 목적지의 서버로 보낸다 (키 = 이 품질의 스트림 이름)
+	std::string server = c->server;
+	if (c->preset == "mb1") {
+		const Channel *main = channelAt(0);
+		server = main && main->preset != "mb1" ? main->server : std::string();
+	}
+	const bool keyless = server.rfind("srt://", 0) == 0 || server.rfind("rist://", 0) == 0;
 	if (!(keyless && !secret::exists(secretKey(id))) && !secret::load(secretKey(id), key, keyError)) {
 		error = c->name + ": " + (keyError.empty() ? "스트림 키가 없습니다 (채널 설정에서 입력)" : keyError);
 		setChannelState(id, State::Error, error);
 		return false;
 	}
-	if (c->server.empty()) {
+	if (server.empty()) {
 		error = c->name + ": 서버 주소가 없습니다";
 		setChannelState(id, State::Error, error);
 		return false;
@@ -907,7 +1041,7 @@ bool Outputs::startChannel(const std::string &id, std::string &error)
 
 	// 서비스: 사용자 지정 서버(rtmp_custom). 키는 메모리에만 두고 파일에는 쓰지 않는다
 	OBSDataAutoRelease serviceSettings = obs_data_create();
-	obs_data_set_string(serviceSettings, "server", c->server.c_str());
+	obs_data_set_string(serviceSettings, "server", server.c_str());
 	obs_data_set_string(serviceSettings, "key", key.c_str());
 	// RTMP 인증 (vMix Advanced: Username/Password). rtmp_custom의 use_auth·username·password
 	if (!c->username.empty()) {
@@ -968,7 +1102,7 @@ bool Outputs::startChannel(const std::string &id, std::string &error)
 		setChannelState(id, State::Error, error);
 		return false;
 	}
-	blog(LOG_INFO, "[stream] 시작: %s (%s, %s)", c->name.c_str(), type, c->server.c_str());
+	blog(LOG_INFO, "[stream] 시작: %s (%s, %s)", c->name.c_str(), type, server.c_str());
 	return true;
 }
 

@@ -1333,7 +1333,7 @@ void MainWindow::startStreamingForTest(int seconds, bool showDialogs)
 	// 로컬 서버(127.0.0.1)로 가는 목적지에 키가 없으면 시험 키 "test"를 잠깐 넣고 끝나면 지운다
 	auto testIds = std::make_shared<std::vector<std::string>>();
 	for (const core::Outputs::Channel &c : out.channels()) {
-		if (c.server.find("127.0.0.1") == std::string::npos || out.hasStreamKey(c.id))
+		if ((c.server.find("127.0.0.1") == std::string::npos && c.preset != "mb1") || out.hasStreamKey(c.id))
 			continue;
 		std::string e;
 		if (out.setStreamKey(c.id, "test", e))
@@ -1345,7 +1345,8 @@ void MainWindow::startStreamingForTest(int seconds, bool showDialogs)
 	if (showDialogs) {
 		openStreamDialog(QString());
 		openStreamStatus();
-		auto *quality = new QualityDialog(out.streamSettings(), QStringLiteral("송출 품질 — 1번"), true, this);
+		auto *quality = new QualityDialog(out.streamSettings(), QStringLiteral("송출 품질 — 1번"), true,
+						  out.inputList ? out.inputList() : std::vector<std::pair<int, std::string>>{}, this);
 		quality->setAttribute(Qt::WA_DeleteOnClose);
 		quality->show();
 	}

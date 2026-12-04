@@ -27,6 +27,20 @@ Studio::Studio(MainThreadPoster post)
 	  external_(std::make_unique<ExternalOutputs>(std::move(post))),
 	  macros_(std::make_unique<Macros>(*this))
 {
+	// 송출 품질의 영상 소스 (vMix Source: 프로그램 또는 입력 하나)
+	outputs_->inputSource = [this](int number) -> obs_source_t * {
+		for (const auto &in : inputs_)
+			if (in->number() == number && in->hasVideo())
+				return in->source();
+		return nullptr;
+	};
+	outputs_->inputList = [this]() {
+		std::vector<std::pair<int, std::string>> list;
+		for (const auto &in : inputs_)
+			if (in->hasVideo())
+				list.emplace_back(in->number(), in->name());
+		return list;
+	};
 }
 
 Studio::~Studio()
@@ -452,6 +466,8 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 		obs_data_set_bool(d, "strict_cbr", q.strictCbr);
 		obs_data_set_int(d, "delay_sec", q.delaySec);
 		obs_data_set_int(d, "audio_track", q.audioTrack);
+		obs_data_set_string(d, "aspect", q.aspect.c_str());
+		obs_data_set_int(d, "source_input", q.sourceInput);
 	};
 	OBSDataArrayAutoRelease profiles = obs_data_array_create();
 	for (const Outputs::Profile &p : outputs_->profilesSnapshot()) {
@@ -634,6 +650,9 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 			q.strictCbr = obs_data_get_bool(d, "strict_cbr");
 			q.delaySec = int(obs_data_get_int(d, "delay_sec"));
 			q.audioTrack = int(obs_data_get_int(d, "audio_track"));
+			obs_data_set_default_string(d, "aspect", "original");
+			q.aspect = obs_data_get_string(d, "aspect");
+			q.sourceInput = int(obs_data_get_int(d, "source_input"));
 			return q;
 		};
 		auto readChannels = [&readQuality](obs_data_array_t *channels) {

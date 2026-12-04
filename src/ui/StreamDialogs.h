@@ -16,6 +16,8 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <utility>
+#include <vector>
 
 class QCheckBox;
 class QComboBox;
@@ -93,8 +95,9 @@ class QualityDialog : public QDialog {
 
 public:
 	// shared: 모든 목적지 공통 설정(키프레임·지연·CBR)을 고칠 수 있는지 (vMix처럼 1번 품질에서만)
+	// inputs: 영상 소스로 고를 수 있는 입력 (번호, 이름)
 	QualityDialog(const core::Outputs::StreamSettings &initial, const QString &title, bool shared,
-		      QWidget *parent = nullptr);
+		      const std::vector<std::pair<int, std::string>> &inputs, QWidget *parent = nullptr);
 	core::Outputs::StreamSettings result() const;
 
 private:
@@ -111,6 +114,7 @@ private:
 	QComboBox *speed_ = nullptr;
 	QComboBox *fps_ = nullptr;
 	QComboBox *aspect_ = nullptr;
+	QComboBox *source_ = nullptr;
 	QComboBox *track_ = nullptr;
 	QComboBox *keyframe_ = nullptr;
 	QComboBox *delay_ = nullptr;
