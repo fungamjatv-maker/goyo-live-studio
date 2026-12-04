@@ -50,6 +50,8 @@ public:
 	void startRecordingForTest(int seconds);
 	// 시험용 (--external-test): 외부 출력을 켜고 seconds초 뒤 끄고 앱을 종료한다
 	void startExternalForTest(int seconds);
+	// 시험용 (--title-editor-test): 첫 자막 입력의 편집 창을 열어 글자를 바꾸고 seconds초 뒤 취소하고 종료
+	void openTitleEditorForTest(int seconds);
 
 protected:
 	void closeEvent(QCloseEvent *event) override;
@@ -63,6 +65,10 @@ private:
 	std::vector<core::Input *> addFiles(const QStringList &paths);
 	void showAddMenu(const QPoint &globalPos);
 	void editInput(core::Input *input);
+	// ---- 자막 템플릿 (8단계, D-030) ----
+	void editTitle(core::Input *input);
+	void titleButtonClicked();
+	void fillTitleMenu(QMenu *menu);
 	void removeInput(core::Input *input);
 	void renameInput(core::Input *input);
 

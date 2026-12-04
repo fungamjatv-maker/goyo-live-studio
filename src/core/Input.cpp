@@ -2,6 +2,7 @@
 #include "core/Input.h"
 
 #include "core/SyncTestSource.h"
+#include "core/TitleTemplate.h"
 
 #include <cstring>
 
@@ -30,6 +31,7 @@ constexpr KindInfo kKinds[] = {
 	{Input::Kind::Audio, "audio", "coreaudio_input_capture"},
 #endif
 	{Input::Kind::SyncTest, "sync", kSyncTestSourceId},
+	{Input::Kind::Template, "template", titles::kSourceId},
 };
 
 const KindInfo &infoOf(Input::Kind kind)
@@ -137,6 +139,9 @@ obs_data_t *Input::defaultSettings(Kind kind)
 		obs_data_set_int(s, "height", cy);
 		break;
 	}
+	case Kind::Template:
+		obs_data_release(s);
+		return titles::defaultSettings(std::string());
 	case Kind::Camera:
 	case Kind::Screen:
 	case Kind::Image:

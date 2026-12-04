@@ -602,6 +602,15 @@ QLabel#StatusSep { color: #3a3e4c; }
 QLabel#StatusItem[tone="warn"], QLabel#StatusFormat[tone="warn"], QLabel#StatusDot[tone="warn"] { color: #f5a524; }
 QLabel#StatusItem[tone="bad"], QLabel#StatusFormat[tone="bad"], QLabel#StatusDot[tone="bad"] { color: #ff4d4f; }
 
+/* 자막 편집 창: 템플릿 목록 */
+QListWidget#TitleList {
+	background-color: #15161c; color: #e6e8ee;
+	border: 1px solid #2c2f3a; border-radius: 6px; outline: none;
+}
+QListWidget#TitleList::item { padding: 6px 8px; border-bottom: 1px solid #22242c; color: #c9ccd6; }
+QListWidget#TitleList::item:hover { background-color: #1f2029; }
+QListWidget#TitleList::item:selected { background-color: #5b2bd6; color: #ffffff; }
+
 /* 툴바: 녹화 / 방송 송출 상태 */
 QPushButton#StreamButton { color: #e6dcff; }
 QPushButton#RecordButton[tone="live"] { background-color: #8e1f24; color: #ffffff; font-weight: 700; }

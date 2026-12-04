@@ -107,6 +107,7 @@ QString kindIconName(int kind)
 	case core::Input::Kind::Image:
 		return QStringLiteral("image");
 	case core::Input::Kind::Title:
+	case core::Input::Kind::Template:
 		return QStringLiteral("text");
 	case core::Input::Kind::Srt:
 		return QStringLiteral("phone");

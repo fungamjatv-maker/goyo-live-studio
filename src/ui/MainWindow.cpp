@@ -16,6 +16,7 @@
 #include "ui/InputPanel.h"
 #include "ui/MonitorPanel.h"
 #include "ui/PropertiesDialog.h"
+#include "ui/TitleEditor.h"
 #include "ui/TopBar.h"
 #include "ui/TransitionPanel.h"
 
@@ -30,6 +31,8 @@
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -95,6 +98,8 @@ QString defaultName(Kind kind)
 		return QStringLiteral("마이크");
 	case Kind::SyncTest:
 		return QStringLiteral("싱크 테스트");
+	case Kind::Template:
+		return QStringLiteral("자막");
 	}
 	return QStringLiteral("입력");
 }
@@ -201,6 +206,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(toolbar->streamMenu(), &QMenu::aboutToShow, this, [this]() { fillStreamMenu(toolbar_->streamMenu()); });
 	connect(toolbar, &BottomToolbar::externalClicked, this, &MainWindow::toggleExternal);
 	connect(toolbar, &BottomToolbar::externalSettingsRequested, this, &MainWindow::editExternalSettings);
+	connect(toolbar, &BottomToolbar::titleClicked, this, &MainWindow::titleButtonClicked);
+	connect(toolbar->titleMenu(), &QMenu::aboutToShow, this, [this]() { fillTitleMenu(toolbar_->titleMenu()); });
 	connect(toolbar->externalMenu(), &QMenu::aboutToShow, this, [this]() { fillExternalMenu(toolbar_->externalMenu()); });
 	// 모니터 패널의 외부 모니터 버튼: 화면을 골라 그 모니터의 화면을 띄운다
 	for (MonitorPanel *panel : {preview_, program_}) {
@@ -447,6 +454,15 @@ void MainWindow::addInput(int kindValue)
 
 	if (kind == Kind::SyncTest)
 		return; // 설정할 것이 없다
+	if (kind == Kind::Template) {
+		// 자막 템플릿: 편집 창에서 템플릿·글자를 정한다. 취소하면 만들지 않은 것으로 처리
+		TitleEditor editor(*studio_, in, this);
+		if (editor.exec() != QDialog::Accepted)
+			studio_->removeInput(in);
+		else
+			setModified(true);
+		return;
+	}
 
 	// 장치·주소 등을 정해야 하는 입력은 바로 설정 창을 연다. 취소하면 입력을 만들지 않은 것으로 처리 (OBS와 동일)
 	PropertiesDialog dlg(*studio_, in, this);
@@ -513,6 +529,10 @@ void MainWindow::editInput(core::Input *input)
 {
 	if (!input)
 		return;
+	if (input->kind() == core::Input::Kind::Template) {
+		editTitle(input);
+		return;
+	}
 	PropertiesDialog dlg(*studio_, input, this);
 	if (dlg.exec() == QDialog::Accepted)
 		setModified(true);
@@ -689,6 +709,41 @@ QString clockText(int64_t startedNs)
 }
 
 } // namespace
+
+void MainWindow::openTitleEditorForTest(int seconds)
+{
+	core::Input *target = nullptr;
+	for (const auto &in : studio_->inputs())
+		if (!target && in->kind() == Kind::Template)
+			target = in.get();
+	if (!target) {
+		blog(LOG_WARNING, "[test] 자막 입력이 없습니다");
+		QApplication::exit(2);
+		return;
+	}
+	auto *editor = new TitleEditor(*studio_, target, this);
+	editor->setAttribute(Qt::WA_DeleteOnClose);
+	editor->show();
+	// 첫 필드 글자를 바꿔 실시간 반영을 확인 (프로그램 오버레이에도 바로 나와야 함)
+	QTimer::singleShot(1000, editor, [editor]() {
+		const auto edits = editor->findChildren<QLineEdit *>();
+		if (!edits.isEmpty())
+			edits.front()->setText(QStringLiteral("실시간으로 바뀐 글자"));
+		blog(LOG_INFO, "[test] 자막 글자 변경");
+	});
+	// 템플릿 바꾸기 (장면 다시 만들기) → 스코어
+	QTimer::singleShot(2500, editor, [editor]() {
+		if (auto *list = editor->findChild<QListWidget *>())
+			list->setCurrentRow(3);
+		blog(LOG_INFO, "[test] 자막 템플릿 변경");
+	});
+	QTimer::singleShot(seconds * 1000, this, [this, editor]() {
+		editor->reject(); // 취소: 원래 글자로 되돌림
+		setModified(false);
+		blog(LOG_INFO, "[test] 자막 편집 취소, 종료");
+		QApplication::exit(0);
+	});
+}
 
 void MainWindow::startExternalForTest(int seconds)
 {
@@ -1143,6 +1198,49 @@ void MainWindow::refreshExternal()
 		toolbar_->setExternalState(QStringLiteral("외부 출력 중"), QStringLiteral("live"),
 					   QStringLiteral("눌러서 끄기\n%1").arg(parts.join(QStringLiteral("\n"))));
 	}
+}
+
+// ---------------------------------------------------------------- 자막 템플릿 (8단계, D-030)
+
+void MainWindow::editTitle(core::Input *input)
+{
+	if (!input)
+		return;
+	TitleEditor editor(*studio_, input, this);
+	if (editor.exec() == QDialog::Accepted)
+		setModified(true);
+}
+
+void MainWindow::titleButtonClicked()
+{
+	// vMix처럼 지금 프리뷰에 있는 자막을 고친다. 프리뷰가 자막이 아니면 첫 자막, 하나도 없으면 새로 만든다
+	core::Input *target = nullptr;
+	if (core::Input *pv = studio_->switcher().preview(); pv && pv->kind() == Kind::Template)
+		target = pv;
+	for (const auto &in : studio_->inputs())
+		if (!target && in->kind() == Kind::Template)
+			target = in.get();
+	if (target)
+		editTitle(target);
+	else
+		addInput(int(Kind::Template));
+}
+
+void MainWindow::fillTitleMenu(QMenu *menu)
+{
+	menu->clear();
+	bool any = false;
+	for (const auto &in : studio_->inputs()) {
+		if (in->kind() != Kind::Template)
+			continue;
+		any = true;
+		core::Input *input = in.get();
+		menu->addAction(QStringLiteral("%1  %2 편집…").arg(input->number()).arg(QString::fromStdString(input->name())),
+				this, [this, input]() { editTitle(input); });
+	}
+	if (any)
+		menu->addSeparator();
+	menu->addAction(QStringLiteral("새 자막 템플릿…"), this, [this]() { addInput(int(Kind::Template)); });
 }
 
 } // namespace goyo::ui

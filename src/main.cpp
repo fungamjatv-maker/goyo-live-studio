@@ -63,7 +63,7 @@ int main(int argc, char *argv[])
 		}
 		for (int i = 1; i < args.size(); ++i) {
 			if (args[i].startsWith(QLatin1String("--soak-")) || args[i] == QLatin1String("--record-for") ||
-			    args[i] == QLatin1String("--external-test")) {
+			    args[i] == QLatin1String("--external-test") || args[i] == QLatin1String("--title-editor-test")) {
 				++i; // 값 건너뛰기
 				continue;
 			}
@@ -83,6 +83,11 @@ int main(int argc, char *argv[])
 		if (const int idx = args.indexOf(QStringLiteral("--external-test")); idx > 0 && idx + 1 < args.size()) {
 			const int seconds = std::max(1, args[idx + 1].toInt());
 			QTimer::singleShot(2000, &window, [&window, seconds]() { window.startExternalForTest(seconds); });
+		}
+		// --title-editor-test <초>: 첫 자막 입력의 편집 창을 열고 글자를 바꿔 본 뒤 정한 시간 뒤 종료
+		if (const int idx = args.indexOf(QStringLiteral("--title-editor-test")); idx > 0 && idx + 1 < args.size()) {
+			const int seconds = std::max(2, args[idx + 1].toInt());
+			QTimer::singleShot(1500, &window, [&window, seconds]() { window.openTitleEditorForTest(seconds); });
 		}
 		// --crash-test: 크래시 로그가 남는지 확인하는 시험용 (3초 뒤 잘못된 메모리 접근)
 		if (args.contains(QStringLiteral("--crash-test")))

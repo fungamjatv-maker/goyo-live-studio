@@ -52,6 +52,8 @@ add_library(goyo-core STATIC
   src/core/SyncTestSource.h
   src/core/Studio.h
   src/core/Switcher.cpp
+  src/core/TitleTemplate.cpp
+  src/core/TitleTemplate.h
   src/core/Switcher.h
   src/core/VideoMonitor.cpp
   src/core/VideoMonitor.h
@@ -103,6 +105,8 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/PropertiesDialog.cpp
   src/ui/PropertiesDialog.h
   src/ui/Theme.cpp
+  src/ui/TitleEditor.cpp
+  src/ui/TitleEditor.h
   src/ui/Theme.h
   src/ui/TopBar.cpp
   src/ui/TopBar.h

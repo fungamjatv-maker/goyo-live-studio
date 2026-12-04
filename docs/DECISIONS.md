@@ -340,3 +340,22 @@
 - NDI SDK 라이선스 요구에 따라 설정 창에 상표 고지("NDI® is a registered trademark of Vizrt NDI AB").
 - 확인(Apple M1, NDI 런타임 6.4.0.2): `scripts/ndi-check.cpp`로 받아 1920x1080 30 fps(8초에 241프레임),
   48 kHz 2채널(8.02초 분량), 싱크 테스트 입력의 소리-영상 차이 평균 -6.3 ms. 종료 코드 0.
+
+## D-030 자막 템플릿 (8단계)
+- 입력 종류 `template` 추가 (Input::Kind::Template). 기존 `title`(글자 하나)은 그대로 둔다.
+- 내용 소스 = 우리 소스 `goyo_title_template`. 안에 비공개 장면을 만들어 도형과 글자를 배치하고 그 장면을 그린다.
+  - 도형: 우리 소스 `goyo_shape` (단색 사각형·평행사변형, color_source_v3와 같은 sRGB·반투명 처리)
+  - 글자: OBS `text_ft2_source_v2` (Mac Apple SD Gothic Neo, Windows 맑은 고딕). 상자 크기를 넘으면 줄이고(OBS_BOUNDS_MAX_ONLY)
+    짧으면 왼쪽·가운데·오른쪽 정렬, 세로 가운데.
+  - 하위 장면은 `enum_active_sources`로 알리고, 다시 만들 때 `obs_source_add/remove_active_child`로 활성·표시 상태를 넘긴다
+    (OBS 전환 소스와 같은 방식). 장면 포인터는 렌더 스레드와 같이 쓰므로 잠금.
+- 템플릿은 코드에 정의(1920x1080 기준 좌표, 캔버스 크기에 비례). 설정 = template, f_<필드>, accent·bar·accent_text·bar_text
+  (OBS 색 0xAABBGGRR) → 입력 설정으로 프로젝트에 그대로 저장. 사용자 템플릿 파일(디자인 편집기)은 이후 단계.
+- 글자·색만 바뀌면 해당 하위 소스만 obs_source_update(바뀐 것만, 글꼴을 다시 읽지 않음 → 깜빡임 없음),
+  템플릿이 바뀌면 장면을 새로 만든다(글꼴 읽기로 한 프레임 늦을 수 있음, 템플릿 바꾸기는 드물다).
+- 반투명 띠: libobs는 선형 공간에서 섞으므로 90%로는 배경이 많이 비쳐 96%로 함.
+- 편집 창(ui::TitleEditor): vMix 타이틀 편집기처럼 고치는 대로 입력에 바로 반영(방송 중이면 방송에도), 취소하면 원래 설정으로.
+  미리보기는 DisplayWidget(Source 모드)으로 그 입력을 그대로 그림.
+- 하단 툴바 "타이틀": 누르면 프리뷰의 자막(없으면 첫 자막, 그것도 없으면 새 자막) 편집, ▼ 자막 입력 목록, ⚙ 새 자막.
+- 확인: 로워서드·공지 띠·스코어·모서리 문구를 오버레이 1~4에 함께 올려 녹화 → 겹침 없이 design.png와 같은 모양,
+  이름·직함 따로 확인. 편집 창에서 글자 변경·템플릿 변경·취소 → 정상, 종료 코드 0, 크래시 없음.

@@ -129,6 +129,7 @@ void BottomToolbar::fillAddInputMenu(QMenu *menu, QObject *context, const std::f
 		{Kind::Screen, QStringLiteral("화면 캡처")},
 		{Kind::Media, QStringLiteral("미디어 파일…")},
 		{Kind::Image, QStringLiteral("이미지…")},
+		{Kind::Template, QStringLiteral("자막 템플릿…")},
 		{Kind::Title, QStringLiteral("타이틀 (텍스트)")},
 		{Kind::Srt, QStringLiteral("SRT 수신 (모바일·원격)")},
 		{Kind::Audio, QStringLiteral("오디오 장치 (마이크·라인 입력)")},
@@ -210,8 +211,20 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 			       QStringLiteral("리플레이 (확장 기능)"), false, true), 1);
 	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("playlist")), QStringLiteral("플레이리스트"),
 			       later.arg(QStringLiteral("플레이리스트")), true), 1);
-	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("text")), QStringLiteral("타이틀"),
-			       later.arg(QStringLiteral("타이틀 편집")), true), 1);
+	// ---- 타이틀 (8단계): 누르면 자막 편집, ▼ 자막 입력 목록·새 자막 ----
+	QToolButton *titleGear = nullptr;
+	QToolButton *titleDrop = nullptr;
+	QPushButton *title = nullptr;
+	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("text")), QStringLiteral("타이틀"), title, titleGear,
+				 &titleDrop),
+		     1);
+	title->setToolTip(QStringLiteral("자막 편집 (프리뷰의 자막, 없으면 새 자막 템플릿)"));
+	titleMenu_ = new QMenu(titleDrop);
+	titleDrop->setMenu(titleMenu_);
+	titleDrop->setToolTip(QStringLiteral("자막 입력 고르기"));
+	titleGear->setToolTip(QStringLiteral("새 자막 템플릿"));
+	connect(title, &QPushButton::clicked, this, &BottomToolbar::titleClicked);
+	connect(titleGear, &QToolButton::clicked, this, [this]() { emit addInputRequested(int(Kind::Template)); });
 	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("macro")), QStringLiteral("매크로"),
 			       later.arg(QStringLiteral("매크로")), true), 1);
 }

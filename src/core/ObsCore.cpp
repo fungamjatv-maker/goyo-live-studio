@@ -4,6 +4,7 @@
 #include "core/Logging.h"
 #include "core/NdiOutput.h"
 #include "core/SyncTestSource.h"
+#include "core/TitleTemplate.h"
 
 #include <obs.h>
 #include <util/base.h>
@@ -139,6 +140,7 @@ StartupResult ObsCore::startup(const VideoSettings &video, const AudioSettings &
 	blog(LOG_INFO, "---------------------------------");
 	obs_post_load_modules();
 	registerSyncTestSource(); // 우리 코드의 소스 (6단계 싱크 테스트)
+	titles::registerSources(); // 자막 템플릿·도형 소스 (8단계)
 	ndi::registerOutput();    // 우리 코드의 NDI 출력 (7단계, 런타임은 시작할 때 찾음)
 
 	result.ok = true;
