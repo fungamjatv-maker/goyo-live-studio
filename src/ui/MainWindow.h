@@ -85,6 +85,8 @@ private:
 	void fillMacroMenu(QMenu *menu);
 	void refreshMacros();
 	void rebuildMacroShortcuts();
+	// 오디오 싱크 보정 대화 상자 (설정 메뉴·메뉴 막대)
+	void editAudioSync();
 	void removeInput(core::Input *input);
 	void renameInput(core::Input *input);
 

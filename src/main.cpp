@@ -64,7 +64,8 @@ int main(int argc, char *argv[])
 		for (int i = 1; i < args.size(); ++i) {
 			if (args[i].startsWith(QLatin1String("--soak-")) || args[i] == QLatin1String("--record-for") ||
 			    args[i] == QLatin1String("--external-test") || args[i] == QLatin1String("--title-editor-test") ||
-			    args[i] == QLatin1String("--playlist-test") || args[i] == QLatin1String("--macro-test")) {
+			    args[i] == QLatin1String("--playlist-test") || args[i] == QLatin1String("--macro-test") ||
+			    args[i] == QLatin1String("--window-rect")) {
 				++i; // 값 건너뛰기
 				continue;
 			}
@@ -72,6 +73,12 @@ int main(int argc, char *argv[])
 				options.projectPath = args[i];
 		}
 		goyo::ui::MainWindow window(options);
+		// --window-rect x,y,w,h: 창 위치·크기 고정 (화면 비교용 캡처)
+		if (const int idx = args.indexOf(QStringLiteral("--window-rect")); idx > 0 && idx + 1 < args.size()) {
+			const QStringList v = args[idx + 1].split(QLatin1Char(','));
+			if (v.size() == 4)
+				window.setGeometry(v[0].toInt(), v[1].toInt(), v[2].toInt(), v[3].toInt());
+		}
 		window.show();
 		// --record-for <초>: 창이 뜨고 2초 뒤 녹화를 시작해 정한 시간 뒤 멈추고 종료 (싱크 측정 등 자동 시험용)
 		if (const int idx = args.indexOf(QStringLiteral("--record-for")); idx > 0 && idx + 1 < args.size()) {

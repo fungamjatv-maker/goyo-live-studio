@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 상단 메뉴 바 골격: 로고, 프로젝트 선택, 파일 버튼, 리허설 토글, 작업 탭, 창 제어
-// (2단계에서는 배치만. 기능은 이후 단계에서 연결)
+// 상단 바 (vMix 상단 줄 배치, D-033): 왼쪽 로고·프로젝트·파일 버튼, 오른쪽 전체화면 ▼ · 설정 ▼ · ?
+// 오른쪽 메뉴는 MainWindow가 열 때마다 채운다
 #pragma once
 
 #include <QWidget>
 
-class QButtonGroup;
 class QMenu;
 class QToolButton;
 
@@ -21,6 +20,10 @@ public:
 	void setProjectName(const QString &name, bool modified);
 	// 프로젝트 선택 메뉴의 최근 프로젝트 목록
 	void setRecentProjects(const QStringList &paths);
+	// 전체화면(외부 모니터) ▼, 설정 ▼, 도움말 ? 메뉴 (MainWindow가 aboutToShow에서 채움)
+	QMenu *fullscreenMenu() const { return fullscreenMenu_; }
+	QMenu *settingsMenu() const { return settingsMenu_; }
+	QMenu *helpMenu() const { return helpMenu_; }
 
 signals:
 	void newRequested();
@@ -34,7 +37,9 @@ protected:
 	void mousePressEvent(QMouseEvent *event) override;
 
 private:
-	QButtonGroup *tabs_ = nullptr;
+	QMenu *fullscreenMenu_ = nullptr;
+	QMenu *settingsMenu_ = nullptr;
+	QMenu *helpMenu_ = nullptr;
 	QToolButton *project_ = nullptr;
 	QMenu *projectMenu_ = nullptr;
 };

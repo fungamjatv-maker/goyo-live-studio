@@ -133,40 +133,40 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 
 	auto *content = new QWidget(central);
 	auto *cl = new QVBoxLayout(content);
-	cl->setContentsMargins(10, 8, 10, 6);
-	cl->setSpacing(10);
+	cl->setContentsMargins(6, 6, 6, 4);
+	cl->setSpacing(6);
 
-	// 상단 모니터 영역: PREVIEW | 전환 패널 | PROGRAM
+	// 상단 모니터 영역 (vMix): PREVIEW | 전환 버튼 열 | OUTPUT
 	auto *monitors = new QHBoxLayout();
-	monitors->setSpacing(14);
+	monitors->setSpacing(6);
 	preview_ = new MonitorPanel(*studio_, MonitorPanel::Kind::Preview, content);
 	program_ = new MonitorPanel(*studio_, MonitorPanel::Kind::Program, content);
 	transitions_ = new TransitionPanel(*studio_, content);
-	transitions_->setFixedWidth(150);
+	transitions_->setFixedWidth(124);
 	monitors->addWidget(preview_, 1);
 	monitors->addWidget(transitions_);
 	monitors->addWidget(program_, 1);
-	cl->addLayout(monitors, 37);
+	cl->addLayout(monitors, 44);
 
-	// 아래 영역: 입력 | 오른쪽 패널(이후 단계)
+	// 아래 영역 (vMix): 입력 | 오디오 믹서
 	auto *lower = new QHBoxLayout();
-	lower->setSpacing(10);
+	lower->setSpacing(6);
 	inputs_ = new InputPanel(*studio_, content);
 	lower->addWidget(inputs_, 1);
 	mixer_ = new AudioMixerPanel(*studio_, content);
-	mixer_->setFixedWidth(512);
+	mixer_->setFixedWidth(640);
 	lower->addWidget(mixer_);
-	cl->addLayout(lower, 42);
+	cl->addLayout(lower, 40);
 
 	auto *toolbar = new BottomToolbar(content);
-	toolbar->setFixedHeight(40);
+	toolbar->setFixedHeight(32);
 	cl->addWidget(toolbar);
 	toolbar_ = toolbar;
 
 	root->addWidget(content, 1);
 
 	statusBar_ = new StatusBar(central);
-	statusBar_->setFixedHeight(28);
+	statusBar_->setFixedHeight(22);
 	root->addWidget(statusBar_);
 	perf_ = std::make_unique<core::Performance>(studio_->outputs());
 
@@ -251,6 +251,13 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 			setModified(true);
 	});
 	connect(inputs_, &InputPanel::settingsRequested, this, &MainWindow::editInput);
+	connect(mixer_, &AudioMixerPanel::inputSettingsRequested, this, &MainWindow::editInput);
+	connect(mixer_, &AudioMixerPanel::audioSettingsRequested, this, [this](const QPoint &pos) {
+		QMenu menu(this);
+		mixer_->fillHeadphonesMenu(menu.addMenu(QStringLiteral("헤드폰 장치")));
+		menu.addAction(QStringLiteral("오디오 싱크 보정…"), this, &MainWindow::editAudioSync);
+		menu.exec(pos);
+	});
 	connect(inputs_, &InputPanel::addRequested, this, &MainWindow::showAddMenu);
 	connect(inputs_, &InputPanel::filesDropped, this, [this](const QStringList &paths) { addFiles(paths); });
 	// 입력 타일·파일을 모니터에 끌어다 놓기: PREVIEW = 프리뷰로, PROGRAM = 바로 CUT
@@ -278,6 +285,41 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(topBar_, &TopBar::openRequested, this, &MainWindow::openProject);
 	connect(topBar_, &TopBar::saveRequested, this, &MainWindow::saveProject);
 	connect(topBar_, &TopBar::saveAsRequested, this, &MainWindow::saveProjectAs);
+	// 상단 바 오른쪽 메뉴 (vMix: Fullscreen ▼ / Settings ▼ / ?)
+	connect(topBar_->fullscreenMenu(), &QMenu::aboutToShow, this, [this]() {
+		QMenu *m = topBar_->fullscreenMenu();
+		m->clear();
+		fillProjectorMenu(m->addMenu(QStringLiteral("프로그램 화면")), ProjectorWindow::Kind::Program);
+		fillProjectorMenu(m->addMenu(QStringLiteral("프리뷰 화면")), ProjectorWindow::Kind::Preview);
+		m->addSeparator();
+		QAction *close = m->addAction(QStringLiteral("모든 화면 닫기"), this, &MainWindow::closeAllProjectors);
+		close->setEnabled(!projectors_.isEmpty());
+	});
+	connect(topBar_->settingsMenu(), &QMenu::aboutToShow, this, [this]() {
+		QMenu *m = topBar_->settingsMenu();
+		m->clear();
+		m->addAction(QStringLiteral("녹화 설정…"), this, &MainWindow::editRecordSettings);
+		m->addAction(QStringLiteral("송출 설정…"), this, [this]() { mixer_->channelList()->editStreamSettings(); });
+		m->addAction(QStringLiteral("외부 출력 설정…"), this, &MainWindow::editExternalSettings);
+		m->addSeparator();
+		QMenu *hp = m->addMenu(QStringLiteral("헤드폰 장치"));
+		mixer_->fillHeadphonesMenu(hp);
+		m->addAction(QStringLiteral("오디오 싱크 보정…"), this, &MainWindow::editAudioSync);
+		m->addSeparator();
+		m->addAction(QStringLiteral("입력 분류 이름…"), this, [this]() { inputs_->editCategories(0); });
+		m->addAction(QStringLiteral("플레이리스트…"), this, &MainWindow::showPlaylistWindow);
+		m->addAction(QStringLiteral("매크로…"), this, &MainWindow::showMacroWindow);
+	});
+	connect(topBar_->helpMenu(), &QMenu::aboutToShow, this, [this]() {
+		QMenu *m = topBar_->helpMenu();
+		m->clear();
+		m->addAction(QStringLiteral("로그 폴더 열기"), this, []() {
+			QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(core::logging::logDir())));
+		});
+		m->addAction(QStringLiteral("크래시 로그 폴더 열기"), this, []() {
+			QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(core::logging::crashDir())));
+		});
+	});
 	connect(topBar_, &TopBar::recentRequested, this, [this](const QString &path) {
 		if (maybeSave())
 			openProjectFile(path);
@@ -302,22 +344,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(hpMenu, &QMenu::aboutToShow, this, [this, hpMenu]() { mixer_->fillHeadphonesMenu(hpMenu); });
 	mixer_->fillHeadphonesMenu(hpMenu); // 메뉴 막대는 열기 전에도 항목이 있어야 한다
 	// 싱크 보정: 영상이 늦게 나오는 만큼 소리를 늦춘다 (D-027, 싱크 테스트 입력과 scripts/sync-check.py로 측정)
-	audioMenu->addAction(QStringLiteral("오디오 싱크 보정…"), this, [this]() {
-		QInputDialog dialog(this);
-		dialog.setWindowTitle(QStringLiteral("오디오 싱크 보정"));
-		dialog.setLabelText(QStringLiteral("모든 입력의 소리를 늦출 시간 (ms)\n"
-						   "기본 %1 ms: 측정한 영상 지연(약 2프레임)을 맞추는 값\n"
-						   "소리가 영상보다 빠르면 늘리고, 느리면 줄이세요.")
-					    .arg(core::AudioMixer::kDefaultSyncOffsetMs));
-		dialog.setInputMode(QInputDialog::IntInput);
-		dialog.setIntRange(0, 1000);
-		dialog.setIntStep(5);
-		dialog.setIntValue(studio_->audio().syncOffsetMs());
-		dialog.setOkButtonText(QStringLiteral("적용"));
-		dialog.setCancelButtonText(QStringLiteral("취소"));
-		if (dialog.exec() == QDialog::Accepted)
-			studio_->setAudioSyncOffsetMs(dialog.intValue());
-	});
+	audioMenu->addAction(QStringLiteral("오디오 싱크 보정…"), this, &MainWindow::editAudioSync);
 	// 방송: 녹화·송출 (툴바 버튼과 같음)
 	QMenu *liveMenu = menuBar()->addMenu(QStringLiteral("방송"));
 	connect(liveMenu, &QMenu::aboutToShow, this, [this, liveMenu]() { fillStreamMenu(liveMenu); });
@@ -1557,6 +1584,25 @@ void MainWindow::runMacroForTest(int seconds)
 		});
 		wait->start();
 	});
+}
+
+void MainWindow::editAudioSync()
+{
+	// 싱크 보정: 영상이 늦게 나오는 만큼 소리를 늦춘다 (D-027, 싱크 테스트 입력과 scripts/sync-check.py로 측정)
+	QInputDialog dialog(this);
+	dialog.setWindowTitle(QStringLiteral("오디오 싱크 보정"));
+	dialog.setLabelText(QStringLiteral("모든 입력의 소리를 늦출 시간 (ms)\n"
+					   "기본 %1 ms: 측정한 영상 지연(약 2프레임)을 맞추는 값\n"
+					   "소리가 영상보다 빠르면 늘리고, 느리면 줄이세요.")
+				    .arg(core::AudioMixer::kDefaultSyncOffsetMs));
+	dialog.setInputMode(QInputDialog::IntInput);
+	dialog.setIntRange(0, 1000);
+	dialog.setIntStep(5);
+	dialog.setIntValue(studio_->audio().syncOffsetMs());
+	dialog.setOkButtonText(QStringLiteral("적용"));
+	dialog.setCancelButtonText(QStringLiteral("취소"));
+	if (dialog.exec() == QDialog::Accepted)
+		studio_->setAudioSyncOffsetMs(dialog.intValue());
 }
 
 } // namespace goyo::ui

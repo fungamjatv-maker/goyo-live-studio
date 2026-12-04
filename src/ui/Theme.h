@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 다크 테마 색상과 전역 스타일시트 (docs/design.png 기준)
+// 다크 테마 색상과 전역 스타일시트 (vMix 화면 배치·색 기준, D-033)
 #pragma once
 
 #include <QColor>
@@ -8,13 +8,13 @@
 
 namespace goyo::ui::theme {
 
-inline const QColor kWindowBg{0x12, 0x13, 0x1a};
-inline const QColor kPanelBg{0x1b, 0x1d, 0x26};
-inline const QColor kText{0xe8, 0xea, 0xf0};
-inline const QColor kTextDim{0x9a, 0x9f, 0xae};
-inline const QColor kAccent{0x8b, 0x5c, 0xf6};  // 보라 포인트
-inline const QColor kPreview{0xf0, 0x7d, 0x0a}; // PREVIEW 주황
-inline const QColor kProgram{0x2e, 0xa0, 0x3c}; // PROGRAM 초록
+inline const QColor kWindowBg{0x14, 0x14, 0x14};
+inline const QColor kPanelBg{0x1c, 0x1c, 0x1c};
+inline const QColor kText{0xe2, 0xe2, 0xe2};
+inline const QColor kTextDim{0x8c, 0x8c, 0x8c};
+inline const QColor kAccent{0x3d, 0x8b, 0xfd};  // 파랑 포인트 (선택·진행)
+inline const QColor kPreview{0xec, 0x8a, 0x13}; // PREVIEW 주황
+inline const QColor kProgram{0x1e, 0x9c, 0x3b}; // OUTPUT 초록
 
 QString styleSheet();
 

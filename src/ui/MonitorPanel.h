@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PREVIEW / PROGRAM 모니터 패널: 색상 헤더 + 실시간 화면 + 하단 바(재생, 타임코드, 미터, 볼륨)
+// PREVIEW / PROGRAM 모니터 패널 (vMix 배치, D-033): 얇은 색 제목 줄 + 실시간 화면 +
+// 하단 바(재생/일시정지, 처음부터, 위치 막대, 타임코드, L/R 미터, 소리, 볼륨, 외부 모니터)
 #pragma once
 
 #include "core/AudioMeter.h"
@@ -64,6 +65,8 @@ private:
 	QLabel *title_ = nullptr;
 	DisplayWidget *display_ = nullptr;
 	QToolButton *playPause_ = nullptr;
+	QToolButton *restart_ = nullptr;
+	QSlider *position_ = nullptr; // 미디어 위치 (누르거나 끌어서 이동)
 	QLabel *timecode_ = nullptr;
 	LevelMeter *levels_ = nullptr;
 	QToolButton *mute_ = nullptr;

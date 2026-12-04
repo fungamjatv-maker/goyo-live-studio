@@ -34,24 +34,24 @@ void repolish(QWidget *w)
 TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidget(parent), studio_(studio)
 {
 	auto *layout = new QVBoxLayout(this);
-	layout->setContentsMargins(0, 0, 0, 0);
-	layout->setSpacing(6);
+	layout->setContentsMargins(0, 22, 0, 0); // 모니터 제목 줄 높이만큼 내려서 화면과 맞춤
+	layout->setSpacing(4);
 
 	Switcher &sw = studio_.switcher();
 
 	// QUICK PLAY: 마지막으로 고른 효과(FADE/WIPE)로 자동 전환
-	quickPlay_ = new QPushButton(QStringLiteral("QUICK PLAY"), this);
+	quickPlay_ = new QPushButton(QStringLiteral("Quick Play"), this);
 	quickPlay_->setProperty("role", "transition");
 	quickPlay_->setToolTip(QStringLiteral("마지막으로 사용한 효과로 자동 전환"));
 	layout->addWidget(quickPlay_);
 
-	cut_ = new QPushButton(QStringLiteral("CUT"), this);
+	cut_ = new QPushButton(QStringLiteral("Cut"), this);
 	cut_->setProperty("role", "transition");
 	cut_->setToolTip(QStringLiteral("프리뷰를 프로그램으로 즉시 전환"));
 	layout->addWidget(cut_);
 
 	// FADE ▼
-	fade_ = splitButton(QStringLiteral("FADE"));
+	fade_ = splitButton(QStringLiteral("Fade"));
 	{
 		auto *menu = new QMenu(fade_);
 		auto *group = new QActionGroup(menu);
@@ -73,13 +73,13 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 	layout->addWidget(fade_);
 
 	// MERGE ▼ (이후 단계)
-	merge_ = splitButton(QStringLiteral("MERGE"));
+	merge_ = splitButton(QStringLiteral("Merge"));
 	merge_->setEnabled(false);
-	merge_->setToolTip(QStringLiteral("MERGE (이후 단계에서 구현)"));
+	merge_->setToolTip(QStringLiteral("Merge (이후 단계에서 구현)"));
 	layout->addWidget(merge_);
 
 	// WIPE ▼
-	wipe_ = splitButton(QStringLiteral("WIPE"));
+	wipe_ = splitButton(QStringLiteral("Wipe"));
 	{
 		auto *menu = new QMenu(wipe_);
 		auto *group = new QActionGroup(menu);
@@ -118,7 +118,7 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 
 	// 번호 버튼 1~8: 해당 입력을 프리뷰로
 	auto *grid = new QGridLayout();
-	grid->setSpacing(6);
+	grid->setSpacing(3);
 	for (int i = 0; i < 8; ++i) {
 		auto *b = new QPushButton(QString::number(i + 1), this);
 		b->setProperty("role", "number");
@@ -137,7 +137,7 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 	tbar_ = new QSlider(Qt::Horizontal, this);
 	tbar_->setObjectName(QStringLiteral("TBar"));
 	tbar_->setRange(0, kTBarPrecision);
-	tbar_->setFixedHeight(60);
+	tbar_->setFixedHeight(54);
 	tbar_->setPageStep(0); // 트랙 클릭으로 값이 튀지 않게 (끌어서만 조작)
 	tbar_->setFocusPolicy(Qt::NoFocus);
 	tbar_->setToolTip(QStringLiteral("T-bar: 끌어서 수동 전환"));

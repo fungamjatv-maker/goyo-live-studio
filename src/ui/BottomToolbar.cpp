@@ -18,9 +18,9 @@ namespace {
 
 using Kind = core::Input::Kind;
 
-// 버튼 + 오른쪽 톱니를 한 덩어리로 (design.png의 툴바 항목 모양)
+// 아직 없는 기능 자리 (vMix 배치: 톱니 + 버튼, 흐리게)
 QWidget *toolGroup(QWidget *parent, const QIcon &icon, const QString &text, const QString &tooltip, bool gear,
-		   bool extension = false)
+		   bool = false)
 {
 	auto *box = new QWidget(parent);
 	box->setObjectName(QStringLiteral("ToolGroup"));
@@ -28,26 +28,20 @@ QWidget *toolGroup(QWidget *parent, const QIcon &icon, const QString &text, cons
 	auto *l = new QHBoxLayout(box);
 	l->setContentsMargins(0, 0, 0, 0);
 	l->setSpacing(0);
-	auto *b = new QPushButton(icon, text, box);
-	b->setProperty("role", "tool");
-	b->setIconSize(QSize(18, 18));
-	b->setToolTip(tooltip);
-	b->setEnabled(false);
-	l->addWidget(b, 1);
-	if (extension) {
-		auto *tag = new QLabel(QStringLiteral("확장"), box);
-		tag->setObjectName(QStringLiteral("ExtensionTag"));
-		l->addWidget(tag);
-		l->addSpacing(8);
-	}
 	if (gear) {
 		auto *g = new QToolButton(box);
 		g->setProperty("role", "toolGear");
-		g->setIcon(theme::icon(QStringLiteral("gear")));
-		g->setIconSize(QSize(16, 16));
+		g->setIcon(theme::icon(QStringLiteral("gear"), QColor(0x70, 0x70, 0x70)));
+		g->setIconSize(QSize(13, 13));
 		g->setEnabled(false);
 		l->addWidget(g);
 	}
+	auto *b = new QPushButton(icon, text, box);
+	b->setProperty("role", "tool");
+	b->setIconSize(QSize(14, 14));
+	b->setToolTip(tooltip);
+	b->setEnabled(false);
+	l->addWidget(b, 1);
 	box->setEnabled(false);
 	box->setToolTip(tooltip);
 	return box;
@@ -63,26 +57,27 @@ QWidget *activeGroup(QWidget *parent, const QIcon &icon, const QString &text, QP
 	auto *l = new QHBoxLayout(box);
 	l->setContentsMargins(0, 0, 0, 0);
 	l->setSpacing(0);
+	// vMix처럼 톱니가 왼쪽
+	gear = new QToolButton(box);
+	gear->setProperty("role", "toolGear");
+	gear->setIcon(theme::icon(QStringLiteral("gear"), QColor(0xb8, 0xb8, 0xb8)));
+	gear->setIconSize(QSize(13, 13));
+	gear->setFocusPolicy(Qt::NoFocus);
+	l->addWidget(gear);
 	button = new QPushButton(icon, text, box);
 	button->setProperty("role", "tool");
-	button->setIconSize(QSize(18, 18));
+	button->setIconSize(QSize(14, 14));
 	button->setFocusPolicy(Qt::NoFocus);
 	l->addWidget(button, 1);
 	if (drop) {
 		*drop = new QToolButton(box);
 		(*drop)->setProperty("role", "toolDrop");
 		(*drop)->setIcon(theme::icon(QStringLiteral("chevron-down")));
-		(*drop)->setIconSize(QSize(12, 12));
+		(*drop)->setIconSize(QSize(10, 10));
 		(*drop)->setPopupMode(QToolButton::InstantPopup);
 		(*drop)->setFocusPolicy(Qt::NoFocus);
 		l->addWidget(*drop);
 	}
-	gear = new QToolButton(box);
-	gear->setProperty("role", "toolGear");
-	gear->setIcon(theme::icon(QStringLiteral("gear")));
-	gear->setIconSize(QSize(16, 16));
-	gear->setFocusPolicy(Qt::NoFocus);
-	l->addWidget(gear);
 	return box;
 }
 
@@ -169,18 +164,18 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	setObjectName(QStringLiteral("BottomToolbar"));
 	auto *l = new QHBoxLayout(this);
 	l->setContentsMargins(0, 0, 0, 0);
-	l->setSpacing(10);
+	l->setSpacing(4);
 
 	// ---- 입력 추가 ▼ ----
 	auto *add = new QToolButton(this);
 	add->setObjectName(QStringLiteral("AddInput"));
 	add->setText(QStringLiteral("입력 추가"));
 	add->setIcon(theme::icon(QStringLiteral("plus"), Qt::white));
-	add->setIconSize(QSize(18, 18));
+	add->setIconSize(QSize(14, 14));
 	add->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	add->setPopupMode(QToolButton::InstantPopup);
 	add->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
-	add->setMinimumWidth(164);
+	add->setMinimumWidth(120);
 	auto *menu = new QMenu(add);
 	fillAddInputMenu(menu, this, [this](int kind) { emit addInputRequested(kind); });
 	add->setMenu(menu);
@@ -193,18 +188,6 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	connect(record_, &QPushButton::clicked, this, &BottomToolbar::recordClicked);
 	connect(recordGear, &QToolButton::clicked, this, &BottomToolbar::recordSettingsRequested);
 
-	QToolButton *streamGear = nullptr;
-	QToolButton *streamDrop = nullptr;
-	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("broadcast")), QStringLiteral("방송 송출"), stream_,
-				 streamGear, &streamDrop),
-		     1);
-	stream_->setObjectName(QStringLiteral("StreamButton"));
-	streamMenu_ = new QMenu(streamDrop);
-	streamDrop->setMenu(streamMenu_);
-	streamDrop->setToolTip(QStringLiteral("채널별 송출"));
-	streamGear->setToolTip(QStringLiteral("송출 설정"));
-	connect(stream_, &QPushButton::clicked, this, &BottomToolbar::streamClicked);
-	connect(streamGear, &QToolButton::clicked, this, &BottomToolbar::streamSettingsRequested);
 	// ---- 외부 출력 (7단계): 누르면 설정에서 켠 출력(전체화면·DeckLink)을 함께 켜고 끈다 ----
 	QToolButton *externalGear = nullptr;
 	QToolButton *externalDrop = nullptr;
@@ -218,10 +201,20 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	externalGear->setToolTip(QStringLiteral("외부 출력 설정"));
 	connect(external_, &QPushButton::clicked, this, &BottomToolbar::externalClicked);
 	connect(externalGear, &QToolButton::clicked, this, &BottomToolbar::externalSettingsRequested);
+	QToolButton *streamGear = nullptr;
+	QToolButton *streamDrop = nullptr;
+	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("broadcast")), QStringLiteral("방송 송출"), stream_,
+				 streamGear, &streamDrop),
+		     1);
+	stream_->setObjectName(QStringLiteral("StreamButton"));
+	streamMenu_ = new QMenu(streamDrop);
+	streamDrop->setMenu(streamMenu_);
+	streamDrop->setToolTip(QStringLiteral("채널별 송출"));
+	streamGear->setToolTip(QStringLiteral("송출 설정"));
+	connect(stream_, &QPushButton::clicked, this, &BottomToolbar::streamClicked);
+	connect(streamGear, &QToolButton::clicked, this, &BottomToolbar::streamSettingsRequested);
 	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("camera")), QStringLiteral("개별 녹화"),
-			       QStringLiteral("개별 녹화 (확장 기능)"), false, true), 1);
-	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("replay")), QStringLiteral("리플레이"),
-			       QStringLiteral("리플레이 (확장 기능)"), false, true), 1);
+			       QStringLiteral("개별 녹화 (확장 기능, 이후 단계)"), true), 1);
 	// ---- 플레이리스트 (9단계): 누르면 시작·정지, 톱니로 플레이리스트 창 ----
 	QToolButton *playlistGear = nullptr;
 	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("playlist")), QStringLiteral("플레이리스트"), playlist_,
@@ -231,6 +224,8 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	playlistGear->setToolTip(QStringLiteral("플레이리스트 창"));
 	connect(playlist_, &QPushButton::clicked, this, &BottomToolbar::playlistClicked);
 	connect(playlistGear, &QToolButton::clicked, this, &BottomToolbar::playlistSettingsRequested);
+	l->addWidget(toolGroup(this, theme::icon(QStringLiteral("replay")), QStringLiteral("리플레이"),
+			       QStringLiteral("리플레이 (확장 기능, 이후 단계)"), true), 1);
 	// ---- 타이틀 (8단계): 누르면 자막 편집, ▼ 자막 입력 목록·새 자막 ----
 	QToolButton *titleGear = nullptr;
 	QToolButton *titleDrop = nullptr;

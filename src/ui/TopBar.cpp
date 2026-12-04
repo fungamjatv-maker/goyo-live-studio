@@ -3,7 +3,6 @@
 
 #include "ui/Theme.h"
 
-#include <QButtonGroup>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -19,9 +18,9 @@ namespace {
 
 QPushButton *fileButton(const QString &iconName, const QString &text, QWidget *parent)
 {
-	auto *b = new QPushButton(theme::icon(iconName), text, parent);
+	auto *b = iconName.isEmpty() ? new QPushButton(text, parent) : new QPushButton(theme::icon(iconName), text, parent);
 	b->setProperty("role", "file");
-	b->setIconSize(QSize(16, 16));
+	b->setIconSize(QSize(14, 14));
 	b->setToolTip(text);
 	return b;
 }
@@ -32,34 +31,26 @@ TopBar::TopBar(QWidget *parent) : QWidget(parent)
 {
 	setObjectName(QStringLiteral("TopBar"));
 	setAttribute(Qt::WA_StyledBackground);
-	setFixedHeight(40);
+	setFixedHeight(32);
 
 	auto *l = new QHBoxLayout(this);
-	l->setContentsMargins(14, 0, 10, 0);
-	l->setSpacing(8);
+	l->setContentsMargins(10, 0, 8, 0);
+	l->setSpacing(4);
 
-	// ---- 로고 ----
+	// ---- 로고 (작게) ----
 	auto *logoIcon = new QLabel(this);
-	logoIcon->setPixmap(theme::icon(QStringLiteral("logo"), theme::kAccent).pixmap(22, 22));
+	logoIcon->setPixmap(theme::icon(QStringLiteral("logo"), theme::kAccent).pixmap(14, 14));
 	l->addWidget(logoIcon);
-	auto *goyo = new QLabel(QStringLiteral("GOYO"), this);
-	goyo->setObjectName(QStringLiteral("LogoGoyo"));
-	auto *studio = new QLabel(QStringLiteral("LIVE STUDIO"), this);
-	studio->setObjectName(QStringLiteral("LogoStudio"));
-	l->addWidget(goyo);
-	l->addSpacing(2);
-	l->addWidget(studio);
-
+	auto *logo = new QLabel(QStringLiteral("GOYO LIVE STUDIO"), this);
+	logo->setObjectName(QStringLiteral("LogoGoyo"));
+	l->addWidget(logo);
 	l->addSpacing(10);
-	auto *sep = new QLabel(QStringLiteral("|"), this);
-	sep->setObjectName(QStringLiteral("TopSeparator"));
-	l->addWidget(sep);
-	l->addSpacing(6);
 
-	// ---- 프로젝트 선택 ----
+	// ---- 프로젝트 이름 (최근 프로젝트 메뉴) ----
 	project_ = new QToolButton(this);
 	project_->setObjectName(QStringLiteral("ProjectSelector"));
 	project_->setIcon(theme::icon(QStringLiteral("chevron-down")));
+	project_->setIconSize(QSize(10, 10));
 	project_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	project_->setLayoutDirection(Qt::RightToLeft); // 화살표를 글자 오른쪽에
 	project_->setPopupMode(QToolButton::InstantPopup);
@@ -69,13 +60,13 @@ TopBar::TopBar(QWidget *parent) : QWidget(parent)
 	l->addWidget(project_);
 	setProjectName(QStringLiteral("새 프로젝트"), false);
 	setRecentProjects({});
-	l->addSpacing(14);
+	l->addSpacing(8);
 
-	// ---- 파일 버튼 ----
-	auto *newBtn = fileButton(QStringLiteral("file-new"), QStringLiteral("새로 만들기"), this);
-	auto *openBtn = fileButton(QStringLiteral("folder"), QStringLiteral("열기"), this);
-	auto *saveBtn = fileButton(QStringLiteral("save"), QStringLiteral("저장"), this);
-	auto *saveAsBtn = fileButton(QStringLiteral("save-as"), QStringLiteral("다른 이름으로"), this);
+	// ---- 파일 버튼 (vMix: New / Open / Save / Save As) ----
+	auto *newBtn = fileButton(QString(), QStringLiteral("새로 만들기"), this);
+	auto *openBtn = fileButton(QString(), QStringLiteral("열기"), this);
+	auto *saveBtn = fileButton(QString(), QStringLiteral("저장"), this);
+	auto *saveAsBtn = fileButton(QString(), QStringLiteral("다른 이름으로"), this);
 	for (QPushButton *b : {newBtn, openBtn, saveBtn, saveAsBtn}) {
 		b->setFocusPolicy(Qt::NoFocus);
 		l->addWidget(b);
@@ -87,37 +78,22 @@ TopBar::TopBar(QWidget *parent) : QWidget(parent)
 
 	l->addStretch(1);
 
-	// ---- 리허설 토글 ----
-	auto *rehearsal = new QPushButton(theme::icon(QStringLiteral("logo"), theme::kAccent),
-					  QStringLiteral("리허설"), this);
-	rehearsal->setObjectName(QStringLiteral("Rehearsal"));
-	rehearsal->setIconSize(QSize(10, 10));
-	rehearsal->setCheckable(true);
-	rehearsal->setToolTip(QStringLiteral("리허설 모드 (이후 단계에서 구현)"));
-	l->addWidget(rehearsal);
-	l->addSpacing(16);
-
-	// ---- 작업 탭 ----
-	tabs_ = new QButtonGroup(this);
-	tabs_->setExclusive(true);
-	const QString tabNames[] = {QStringLiteral("제작"), QStringLiteral("송출"), QStringLiteral("오디오"),
-				    QStringLiteral("리플레이")};
-	for (int i = 0; i < 4; ++i) {
-		auto *b = new QPushButton(tabNames[i], this);
-		b->setProperty("role", "tab");
-		b->setCheckable(true);
-		if (i != 0)
-			b->setToolTip(QStringLiteral("%1 화면 (이후 단계)").arg(tabNames[i]));
-		tabs_->addButton(b, i);
+	// ---- 오른쪽: 전체화면 ▼ · 설정 ▼ · ? ----
+	auto menuButton = [this, l](const QString &text, const QString &tip, QMenu *&menu) {
+		auto *b = new QToolButton(this);
+		b->setProperty("role", "topMenu");
+		b->setText(text);
+		b->setToolTip(tip);
+		b->setPopupMode(QToolButton::InstantPopup);
+		b->setFocusPolicy(Qt::NoFocus);
+		menu = new QMenu(b);
+		b->setMenu(menu);
 		l->addWidget(b);
-	}
-	auto *settings = new QPushButton(theme::icon(QStringLiteral("gear")), QStringLiteral("설정"), this);
-	settings->setProperty("role", "tab");
-	settings->setCheckable(true);
-	settings->setToolTip(QStringLiteral("설정 (이후 단계)"));
-	tabs_->addButton(settings, 4);
-	l->addWidget(settings);
-	tabs_->button(0)->setChecked(true);
+		return b;
+	};
+	menuButton(QStringLiteral("전체화면  ▾"), QStringLiteral("프로그램·프리뷰 화면을 모니터에 띄우기"), fullscreenMenu_);
+	menuButton(QStringLiteral("설정  ▾"), QStringLiteral("설정"), settingsMenu_);
+	menuButton(QStringLiteral("?"), QStringLiteral("도움말"), helpMenu_);
 
 	// ---- 창 제어 ----
 #ifndef Q_OS_MACOS

@@ -19,6 +19,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 
 namespace goyo::ui {
@@ -84,37 +85,32 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 	layout->setContentsMargins(1, 1, 1, 1);
 	layout->setSpacing(0);
 
-	// ---- 헤더 ----
+	// ---- 제목 줄 (vMix: 프리뷰 주황 / 출력 초록, 얇게) ----
 	auto *header = new QWidget(this);
 	header->setObjectName(QStringLiteral("MonitorHeader"));
 	header->setProperty("kind", kindName);
 	header->setAttribute(Qt::WA_StyledBackground);
-	header->setFixedHeight(32);
+	header->setFixedHeight(22);
 	auto *hl = new QHBoxLayout(header);
-	hl->setContentsMargins(12, 0, 10, 0);
-	hl->setSpacing(10);
-
-	auto *monIcon = new QLabel(header);
-	monIcon->setPixmap(theme::icon(QStringLiteral("monitor"), Qt::white).pixmap(20, 20));
-	hl->addWidget(monIcon);
+	hl->setContentsMargins(8, 0, 4, 0);
+	hl->setSpacing(6);
 	title_ = new QLabel(header);
 	title_->setObjectName(QStringLiteral("MonitorTitle"));
-	hl->addWidget(title_);
-	hl->addStretch(1);
-
+	hl->addWidget(title_, 1);
 	if (isPreview) {
-		auto *bars = iconButton(QStringLiteral("colorbars"), QStringLiteral("컬러바 (이후 단계)"), header);
-		bars->setEnabled(false);
-		hl->addWidget(bars);
-		auto *safe = iconButton(QStringLiteral("safe-area"), QStringLiteral("세이프 영역 표시"), header);
+		auto *safe = iconButton(QStringLiteral("safe-area"), QStringLiteral("세이프 영역 표시"), header, 15);
 		safe->setCheckable(true);
 		hl->addWidget(safe);
 		connect(safe, &QToolButton::toggled, this,
 			[this](bool on) { display_->monitor().setSafeAreasVisible(on); });
 	}
-	auto *headerGear = iconButton(QStringLiteral("gear"), QStringLiteral("설정 (이후 단계)"), header);
-	headerGear->setEnabled(false);
-	hl->addWidget(headerGear);
+	auto *external = iconButton(QStringLiteral("monitor"),
+				    isPreview ? QStringLiteral("프리뷰 화면을 외부 모니터로 출력")
+					      : QStringLiteral("프로그램 화면을 외부 모니터로 출력"),
+				    header, 15);
+	connect(external, &QToolButton::clicked, this,
+		[this, external]() { emit projectorRequested(external->mapToGlobal(QPoint(0, external->height()))); });
+	hl->addWidget(external);
 	layout->addWidget(header);
 
 	// ---- 실시간 화면 ----
@@ -123,16 +119,16 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 				     this);
 	layout->addWidget(display_, 1);
 
-	// ---- 하단 바 ----
+	// ---- 하단 바 (vMix 비디오 컨트롤) ----
 	auto *footer = new QWidget(this);
 	footer->setObjectName(QStringLiteral("MonitorFooter"));
 	footer->setAttribute(Qt::WA_StyledBackground);
-	footer->setFixedHeight(36);
+	footer->setFixedHeight(28);
 	auto *fl = new QHBoxLayout(footer);
-	fl->setContentsMargins(10, 0, 10, 0);
-	fl->setSpacing(10);
+	fl->setContentsMargins(6, 0, 6, 0);
+	fl->setSpacing(6);
 
-	playPause_ = iconButton(QStringLiteral("pause"), QStringLiteral("일시정지 / 재생"), footer, 18);
+	playPause_ = iconButton(QStringLiteral("pause"), QStringLiteral("일시정지 / 재생"), footer, 14);
 	fl->addWidget(playPause_);
 	connect(playPause_, &QToolButton::clicked, this, [this]() {
 		if (input_ && input_->isMedia()) {
@@ -140,20 +136,45 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 			updateTransport();
 		}
 	});
+	restart_ = iconButton(QStringLiteral("restart"), QStringLiteral("처음부터"), footer, 14);
+	fl->addWidget(restart_);
+	connect(restart_, &QToolButton::clicked, this, [this]() {
+		if (input_ && input_->isMedia()) {
+			input_->setPaused(false);
+			input_->restart();
+			updateTransport();
+		}
+	});
+
+	position_ = new QSlider(Qt::Horizontal, footer);
+	position_->setObjectName(QStringLiteral("Position"));
+	position_->setRange(0, 1000);
+	position_->setFocusPolicy(Qt::NoFocus);
+	position_->setToolTip(QStringLiteral("재생 위치 (누르거나 끌어서 이동)"));
+	fl->addWidget(position_, 1);
+	connect(position_, &QSlider::sliderReleased, this, [this]() {
+		if (input_ && input_->isMedia() && input_->mediaDurationMs() > 0)
+			input_->seekMs(input_->mediaDurationMs() * position_->value() / 1000);
+	});
+	connect(position_, &QSlider::actionTriggered, this, [this](int action) {
+		// 트랙을 누른 경우 (끌기는 놓을 때 이동)
+		if (action != QAbstractSlider::SliderMove && input_ && input_->isMedia() && input_->mediaDurationMs() > 0)
+			QMetaObject::invokeMethod(this, [this]() {
+				if (input_ && input_->isMedia())
+					input_->seekMs(input_->mediaDurationMs() * position_->value() / 1000);
+			}, Qt::QueuedConnection);
+	});
 
 	timecode_ = new QLabel(footer);
 	timecode_->setObjectName(QStringLiteral("Timecode"));
 	fl->addWidget(timecode_);
-	fl->addStretch(1);
 
-	auto *lr = new QLabel(QStringLiteral("L\nR"), footer);
-	lr->setStyleSheet(QStringLiteral("font-size: 8px; font-weight: 700; color: #c9ccd6;"));
-	fl->addWidget(lr);
 	levels_ = new LevelMeter(footer);
-	levels_->setFixedWidth(130);
+	levels_->setFixedWidth(80);
+	levels_->setToolTip(QStringLiteral("L / R 레벨"));
 	fl->addWidget(levels_);
 
-	mute_ = iconButton(QStringLiteral("speaker"), QStringLiteral("음소거"), footer, 20);
+	mute_ = iconButton(QStringLiteral("speaker"), QStringLiteral("음소거"), footer, 15);
 	mute_->setCheckable(true);
 	fl->addWidget(mute_);
 	connect(mute_, &QToolButton::toggled, this, [this](bool muted) {
@@ -166,26 +187,13 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 	volume_ = new QSlider(Qt::Horizontal, footer);
 	volume_->setObjectName(QStringLiteral("Volume"));
 	volume_->setRange(0, 100);
-	volume_->setFixedWidth(96);
+	volume_->setFixedWidth(70);
 	volume_->setToolTip(QStringLiteral("입력 볼륨"));
 	fl->addWidget(volume_);
 	connect(volume_, &QSlider::valueChanged, this, [this](int v) {
 		if (input_)
 			studio_.setInputVolume(input_, sliderToMul(v));
 	});
-	fl->addStretch(1);
-
-	auto *external = iconButton(QStringLiteral("monitor"),
-				    kind_ == Kind::Program ? QStringLiteral("프로그램 화면을 외부 모니터로 출력")
-							   : QStringLiteral("프리뷰 화면을 외부 모니터로 출력"),
-				    footer);
-	external->setProperty("role", "boxed");
-	connect(external, &QToolButton::clicked, this,
-		[this, external]() { emit projectorRequested(external->mapToGlobal(QPoint(0, external->height()))); });
-	fl->addWidget(external);
-	auto *footerGear = iconButton(QStringLiteral("gear"), QStringLiteral("설정 (이후 단계)"), footer);
-	footerGear->setEnabled(false);
-	fl->addWidget(footerGear);
 
 	layout->addWidget(footer);
 
@@ -253,27 +261,34 @@ void MonitorPanel::setInput(core::Input *input)
 
 void MonitorPanel::updateTitle()
 {
-	const QString label = kind_ == Kind::Preview ? QStringLiteral("PREVIEW") : QStringLiteral("PROGRAM");
+	const QString label = kind_ == Kind::Preview ? QStringLiteral("PREVIEW") : QStringLiteral("OUTPUT");
 	if (!input_) {
 		title_->setText(label);
 		return;
 	}
-	title_->setText(QStringLiteral("%1 · %2 %3")
+	// vMix처럼 "번호  이름", 앞에 작은 PREVIEW/OUTPUT
+	title_->setText(QStringLiteral("<span style='font-weight:800'>%1</span>&nbsp;&nbsp;&nbsp;%2&nbsp;&nbsp;%3")
 				.arg(label)
-				.arg(input_->number(), 2, 10, QLatin1Char('0'))
-				.arg(QString::fromStdString(input_->name())));
+				.arg(input_->number())
+				.arg(QString::fromStdString(input_->name()).toHtmlEscaped()));
 }
 
 void MonitorPanel::updateTransport()
 {
 	const bool media = input_ && input_->isMedia();
 	playPause_->setEnabled(media);
+	restart_->setEnabled(media);
+	position_->setEnabled(media);
 	const bool paused = media && input_->isPaused();
 	playPause_->setIcon(theme::icon(paused ? QStringLiteral("play") : QStringLiteral("pause"), Qt::white));
 
 	const int64_t now = media ? input_->mediaTimeMs() : 0;
 	const int64_t total = media ? input_->mediaDurationMs() : 0;
-	timecode_->setText(QStringLiteral("%1  /  %2").arg(formatTimecode(now), formatTimecode(total)));
+	if (!position_->isSliderDown()) {
+		const QSignalBlocker block(position_);
+		position_->setValue(total > 0 ? int(std::clamp<int64_t>(now * 1000 / total, 0, 1000)) : 0);
+	}
+	timecode_->setText(QStringLiteral("%1 / %2").arg(formatTimecode(now), formatTimecode(total)));
 }
 
 void MonitorPanel::tick()

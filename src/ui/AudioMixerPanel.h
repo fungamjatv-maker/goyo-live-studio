@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 오른쪽 패널 (design.png): 위 탭(오디오 믹서 · 송출 채널 · 모바일 · 채팅)과 오디오 믹서.
-// 채널 스트립: 이름, 세로 레벨 미터 + 페이더, dB, AFV, M(음소거)/S(솔로), M/A/B 버스 보내기.
-// 맨 오른쪽 스트립은 버스(MASTER / BUS A / BUS B) 스트립: "버스 라우팅" 줄에서 고른 버스의 레벨을 보이고,
-// MASTER일 때 마스터 페이더를 움직인다. 헤드폰 장치는 버스 라우팅 줄의 헤드폰 버튼으로 고른다.
+// 오른쪽 패널 (vMix 오디오 믹서 배치, D-033): 위 탭(오디오 믹서 · 송출 채널)과 오디오 믹서.
+// [출력] MASTER · BUS A · BUS B 스트립 | [입력] 입력마다 스트립 (가로 스크롤)
+// 입력 스트립: 이름 / 왼쪽 버튼 열(설정·솔로·AFV·소리 켜짐) + 눈금 페이더 + L/R 미터 / dB / M·A·B 버스
+// MASTER 스트립: 설정(오디오 메뉴)·헤드폰 장치 버튼, 마스터 페이더. BUS A·B는 레벨 표시 (볼륨은 아직 없음)
 #pragma once
 
 #include <QFrame>
@@ -59,6 +59,10 @@ public:
 signals:
 	// 프로젝트에 저장되는 송출 채널·설정이 바뀜
 	void outputsEdited();
+	// 입력 스트립의 설정 버튼
+	void inputSettingsRequested(core::Input *input);
+	// MASTER 스트립의 설정 버튼 (오디오 메뉴를 띄울 화면 좌표)
+	void audioSettingsRequested(const QPoint &globalPos);
 
 private:
 	void relayout();
@@ -70,12 +74,10 @@ private:
 	QWidget *strips_ = nullptr;
 	QHBoxLayout *stripLayout_ = nullptr;
 	QLabel *emptyHint_ = nullptr;
-	BusStrip *bus_ = nullptr;
-	QButtonGroup *busGroup_ = nullptr;
+	BusStrip *buses_[3] = {};
 	QToolButton *headphones_ = nullptr;
 	QStackedWidget *pages_ = nullptr;
 	QButtonGroup *tabGroup_ = nullptr;
-	ChannelList *channels_ = nullptr;
 	ChannelList *channelsFull_ = nullptr;
 	QString headphoneName_;
 	std::map<core::Input *, MixerStrip *> inputStrips_;
