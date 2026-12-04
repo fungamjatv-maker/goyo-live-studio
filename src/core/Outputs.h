@@ -101,6 +101,17 @@ public:
 	// 앱 종료: 모든 출력을 바로 멈춘다 (OBS 프론트엔드 종료와 같이 force stop)
 	void shutdown();
 
+	// 송출 채널별 통계 (상태바·장시간 테스트). 출력이 없는 채널은 0
+	struct ChannelStats {
+		std::string id;
+		std::string name;
+		State state = State::Idle;
+		int64_t totalFrames = 0;
+		int64_t droppedFrames = 0; // 네트워크 혼잡으로 버린 프레임
+		uint64_t totalBytes = 0;
+	};
+	std::vector<ChannelStats> channelStats() const;
+
 	// 사용 중인 인코더 (화면 표시용)
 	std::string videoEncoderName() const;
 	// 출력 영상 형식 요약 (예: "1080p30")

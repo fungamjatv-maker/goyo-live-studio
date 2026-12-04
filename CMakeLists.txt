@@ -31,15 +31,21 @@ add_library(goyo-core STATIC
   src/core/AudioMeter.h
   src/core/Input.cpp
   src/core/Input.h
+  src/core/Logging.cpp
+  src/core/Logging.h
   src/core/MainThread.h
   src/core/ObsCore.cpp
   src/core/ObsCore.h
   src/core/Overlays.cpp
+  src/core/Performance.cpp
+  src/core/Performance.h
   src/core/Overlays.h
   src/core/Outputs.cpp
   src/core/Outputs.h
   src/core/SecretStore.h
   src/core/Studio.cpp
+  src/core/SyncTestSource.cpp
+  src/core/SyncTestSource.h
   src/core/Studio.h
   src/core/Switcher.cpp
   src/core/Switcher.h
@@ -50,11 +56,11 @@ target_include_directories(goyo-core PUBLIC src)
 target_link_libraries(goyo-core PUBLIC OBS::libobs)
 # 스트림 키 보관: macOS 키체인 / Windows 자격 증명 관리자 (D-025)
 if(APPLE)
-  target_sources(goyo-core PRIVATE src/core/SecretStore_mac.cpp)
-  target_link_libraries(goyo-core PRIVATE "-framework Security" "-framework CoreFoundation")
+  target_sources(goyo-core PRIVATE src/core/SecretStore_mac.cpp src/core/Performance_mac.cpp)
+  target_link_libraries(goyo-core PRIVATE "-framework Security" "-framework CoreFoundation" "-framework IOKit")
 elseif(WIN32)
-  target_sources(goyo-core PRIVATE src/core/SecretStore_win.cpp)
-  target_link_libraries(goyo-core PRIVATE Advapi32)
+  target_sources(goyo-core PRIVATE src/core/SecretStore_win.cpp src/core/Performance_win.cpp)
+  target_link_libraries(goyo-core PRIVATE Advapi32 pdh)
 endif()
 set_target_properties(goyo-core PROPERTIES AUTOMOC OFF)
 
@@ -66,6 +72,10 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/ChannelList.cpp
   src/ui/ChannelList.h
   src/ui/OutputDialogs.cpp
+  src/ui/SoakRunner.cpp
+  src/ui/SoakRunner.h
+  src/ui/StatusBar.cpp
+  src/ui/StatusBar.h
   src/ui/OutputDialogs.h
   src/ui/BottomToolbar.cpp
   src/ui/BottomToolbar.h

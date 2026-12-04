@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/ObsCore.h"
 
+#include "core/Logging.h"
+#include "core/SyncTestSource.h"
+
 #include <obs.h>
 #include <util/base.h>
 #include <util/bmem.h>
@@ -8,7 +11,6 @@
 
 #include <cstdarg>
 #include <cstdio>
-#include <mutex>
 
 namespace goyo::core {
 
@@ -38,39 +40,6 @@ constexpr const char *kCoreModules[] = {
 	"win-capture",       "win-dshow",       "win-wasapi",      "obs-nvenc",            "obs-qsv11",
 	"obs-text",
 };
-
-std::mutex g_logMutex;
-
-// libobs 로그 처리기. 어떤 스레드에서든 호출되므로 UI를 건드리지 않고 stderr로만 쓴다.
-// (파일 로그는 6단계에서 추가)
-void logHandler(int level, const char *format, va_list args, void *)
-{
-	char message[8192];
-	vsnprintf(message, sizeof(message), format, args);
-
-	const char *tag = "info";
-	switch (level) {
-	case LOG_ERROR:
-		tag = "error";
-		break;
-	case LOG_WARNING:
-		tag = "warning";
-		break;
-	case LOG_DEBUG:
-#ifdef NDEBUG
-		return;
-#else
-		tag = "debug";
-		break;
-#endif
-	default:
-		break;
-	}
-
-	std::lock_guard lock(g_logMutex);
-	std::fprintf(stderr, "[libobs %s] %s\n", tag, message);
-	std::fflush(stderr);
-}
 
 std::string configPath(const char *sub)
 {
@@ -112,14 +81,14 @@ StartupResult ObsCore::startup(const VideoSettings &video, const AudioSettings &
 		return result;
 	}
 
-	base_set_log_handler(logHandler, nullptr);
+	logging::start(); // 로그 파일·크래시 처리기 (libobs 로그 처리기 포함)
 
 	const std::string pluginConfig = configPath("plugin_config");
 	os_mkdirs(pluginConfig.c_str());
 
 	if (!obs_startup("ko-KR", pluginConfig.c_str(), nullptr)) {
 		result.error = "libobs 시작에 실패했습니다";
-		base_set_log_handler(nullptr, nullptr);
+		logging::stop();
 		return result;
 	}
 	running_ = true;
@@ -168,6 +137,7 @@ StartupResult ObsCore::startup(const VideoSettings &video, const AudioSettings &
 	obs_log_loaded_modules();
 	blog(LOG_INFO, "---------------------------------");
 	obs_post_load_modules();
+	registerSyncTestSource(); // 우리 코드의 소스 (6단계 싱크 테스트)
 
 	result.ok = true;
 	return result;
@@ -181,7 +151,7 @@ void ObsCore::shutdown()
 	obs_shutdown();
 	running_ = false;
 	blog(LOG_INFO, "libobs 종료, 남은 메모리 할당 수: %ld", bnum_allocs());
-	base_set_log_handler(nullptr, nullptr);
+	logging::stop();
 }
 
 std::string ObsCore::libobsVersion()

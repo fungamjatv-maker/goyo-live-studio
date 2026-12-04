@@ -53,6 +53,15 @@ build/app/GoyoLiveStudio.app/Contents/MacOS/GoyoLiveStudio
 - 인자 없이 실행하면 입력이 없는 빈 프로젝트로 시작한다 (입력은 "입력 추가" 또는 파일 끌어다 놓기로 만든다)
 - 프로젝트 파일 경로(`*.goyo`)를 주면 그 프로젝트를 열고 시작
 
+## 로그와 테스트 도구 (6단계)
+- 일반 로그: `~/Library/Application Support/GOYO Live Studio/logs/` (최근 10개). 앱 메뉴 도움말 › 로그 폴더 열기
+- 크래시 로그: 같은 폴더의 `crashes/` (콜 스택 + 최근 로그 200줄)
+- 장시간 테스트: `scripts/soak-test.sh 2h 60s [미디어 파일]`
+  - 로컬 RTMP 수신기 2개(ffmpeg)를 띄우고 입력 8개 + 송출 2개 + 녹화를 돌린 뒤 스스로 종료
+  - 결과 CSV: `~/Library/Application Support/GOYO Live Studio/soak/soak-*.csv`
+  - 녹화는 `soak/rec/`에 10분 조각으로 남기고 이전 조각은 지운다 (`SOAK_SEGMENT_MIN`으로 조각 길이 변경)
+- 싱크 측정: 입력 추가 › 싱크 테스트(플래시·비프)를 프로그램에 올려 녹화한 뒤 `scripts/sync-check.py <파일>`
+
 ## Windows (예정)
 - Visual Studio 2022 이상, CMake, Git
 - `scripts/build-obs-windows.ps1` (작성 예정): 같은 CMake 옵션으로 Visual Studio 생성기 사용

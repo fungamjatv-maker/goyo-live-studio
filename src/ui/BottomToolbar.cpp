@@ -133,6 +133,11 @@ void BottomToolbar::fillAddInputMenu(QMenu *menu, QObject *context, const std::f
 		QObject::connect(a, &QAction::triggered, context, [onAdd, kind]() { onAdd(kind); });
 	}
 	menu->addSeparator();
+	{
+		QAction *a = menu->addAction(theme::icon(kindIconName(int(Kind::SyncTest))),
+					     QStringLiteral("싱크 테스트 (플래시·비프)"));
+		QObject::connect(a, &QAction::triggered, context, [onAdd]() { onAdd(int(Kind::SyncTest)); });
+	}
 	QAction *browser = menu->addAction(QStringLiteral("브라우저 (이후 단계)"));
 	browser->setEnabled(false);
 }

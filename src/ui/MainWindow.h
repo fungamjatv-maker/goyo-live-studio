@@ -2,6 +2,8 @@
 // 메인 창 (docs/design.png 레이아웃)
 #pragma once
 
+#include "ui/SoakRunner.h"
+
 #include <QMainWindow>
 
 #include <memory>
@@ -12,6 +14,7 @@ class QMenu;
 class QTimer;
 
 namespace goyo::core {
+class Performance;
 class Input;
 class Studio;
 } // namespace goyo::core
@@ -20,6 +23,8 @@ namespace goyo::ui {
 
 class AudioMixerPanel;
 class BottomToolbar;
+class SoakRunner;
+class StatusBar;
 class InputPanel;
 class MonitorPanel;
 class TopBar;
@@ -31,6 +36,7 @@ class MainWindow : public QMainWindow {
 public:
 	struct Options {
 		QString projectPath; // 시작할 때 열 프로젝트 (없으면 빈 프로젝트)
+		SoakOptions soak;    // 장시간 테스트 모드 (--soak)
 	};
 
 	explicit MainWindow(const Options &options, QWidget *parent = nullptr);
@@ -41,7 +47,6 @@ protected:
 
 private:
 	void onSwitcherChanged();
-	QWidget *buildPlaceholder(const QString &text);
 
 	// ---- 입력 ----
 	void addInput(int kind);
@@ -82,6 +87,9 @@ private:
 	InputPanel *inputs_ = nullptr;
 	AudioMixerPanel *mixer_ = nullptr;
 	BottomToolbar *toolbar_ = nullptr;
+	StatusBar *statusBar_ = nullptr;
+	SoakRunner *soak_ = nullptr;
+	std::unique_ptr<core::Performance> perf_; // studio_의 출력을 읽으므로 먼저 해제
 	QTimer *meterTimer_ = nullptr;
 	QTimer *outputsTimer_ = nullptr;
 	int lastRecordState_ = 0;

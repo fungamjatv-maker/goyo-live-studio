@@ -633,6 +633,26 @@ bool Outputs::setStreamSettings(const StreamSettings &settings)
 	return true;
 }
 
+std::vector<Outputs::ChannelStats> Outputs::channelStats() const
+{
+	std::vector<ChannelStats> out;
+	for (const Channel &c : channels_) {
+		ChannelStats st;
+		st.id = c.id;
+		st.name = c.name;
+		if (Live *live = liveOf(c.id)) {
+			st.state = live->status.state;
+			if (live->output && obs_output_active(live->output)) {
+				st.totalFrames = obs_output_get_total_frames(live->output);
+				st.droppedFrames = obs_output_get_frames_dropped(live->output);
+				st.totalBytes = obs_output_get_total_bytes(live->output);
+			}
+		}
+		out.push_back(std::move(st));
+	}
+	return out;
+}
+
 // ---------------------------------------------------------------- 녹화
 
 std::string Outputs::recordFolder() const

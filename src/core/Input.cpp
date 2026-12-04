@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/Input.h"
 
+#include "core/SyncTestSource.h"
+
 #include <cstring>
 
 namespace goyo::core {
@@ -27,6 +29,7 @@ constexpr KindInfo kKinds[] = {
 #else
 	{Input::Kind::Audio, "audio", "coreaudio_input_capture"},
 #endif
+	{Input::Kind::SyncTest, "sync", kSyncTestSourceId},
 };
 
 const KindInfo &infoOf(Input::Kind kind)
@@ -138,6 +141,7 @@ obs_data_t *Input::defaultSettings(Kind kind)
 	case Kind::Screen:
 	case Kind::Image:
 	case Kind::Audio:
+	case Kind::SyncTest:
 		break;
 	}
 	return s;

@@ -1,13 +1,28 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // GOYO LIVE STUDIO 진입점
+#include "core/Logging.h"
 #include "core/ObsCore.h"
 #include "ui/MainWindow.h"
 #include "ui/Theme.h"
 
 #include <QApplication>
 #include <QMessageBox>
+#include <QTimer>
 
 #include <cstdio>
+
+#include <util/base.h>
+
+namespace {
+
+// Qt 경고·오류도 로그 파일에 남긴다
+void qtMessageHandler(QtMsgType type, const QMessageLogContext &, const QString &msg)
+{
+	const int level = type == QtDebugMsg || type == QtInfoMsg ? LOG_INFO : type == QtWarningMsg ? LOG_WARNING : LOG_ERROR;
+	goyo::core::logging::write(level, ("[Qt] " + msg.toStdString()).c_str());
+}
+
+} // namespace
 
 int main(int argc, char *argv[])
 {
@@ -15,6 +30,7 @@ int main(int argc, char *argv[])
 	QApplication::setApplicationName(QStringLiteral("GOYO LIVE STUDIO"));
 	QApplication::setOrganizationName(QStringLiteral("GOYO"));
 	app.setStyleSheet(goyo::ui::theme::styleSheet());
+	qInstallMessageHandler(qtMessageHandler);
 
 	goyo::core::ObsCore core;
 	const auto startup = core.startup(goyo::core::VideoSettings{}, goyo::core::AudioSettings{});
@@ -35,13 +51,32 @@ int main(int argc, char *argv[])
 		// UI가 가진 libobs 객체는 obs_shutdown 전에 모두 해제되어야 하므로 창을 먼저 파괴한다
 		goyo::ui::MainWindow::Options options;
 		// 인자: 프로젝트 파일 경로 (없으면 빈 프로젝트로 시작)
+		// --soak… : 장시간 테스트 모드 (ui/SoakRunner.h)
 		const QStringList args = QApplication::arguments();
+		QString soakError;
+		options.soak = goyo::ui::SoakOptions::fromArguments(args, soakError);
+		if (!soakError.isEmpty()) {
+			std::fprintf(stderr, "[goyo] %s\n", soakError.toUtf8().constData());
+			core.shutdown();
+			return 2;
+		}
 		for (int i = 1; i < args.size(); ++i) {
-			if (!args[i].startsWith(QLatin1Char('-')))
+			if (args[i].startsWith(QLatin1String("--soak-"))) {
+				++i; // 값 건너뛰기
+				continue;
+			}
+			if (!args[i].startsWith(QLatin1Char('-')) && !options.soak.enabled)
 				options.projectPath = args[i];
 		}
 		goyo::ui::MainWindow window(options);
 		window.show();
+		// --crash-test: 크래시 로그가 남는지 확인하는 시험용 (3초 뒤 잘못된 메모리 접근)
+		if (args.contains(QStringLiteral("--crash-test")))
+			QTimer::singleShot(3000, []() {
+				blog(LOG_WARNING, "[goyo] --crash-test: 일부러 크래시를 냅니다");
+				volatile int *bad = nullptr;
+				*bad = 1;
+			});
 		exitCode = QApplication::exec();
 	}
 

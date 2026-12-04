@@ -114,6 +114,8 @@ QString kindIconName(int kind)
 		return QStringLiteral("palette");
 	case core::Input::Kind::Audio:
 		return QStringLiteral("mic");
+	case core::Input::Kind::SyncTest:
+		return QStringLiteral("colorbars");
 	}
 	return QStringLiteral("monitor");
 }

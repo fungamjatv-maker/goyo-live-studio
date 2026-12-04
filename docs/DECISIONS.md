@@ -252,3 +252,39 @@
   - 개발 빌드는 ad-hoc 서명이라 다시 빌드하면 코드 서명이 바뀌어, 저장된 키를 읽을 때 macOS가 키체인 접근 허용을 묻는다
     (이때 앱이 대답을 기다림). 배포 빌드는 고정 서명(Developer ID)으로 해결 예정.
   - 채널마다 다른 비트레이트·해상도는 지원하지 않음(인코더 공유). BUS A/B 트랙 송출은 이후.
+
+## D-026 상태바와 안정성 테스트 (2026-12-04, 6단계)
+- 확인한 사실 (obs-studio 33.0.1):
+  - OBS 통계 창(`OBSBasicStats::Update`)이 쓰는 값: `obs_get_active_fps`, `obs_get_average_frame_time_ns`,
+    `obs_get_lagged_frames`/`obs_get_total_frames`(렌더 지연), `video_output_get_skipped_frames`/`get_total_frames`(인코딩 건너뜀),
+    출력별 `obs_output_get_frames_dropped`, `os_cpu_usage_info_query`, `os_get_proc_resident_size`, `os_get_free_disk_space`.
+    색 기준: fps 95%/80% 미만, 렌더 시간 > 프레임 시간의 75%/100%, 드롭 1%/5% 초과, 디스크 5 GB/1 GB 미만.
+  - libobs에는 GPU 사용률 API가 없다.
+  - 로그: OBS는 설정 폴더 logs/에 실행마다 파일, MaxLogs(기본 10)개만 남김. 크래시: `base_set_crash_handler`,
+    Windows는 `obs_init_win32_crash_handler`가 콜 스택을 만들어 넘김. macOS는 OBS도 따로 처리하지 않음(시스템 보고서).
+- 결정:
+  - `core::Performance`가 위 값을 1초마다 모으고 `ui::StatusBar`가 design.png 배치로 보인다
+    (● 1080p30 | 렌더 | CPU | GPU | 드롭 | 녹화 여유 …… 메모리 | 운영체제). 색 기준은 OBS와 같음.
+    "드롭" = 렌더 지연 + 인코딩 건너뜀 + 네트워크 드롭 합계, 툴팁에 각각의 수와 비율.
+  - GPU: macOS IOKit `IOAccelerator` → PerformanceStatistics "Device Utilization %"(권한 필요 없음),
+    Windows PDH `\GPU Engine(*engtype_3D)\Utilization Percentage` 합 (Windows 코드는 아직 빌드 안 됨). 못 읽으면 "GPU –".
+  - 로그(`core::logging`): `<설정 폴더>/logs/yyyy-MM-dd HH-mm-ss.txt`, 줄마다 시각, 10개 유지. Qt 경고도 같은 파일로.
+    크래시: `<설정 폴더>/crashes/`. bcrash → crashHandler, macOS 시그널(SEGV/BUS/ILL/FPE/ABRT, 별도 스택,
+    시그널 안전 함수만 사용: 콜 스택 + 최근 로그 200줄) 뒤 기본 처리로 되돌려 시스템 크래시 보고서도 남김.
+    Windows는 `obs_init_win32_crash_handler`. 메뉴 도움말 › 로그 폴더 / 크래시 로그 폴더 열기.
+    시험용 인자 `--crash-test`(3초 뒤 일부러 크래시).
+  - 싱크 테스트 소스 `goyo_sync_test`(우리 코드에 등록, 입력 종류 "싱크 테스트"): 비동기 소스로 매초 100 ms 흰 화면 +
+    같은 타임스탬프의 1 kHz 비프. 측정 도구 `scripts/sync-check.py`(번쩍임·비프 시작 시각의 차이).
+  - 장시간 테스트 모드 `--soak`(ui::SoakRunner) + `scripts/soak-test.sh`: 입력 8개(싱크 2, 단색 2, 미디어 2, 타이틀 2),
+    오버레이 1, 10초마다 CUT/FADE 전환, 로컬 RTMP 채널 2개(테스트 키는 키체인에 넣고 끝나면 지움), 녹화.
+    간격마다 CSV(fps, 렌더 ms, CPU, GPU, 메모리, 렌더 지연·인코딩 건너뜀, 녹화 상태, 디스크, 채널별 상태·프레임·드롭·MB).
+    디스크를 채우지 않도록 녹화는 10분 조각으로 끊고 테스트가 만든 이전 조각을 지운다(디스크 1 GB 미만이면 바로 끊음).
+- 실행 확인 (Apple M1):
+  - 상태바: 1080p30, 렌더 3.6~10 ms, CPU 6~9%, GPU 21~35%, 드롭 0, 메모리 약 360~440 MB.
+  - 장시간 테스트 2.5분(30초 간격, 조각 1분): 30.00 fps 유지, 렌더 지연·인코딩 건너뜀·네트워크 드롭 모두 0,
+    메모리 436→405 MB(늘지 않음), 녹화 조각 교체·삭제 정상, 종료 코드 0. 긴 시험(몇 시간)은 사용자 환경에서 실행.
+  - 크래시 시험: SIGSEGV → crashes/에 콜 스택·최근 로그가 남음.
+  - 싱크 측정: 기준 파일(ffmpeg로 만든 정확한 플래시·비프) 자체 0.0 ms.
+    프로그램에 올려 녹화하면 소리가 영상보다 먼저 나옴: 싱크 소스 -56 ms(MP4), OBS 미디어 소스 -47 ms(MP4) / -45 ms(MKV), 흔들림 0.
+    소스·파일 형식(MP4·MKV)과 무관하게 같으므로 libobs 렌더→인코딩 경로의 특성(영상 약 1.5프레임 늦음)으로 판단. libobs는 고치지 않는다.
+    보정 방법(예: 모든 입력에 `obs_source_set_sync_offset`으로 오디오 지연)은 사용자와 정해서 적용.

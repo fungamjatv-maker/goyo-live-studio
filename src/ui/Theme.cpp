@@ -593,6 +593,15 @@ QPushButton[role="channelAdd"] {
 }
 QPushButton[role="channelAdd"]:hover { background-color: #8d63ff; }
 
+/* ---------- 상태바 (6단계) ---------- */
+QFrame#StatusBar { background-color: #0e0f14; border-top: 1px solid #23262f; }
+QLabel#StatusItem, QLabel#StatusFormat { color: #c9cdd8; font-size: 13px; }
+QLabel#StatusFormat { color: #3fcf5a; font-weight: 700; }
+QLabel#StatusDot { color: #3fcf5a; font-size: 12px; }
+QLabel#StatusSep { color: #3a3e4c; }
+QLabel#StatusItem[tone="warn"], QLabel#StatusFormat[tone="warn"], QLabel#StatusDot[tone="warn"] { color: #f5a524; }
+QLabel#StatusItem[tone="bad"], QLabel#StatusFormat[tone="bad"], QLabel#StatusDot[tone="bad"] { color: #ff4d4f; }
+
 /* 툴바: 녹화 / 방송 송출 상태 */
 QPushButton#StreamButton { color: #e6dcff; }
 QPushButton#RecordButton[tone="live"] { background-color: #8e1f24; color: #ffffff; font-weight: 700; }

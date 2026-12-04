@@ -3,9 +3,13 @@
 
 #include "core/Studio.h"
 #include "ui/AudioMixerPanel.h"
+#include "core/Logging.h"
+#include "core/Performance.h"
 #include "ui/BottomToolbar.h"
+#include "ui/StatusBar.h"
 #include <util/platform.h>
 #include <QUrl>
+#include <QApplication>
 #include <QDesktopServices>
 #include "ui/ChannelList.h"
 #include "ui/OutputDialogs.h"
@@ -87,6 +91,8 @@ QString defaultName(Kind kind)
 		return QStringLiteral("단색");
 	case Kind::Audio:
 		return QStringLiteral("마이크");
+	case Kind::SyncTest:
+		return QStringLiteral("싱크 테스트");
 	}
 	return QStringLiteral("입력");
 }
@@ -148,9 +154,10 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 
 	root->addWidget(content, 1);
 
-	auto *status = buildPlaceholder(QStringLiteral("상태바: 해상도 · 렌더 시간 · CPU · GPU · 드롭 · 녹화 여유  (6단계)"));
-	status->setFixedHeight(28);
-	root->addWidget(status);
+	statusBar_ = new StatusBar(central);
+	statusBar_->setFixedHeight(28);
+	root->addWidget(statusBar_);
+	perf_ = std::make_unique<core::Performance>(studio_->outputs());
 
 	setCentralWidget(central);
 
@@ -248,6 +255,14 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	QMenu *liveMenu = menuBar()->addMenu(QStringLiteral("방송"));
 	connect(liveMenu, &QMenu::aboutToShow, this, [this, liveMenu]() { fillStreamMenu(liveMenu); });
 	fillStreamMenu(liveMenu);
+	// 도움말: 로그 폴더 (문제가 생기면 이 파일을 보내 달라고 할 수 있게)
+	QMenu *helpMenu = menuBar()->addMenu(QStringLiteral("도움말"));
+	helpMenu->addAction(QStringLiteral("로그 폴더 열기"), this, []() {
+		QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(core::logging::logDir())));
+	});
+	helpMenu->addAction(QStringLiteral("크래시 로그 폴더 열기"), this, []() {
+		QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(core::logging::crashDir())));
+	});
 #ifndef Q_OS_MACOS
 	menuBar()->hide(); // 다른 OS는 design.png처럼 상단 바의 파일 버튼과 단축키만 사용
 #endif
@@ -265,7 +280,10 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	// 송출·녹화 경과 시간 표시
 	outputsTimer_ = new QTimer(this);
 	outputsTimer_->setInterval(1000);
-	connect(outputsTimer_, &QTimer::timeout, this, &MainWindow::refreshOutputs);
+	connect(outputsTimer_, &QTimer::timeout, this, [this]() {
+		refreshOutputs();
+		statusBar_->update(perf_->sample());
+	});
 	outputsTimer_->start();
 
 	QSettings settings;
@@ -278,6 +296,24 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	onSwitcherChanged();
 	refreshOutputs();
 	setModified(false);
+
+	// ---- 장시간 테스트 모드: 창이 뜬 뒤 시작, 끝나면 앱 종료 ----
+	if (options.soak.enabled) {
+		soak_ = new SoakRunner(*studio_, *perf_, options.soak, this);
+		connect(soak_, &SoakRunner::finished, this, [this](int code) {
+			setModified(false);
+			QApplication::exit(code);
+		});
+		QTimer::singleShot(1500, this, [this]() {
+			QString error;
+			if (!soak_->start(error)) {
+				blog(LOG_ERROR, "[soak] 시작 실패: %s", error.toUtf8().constData());
+				QApplication::exit(2);
+				return;
+			}
+			setModified(false);
+		});
+	}
 }
 
 MainWindow::~MainWindow()
@@ -292,11 +328,19 @@ MainWindow::~MainWindow()
 	studio_->onInputsChanged = nullptr;
 	studio_->onAudioChanged = nullptr;
 	delete takeCentralWidget();
+	delete soak_; // 테스트 채널·키 정리 (studio_보다 먼저)
+	soak_ = nullptr;
+	perf_.reset();
 	studio_.reset();
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+	// 장시간 테스트 모드는 묻지 않고 닫는다 (출력은 종료하면서 멈춤)
+	if (soak_) {
+		event->accept();
+		return;
+	}
 	// OBS 프론트엔드처럼 출력이 동작 중이면 먼저 확인한다 (종료하면 모두 멈춤)
 	core::Outputs &out = studio_->outputs();
 	if (out.isStreaming() || out.isRecording()) {
@@ -326,18 +370,6 @@ void MainWindow::onSwitcherChanged()
 	transitions_->refresh();
 	inputs_->refreshStates();
 	mixer_->refresh(); // AFV 채널의 "소리 나감" 표시
-}
-
-QWidget *MainWindow::buildPlaceholder(const QString &text)
-{
-	auto *frame = new QFrame(this);
-	frame->setProperty("role", "placeholder");
-	auto *l = new QVBoxLayout(frame);
-	auto *label = new QLabel(text, frame);
-	label->setProperty("role", "placeholder");
-	label->setAlignment(Qt::AlignCenter);
-	l->addWidget(label);
-	return frame;
 }
 
 // ---------------------------------------------------------------- 입력
@@ -370,6 +402,9 @@ void MainWindow::addInput(int kindValue)
 	}
 	if (!studio_->switcher().preview())
 		studio_->switcher().setPreview(in);
+
+	if (kind == Kind::SyncTest)
+		return; // 설정할 것이 없다
 
 	// 장치·주소 등을 정해야 하는 입력은 바로 설정 창을 연다. 취소하면 입력을 만들지 않은 것으로 처리 (OBS와 동일)
 	PropertiesDialog dlg(*studio_, in, this);
