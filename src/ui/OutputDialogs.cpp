@@ -394,6 +394,36 @@ ExternalOutputDialog::ExternalOutputDialog(core::ExternalOutputs &external, QWid
 	}
 	root->addWidget(dlBox);
 
+	// NDI
+	auto *ndiBox = new QGroupBox(QStringLiteral("NDI (같은 네트워크의 컴퓨터·장비로 보내기)"), this);
+	auto *ndiForm = new QFormLayout(ndiBox);
+	ndiForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+	ndi_ = new QCheckBox(QStringLiteral("사용"), ndiBox);
+	ndi_->setChecked(s.ndiEnabled);
+	ndiForm->addRow(ndi_);
+	ndiName_ = new QLineEdit(QString::fromStdString(s.ndiName), ndiBox);
+	ndiName_->setPlaceholderText(QStringLiteral("GOYO LIVE STUDIO"));
+	ndiForm->addRow(QStringLiteral("이름"), ndiName_);
+	std::string ndiError;
+	if (core::ExternalOutputs::ndiAvailable(&ndiError)) {
+		ndiForm->addRow(helpLabel(QStringLiteral("받는 쪽에는 \"컴퓨터 이름 (%1)\"으로 보입니다.")
+						  .arg(ndiName_->text().isEmpty() ? ndiName_->placeholderText() : ndiName_->text()),
+					  ndiBox));
+	} else {
+		ndiForm->addRow(helpLabel(QStringLiteral("NDI 런타임이 없어 쓸 수 없습니다. ndi.video에서 NDI Tools(또는 NDI 런타임)를 "
+							 "설치한 뒤 앱을 다시 실행하세요."),
+					  ndiBox));
+		ndi_->setEnabled(s.ndiEnabled);
+		ndiName_->setEnabled(false);
+	}
+	if (external_.ndiActive()) {
+		ndiForm->addRow(helpLabel(QStringLiteral("NDI 출력 중에는 바꿀 수 없습니다."), ndiBox));
+		ndiBox->setEnabled(false);
+	}
+	// NDI SDK 라이선스: 제품에 NDI를 쓸 때 상표 고지를 넣는다
+	ndiForm->addRow(helpLabel(QStringLiteral("NDI® is a registered trademark of Vizrt NDI AB. https://ndi.video"), ndiBox));
+	root->addWidget(ndiBox);
+
 	root->addWidget(okCancel(this));
 }
 
@@ -440,6 +470,11 @@ void ExternalOutputDialog::accept()
 			QMessageBox::warning(this, windowTitle(), QStringLiteral("DeckLink 장치와 모드를 고르세요."));
 			return;
 		}
+	}
+	if (!external_.ndiActive()) {
+		s.ndiEnabled = ndi_->isChecked();
+		const QString name = ndiName_->text().trimmed();
+		s.ndiName = (name.isEmpty() ? ndiName_->placeholderText() : name).toStdString();
 	}
 	external_.setSettings(s);
 	QDialog::accept();

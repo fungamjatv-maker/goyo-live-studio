@@ -2,6 +2,7 @@
 // DeckLink 출력의 영상 공급은 obs-studio/plugins/decklink-output-ui/decklink-ui-main.cpp
 // (output_start / output_stop / decklink_ui_render / decklink_ui_tick)의 프로그램 출력 경로와 같다.
 #include "core/ExternalOutputs.h"
+#include "core/NdiOutput.h"
 
 #include <obs.hpp>
 #include <media-io/video-frame.h>
@@ -227,12 +228,108 @@ struct ExternalOutputs::DeckLink {
 	}
 };
 
+// ---- NDI 출력 (core/NdiOutput 의 goyo_ndi_output) ----
+struct ExternalOutputs::Ndi {
+	ExternalOutputs *owner = nullptr;
+	OBSOutputAutoRelease output;
+	OBSSignal sigStop;
+
+	~Ndi()
+	{
+		sigStop.Disconnect();
+		if (output)
+			obs_output_stop(output);
+	}
+
+	bool start(const std::string &name, std::string &error)
+	{
+		OBSDataAutoRelease settings = obs_data_create();
+		obs_data_set_string(settings, "ndi_name", name.c_str());
+		output = obs_output_create(ndi::kOutputId, "goyo_ndi", settings, nullptr);
+		if (!output) {
+			error = "NDI 출력을 만들 수 없습니다";
+			return false;
+		}
+		obs_output_set_media(output, obs_get_video(), obs_get_audio());
+		sigStop.Connect(obs_output_get_signal_handler(output), "stop", &Ndi::onStop, this);
+		if (!obs_output_start(output)) {
+			const char *last = obs_output_get_last_error(output);
+			error = last && *last ? last : "NDI 출력을 시작하지 못했습니다";
+			sigStop.Disconnect();
+			output = nullptr;
+			return false;
+		}
+		return true;
+	}
+
+	static void onStop(void *p, calldata_t *cd)
+	{
+		auto *self = static_cast<Ndi *>(p);
+		ExternalOutputs *o = self->owner;
+		const long long code = calldata_int(cd, "code");
+		std::weak_ptr<bool> alive = o->alive_;
+		o->post_([o, alive, code]() {
+			if (alive.expired() || !o->ndiActive_)
+				return;
+			blog(LOG_WARNING, "[external] NDI 출력이 멈춤 (code %lld)", code);
+			o->ndi_.reset();
+			o->ndiActive_ = false;
+			o->ndiError_ = code == OBS_OUTPUT_SUCCESS ? "" : "NDI 출력이 멈췄습니다";
+			o->notify();
+		});
+	}
+};
+
+bool ExternalOutputs::ndiAvailable(std::string *error)
+{
+	std::string e;
+	const bool ok = ndi::loadRuntime(e);
+	if (error)
+		*error = e;
+	return ok;
+}
+
+bool ExternalOutputs::startNdi(std::string &error)
+{
+	if (ndiActive_)
+		return true;
+	if (!ndi::loadRuntime(error)) {
+		ndiError_ = error;
+		notify();
+		return false;
+	}
+	const std::string name = settings_.ndiName.empty() ? std::string("GOYO LIVE STUDIO") : settings_.ndiName;
+	auto n = std::make_unique<Ndi>();
+	n->owner = this;
+	if (!n->start(name, error)) {
+		ndiError_ = error;
+		blog(LOG_WARNING, "[external] NDI 시작 실패: %s", error.c_str());
+		notify();
+		return false;
+	}
+	ndi_ = std::move(n);
+	ndiActive_ = true;
+	ndiError_.clear();
+	notify();
+	return true;
+}
+
+void ExternalOutputs::stopNdi()
+{
+	if (!ndi_)
+		return;
+	ndi_.reset();
+	ndiActive_ = false;
+	notify();
+}
+
 ExternalOutputs::ExternalOutputs(MainThreadPoster post) : post_(std::move(post)), alive_(std::make_shared<bool>(true)) {}
 
 ExternalOutputs::~ExternalOutputs()
 {
 	alive_.reset();
 	deckLink_.reset();
+	ndi_.reset();
 }
 
 void ExternalOutputs::setSettings(const Settings &settings)

@@ -66,6 +66,11 @@ build/app/GoyoLiveStudio.app/Contents/MacOS/GoyoLiveStudio
 - 외부 출력 확인: `GoyoLiveStudio <프로젝트.goyo> --external-test 8` (프로그램·프리뷰 출력 창을 띄우고 DeckLink 시작을 시도한 뒤 종료, 로그에 "[test] …")
 - DeckLink: OBS 빌드에서 `ENABLE_DECKLINK=ON` (scripts/build-obs-macos.sh). 장치 드라이버(Blackmagic Desktop Video)는
   사용자가 설치하며, 없으면 decklink 모듈이 로드되지 않고 설정 창에 안내가 나온다
+- NDI: 헤더는 `external/ndi/include`(NDI SDK 6.3 헤더, MIT)에 들어 있어 빌드에 따로 필요한 것은 없다.
+  실행하려면 NDI 런타임 설치: https://downloads.ndi.tv/SDK/NDI_SDK_Mac/libNDI_for_Mac.pkg (→ /usr/local/lib/libndi.dylib),
+  Windows는 http://ndi.link/NDIRedistV6 (NDI_RUNTIME_DIR_V6 환경 변수 폴더)
+- NDI 수신 확인 도구: `clang++ -std=c++17 -O2 -I external/ndi/include scripts/ndi-check.cpp -o build/ndi-check` 후
+  앱에서 NDI 출력을 켜고 `build/ndi-check GOYO 8` (해상도·fps·소리·싱크 표시)
 
 ## Windows (예정)
 - Visual Studio 2022 이상, CMake, Git

@@ -34,6 +34,8 @@ add_library(goyo-core STATIC
   src/core/ExternalOutputs.cpp
   src/core/ExternalOutputs.h
   src/core/Logging.cpp
+  src/core/NdiOutput.cpp
+  src/core/NdiOutput.h
   src/core/Logging.h
   src/core/MainThread.h
   src/core/ObsCore.cpp
@@ -55,6 +57,8 @@ add_library(goyo-core STATIC
   src/core/VideoMonitor.h
 )
 target_include_directories(goyo-core PUBLIC src)
+# NDI SDK 헤더 (MIT, 런타임은 실행 중에 찾아 연다: D-029)
+target_include_directories(goyo-core PRIVATE external/ndi/include)
 target_link_libraries(goyo-core PUBLIC OBS::libobs)
 # 스트림 키 보관: macOS 키체인 / Windows 자격 증명 관리자 (D-025)
 if(APPLE)

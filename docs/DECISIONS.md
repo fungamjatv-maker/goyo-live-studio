@@ -326,3 +326,17 @@
 - 함께 고친 버그(D-027 오디오 지연 필터): filter_audio에서 `audio->data` 포인터를 우리 버퍼로 바꿨는데, 이 버퍼는
   소스가 bmalloc으로 가진 것이라 libobs가 종료 때 bfree하면서 크래시(SIGABRT). 제자리 처리로 바꿈.
   싱크 측정 결과는 같음(+14.5 ms).
+
+## D-029 NDI 출력 (우리 코드, 런타임은 실행 중에 찾음)
+- OBS 공식 플러그인에는 NDI가 없고, 널리 쓰는 DistroAV는 OBS 프론트엔드 API에 묶여 있어 그대로 쓸 수 없다.
+  그래서 우리 코드(core/NdiOutput)에 obs_output `goyo_ndi_output`(OBS_OUTPUT_AV, 원본 영상·소리)을 등록한다.
+- 헤더: NDI SDK 6.3 헤더(MIT, 헤더 파일에만 적용)를 `external/ndi/include`에 넣음. 런타임은 넣지 않는다
+  (재배포 조건이 SDK 라이선스에 따르므로). NDI SDK 규칙대로 `NDI_RUNTIME_DIR_V6` 폴더 → macOS `/usr/local/lib/libndi.dylib`
+  순서로 찾아 `NDIlib_v6_load`로 연다. 없으면 NDI 메뉴·설정만 비활성, 설정 창에 설치 안내.
+- 영상: `obs_output_set_video_conversion`으로 NV12·Rec.709·제한 범위를 요청(NDI가 받는 YUV 형식), Y 다음에 UV가 오는
+  연속 버퍼로 복사해 `send_send_video_async_v2`로 보냄(버퍼 2개 번갈아). 멈출 때 NULL 전송으로 비동기 전송을 끝낸 뒤 해제.
+- 소리: FLTP(평면 float)를 채널별로 이어 붙여 `send_send_audio_v3`. clock_video/clock_audio는 끔(libobs가 실시간 속도로 줌).
+- 이름: 설정의 NDI 이름(기본 "GOYO LIVE STUDIO"), 받는 쪽에는 "컴퓨터 이름 (GOYO LIVE STUDIO)".
+- NDI SDK 라이선스 요구에 따라 설정 창에 상표 고지("NDI® is a registered trademark of Vizrt NDI AB").
+- 확인(Apple M1, NDI 런타임 6.4.0.2): `scripts/ndi-check.cpp`로 받아 1920x1080 30 fps(8초에 241프레임),
+  48 kHz 2채널(8.02초 분량), 싱크 테스트 입력의 소리-영상 차이 평균 -6.3 ms. 종료 코드 0.

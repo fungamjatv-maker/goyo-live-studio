@@ -700,6 +700,9 @@ void MainWindow::startExternalForTest(int seconds)
 	std::string error;
 	const bool deckLink = studio_->external().startDeckLink(error);
 	blog(LOG_INFO, "[test] DeckLink 시작: %s %s", deckLink ? "성공" : "실패", error.c_str());
+	error.clear();
+	const bool ndiOk = studio_->external().startNdi(error);
+	blog(LOG_INFO, "[test] NDI 시작: %s %s", ndiOk ? "성공" : "실패", error.c_str());
 	QTimer::singleShot(seconds * 1000, this, [this]() {
 		blog(LOG_INFO, "[test] 외부 출력 창 %lld개, 외부 출력 %s", qlonglong(projectors_.size()),
 		     externalActive() ? "켜짐" : "꺼짐");
@@ -904,7 +907,7 @@ void MainWindow::refreshOutputs()
 
 bool MainWindow::externalActive() const
 {
-	return externalProjector_ || studio_->external().deckLinkActive();
+	return externalProjector_ || studio_->external().deckLinkActive() || studio_->external().ndiActive();
 }
 
 QScreen *MainWindow::externalScreen() const
@@ -993,7 +996,7 @@ void MainWindow::toggleExternal()
 void MainWindow::startExternal()
 {
 	const core::ExternalOutputs::Settings &s = studio_->external().settings();
-	if (!s.fullscreenEnabled && !s.deckLinkEnabled) {
+	if (!s.fullscreenEnabled && !s.deckLinkEnabled && !s.ndiEnabled) {
 		QMessageBox::information(this, QStringLiteral("외부 출력"),
 					 QStringLiteral("켜진 외부 출력이 없습니다. 외부 출력 설정에서 고르세요."));
 		editExternalSettings();
@@ -1007,6 +1010,12 @@ void MainWindow::startExternal()
 			QMessageBox::warning(this, QStringLiteral("외부 출력"),
 					     QStringLiteral("DeckLink 출력을 시작하지 못했습니다.\n%1").arg(QString::fromStdString(error)));
 	}
+	if (s.ndiEnabled && !studio_->external().ndiActive()) {
+		std::string error;
+		if (!studio_->external().startNdi(error))
+			QMessageBox::warning(this, QStringLiteral("외부 출력"),
+					     QStringLiteral("NDI 출력을 시작하지 못했습니다.\n%1").arg(QString::fromStdString(error)));
+	}
 	// 전체화면 창이 앞으로 나와도 조작은 이 창에서 계속하게
 	activateWindow();
 	refreshExternal();
@@ -1017,6 +1026,7 @@ void MainWindow::stopExternal()
 	if (externalProjector_)
 		externalProjector_->close();
 	studio_->external().stopDeckLink();
+	studio_->external().stopNdi();
 	refreshExternal();
 }
 
@@ -1082,6 +1092,25 @@ void MainWindow::fillExternalMenu(QMenu *menu)
 	dl->setChecked(ext.deckLinkActive());
 	dl->setEnabled(deckLinkReady || ext.deckLinkActive());
 
+	const bool ndiReady = core::ExternalOutputs::ndiAvailable();
+	QAction *nd = menu->addAction(ndiReady ? QStringLiteral("NDI 출력 — %1").arg(QString::fromStdString(s.ndiName))
+					       : QStringLiteral("NDI 출력 (NDI 런타임 필요)"),
+				      this, [this]() {
+					      core::ExternalOutputs &e = studio_->external();
+					      if (e.ndiActive()) {
+						      e.stopNdi();
+						      return;
+					      }
+					      std::string error;
+					      if (!e.startNdi(error))
+						      QMessageBox::warning(this, QStringLiteral("외부 출력"),
+									   QStringLiteral("NDI 출력을 시작하지 못했습니다.\n%1")
+										   .arg(QString::fromStdString(error)));
+				      });
+	nd->setCheckable(true);
+	nd->setChecked(ext.ndiActive());
+	nd->setEnabled(ndiReady || ext.ndiActive());
+
 	menu->addSeparator();
 	fillProjectorMenu(menu->addMenu(QStringLiteral("프로그램 화면 띄우기")), ProjectorWindow::Kind::Program);
 	fillProjectorMenu(menu->addMenu(QStringLiteral("프리뷰 화면 띄우기")), ProjectorWindow::Kind::Preview);
@@ -1101,10 +1130,14 @@ void MainWindow::refreshExternal()
 				  : QStringLiteral("창"));
 	if (ext.deckLinkActive())
 		parts << QStringLiteral("DeckLink %1").arg(QString::fromStdString(ext.settings().deviceName));
+	if (ext.ndiActive())
+		parts << QStringLiteral("NDI %1").arg(QString::fromStdString(ext.settings().ndiName));
 	if (parts.isEmpty()) {
 		QString tip = QStringLiteral("눌러서 외부 출력 켜기");
 		if (!ext.deckLinkError().empty())
 			tip += QStringLiteral("\n마지막 DeckLink 오류: %1").arg(QString::fromStdString(ext.deckLinkError()));
+		if (!ext.ndiError().empty())
+			tip += QStringLiteral("\n마지막 NDI 오류: %1").arg(QString::fromStdString(ext.ndiError()));
 		toolbar_->setExternalState(QStringLiteral("외부 출력"), QString(), tip);
 	} else {
 		toolbar_->setExternalState(QStringLiteral("외부 출력 중"), QStringLiteral("live"),

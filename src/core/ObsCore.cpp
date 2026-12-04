@@ -2,6 +2,7 @@
 #include "core/ObsCore.h"
 
 #include "core/Logging.h"
+#include "core/NdiOutput.h"
 #include "core/SyncTestSource.h"
 
 #include <obs.h>
@@ -138,6 +139,7 @@ StartupResult ObsCore::startup(const VideoSettings &video, const AudioSettings &
 	blog(LOG_INFO, "---------------------------------");
 	obs_post_load_modules();
 	registerSyncTestSource(); // 우리 코드의 소스 (6단계 싱크 테스트)
+	ndi::registerOutput();    // 우리 코드의 NDI 출력 (7단계, 런타임은 시작할 때 찾음)
 
 	result.ok = true;
 	return result;
@@ -149,6 +151,7 @@ void ObsCore::shutdown()
 		return;
 
 	obs_shutdown();
+	ndi::unloadRuntime(); // 출력이 모두 해제된 뒤
 	running_ = false;
 	blog(LOG_INFO, "libobs 종료, 남은 메모리 할당 수: %ld", bnum_allocs());
 	logging::stop();

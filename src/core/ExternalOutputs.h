@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 외부 출력 (7단계, D-028): 전체화면 출력 설정 + Blackmagic DeckLink 출력.
+// 외부 출력 (7단계, D-028·D-029): 전체화면 출력 설정 + Blackmagic DeckLink 출력 + NDI 출력.
 // - 전체화면 출력 창은 UI(ProjectorWindow)가 만든다. 여기서는 어느 화면에 띄울지 설정만 보관한다.
 // - DeckLink: OBS 공식 decklink 플러그인의 "decklink_output" 출력을 쓴다. 영상 공급 방식은
 //   OBS의 decklink-output-ui 플러그인과 같다: 메인 렌더가 끝날 때(obs_add_main_rendered_callback)
 //   프로그램 화면 텍스처를 장치 모드 크기의 BGRA로 그려 스테이지 표면 3개로 읽어 오고,
 //   별도 video_output 큐에 넣는다. 소리는 obs_get_audio() (MASTER와 같은 믹스, 트랙 1)
 // - DeckLink 드라이버(Desktop Video)가 없으면 decklink 모듈이 로드되지 않으므로 available()이 false
+// - NDI: 우리 출력 goyo_ndi_output (core/NdiOutput). 프로그램 화면 + MASTER 소리를 네트워크로 보낸다
 // 모든 공개 함수는 메인 스레드에서 호출한다.
 #pragma once
 
@@ -31,6 +32,9 @@ public:
 		int64_t modeId = -1;
 		std::string modeName;
 		int keyer = 0; // 0 끔, 1 외부, 2 내부 (decklink 플러그인 값)
+		// NDI
+		bool ndiEnabled = false;
+		std::string ndiName = "GOYO LIVE STUDIO"; // 받는 쪽에는 "컴퓨터 이름 (ndiName)"으로 보임
 	};
 
 	struct DeckLinkMode {
@@ -60,11 +64,19 @@ public:
 	bool deckLinkActive() const { return deckLinkActive_; }
 	const std::string &deckLinkError() const { return deckLinkError_; }
 
+	// NDI 런타임이 있는지 (처음 부를 때 찾아 연다)
+	static bool ndiAvailable(std::string *error = nullptr);
+	bool startNdi(std::string &error);
+	void stopNdi();
+	bool ndiActive() const { return ndiActive_; }
+	const std::string &ndiError() const { return ndiError_; }
+
 	// 상태가 바뀐 뒤 (메인 스레드)
 	std::function<void()> onStateChanged;
 
 private:
 	struct DeckLink;
+	struct Ndi;
 	void notify();
 
 	MainThreadPoster post_;
@@ -73,6 +85,9 @@ private:
 	std::unique_ptr<DeckLink> deckLink_;
 	bool deckLinkActive_ = false;
 	std::string deckLinkError_;
+	std::unique_ptr<Ndi> ndi_;
+	bool ndiActive_ = false;
+	std::string ndiError_;
 };
 
 } // namespace goyo::core

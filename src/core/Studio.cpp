@@ -332,6 +332,8 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	obs_data_set_int(external, "decklink_mode_id", es.modeId);
 	obs_data_set_string(external, "decklink_mode_name", es.modeName.c_str());
 	obs_data_set_int(external, "decklink_keyer", es.keyer);
+	obs_data_set_bool(external, "ndi_enabled", es.ndiEnabled);
+	obs_data_set_string(external, "ndi_name", es.ndiName.c_str());
 	obs_data_set_obj(root, "external", external);
 
 	// OBS 프론트엔드와 같이 임시 파일에 쓴 뒤 교체하고, 이전 파일은 .bak으로 남긴다
@@ -457,6 +459,9 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		es.modeId = obs_data_get_int(external, "decklink_mode_id");
 		es.modeName = obs_data_get_string(external, "decklink_mode_name");
 		es.keyer = int(obs_data_get_int(external, "decklink_keyer"));
+		obs_data_set_default_string(external, "ndi_name", es.ndiName.c_str());
+		es.ndiEnabled = obs_data_get_bool(external, "ndi_enabled");
+		es.ndiName = obs_data_get_string(external, "ndi_name");
 		external_->setSettings(es);
 	}
 
