@@ -356,8 +356,8 @@ QPushButton[role="panelTab"]:checked { background-color: #1e9c3b; color: #ffffff
 QWidget#MixerPage { background: transparent; }
 QScrollArea#MixerScroll, QWidget#MixerStrips { background: transparent; }
 QFrame#MixerStrip {
-	background-color: #202020;
-	border: 1px solid #2c2c2c;
+	background-color: #1a1a1a;
+	border: 1px solid #2a2a2a;
 }
 QLabel#StripName {
 	font-size: 11px;
@@ -367,13 +367,17 @@ QLabel#StripName {
 }
 QFrame#MixerStrip[live="true"] QLabel#StripName { color: #5fe07c; }
 QLabel#StripName[master="true"] { background-color: #1e9c3b; color: #ffffff; font-weight: 700; }
-QLabel#StripDb {
-	font-size: 10px;
-	color: #a8a8a8;
+QSlider#Pan::groove:horizontal {
+	height: 2px;
+	background: #0a0a0a;
+	border: 1px solid #2e2e2e;
 }
-QLabel#StripTrack {
-	font-size: 10px;
-	color: #707070;
+QSlider#Pan::handle:horizontal {
+	background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #d8d8d8, stop:1 #9a9a9a);
+	border: 1px solid #5a5a5a;
+	width: 6px;
+	margin: -5px 0;
+	border-radius: 1px;
 }
 QSlider#Fader::groove:vertical {
 	width: 3px;

@@ -51,6 +51,7 @@ public:
 	// ---- 오디오 (vMix식 믹서, D-024) ----
 	void setInputVolume(Input *input, float mul);
 	void setInputMuted(Input *input, bool muted);
+	void setInputBalance(Input *input, float balance);
 	void setInputAfv(Input *input, bool afv);
 	void setInputBus(Input *input, uint32_t bus, bool on);
 	void setInputSolo(Input *input, bool solo);

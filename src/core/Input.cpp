@@ -4,6 +4,7 @@
 #include "core/SyncTestSource.h"
 #include "core/TitleTemplate.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace goyo::core {
@@ -317,6 +318,16 @@ void Input::setVolume(float mul)
 {
 	fader_ = mul < 0.0f ? 0.0f : mul;
 	obs_source_set_volume(content_, fader_ * outputGain_);
+}
+
+float Input::balance() const
+{
+	return obs_source_get_balance_value(content_);
+}
+
+void Input::setBalance(float balance)
+{
+	obs_source_set_balance_value(content_, std::clamp(balance, 0.0f, 1.0f));
 }
 
 void Input::setOutputGain(float mul)

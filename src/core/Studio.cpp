@@ -186,6 +186,14 @@ void Studio::setInputVolume(Input *input, float mul)
 	notifyAudio();
 }
 
+void Studio::setInputBalance(Input *input, float balance)
+{
+	if (!input || input->balance() == balance)
+		return;
+	input->setBalance(balance);
+	notifyAudio();
+}
+
 void Studio::setInputMuted(Input *input, bool muted)
 {
 	if (!input || input->isMuted() == muted)
@@ -270,6 +278,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 		obs_data_set_string(item, "color", Input::colorTagKey(in->colorTag()));
 		obs_data_set_double(item, "volume", in->volume());
 		obs_data_set_bool(item, "muted", in->isMuted());
+		obs_data_set_double(item, "balance", in->balance());
 		obs_data_set_bool(item, "afv", in->isAfv());
 		obs_data_set_int(item, "buses", in->buses());
 		OBSDataAutoRelease settings = in->settings();
@@ -432,6 +441,8 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		obs_data_set_default_double(item, "volume", 1.0);
 		input->setVolume(float(obs_data_get_double(item, "volume")));
 		input->setMuted(obs_data_get_bool(item, "muted"));
+		obs_data_set_default_double(item, "balance", 0.5);
+		input->setBalance(float(obs_data_get_double(item, "balance")));
 		obs_data_set_default_bool(item, "afv", Input::defaultAfv(kind));
 		input->setAfv(obs_data_get_bool(item, "afv"));
 		obs_data_set_default_int(item, "buses", Input::BusMaster);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 세그먼트 L/R 레벨 미터 (초록 → 노랑 → 빨강). 가로(믹서) 또는 세로(입력 타일, vMix식)
+// L/R 레벨 미터 (초록 → 노랑 → 빨강).
+// 가로: 세그먼트 막대. 세로(믹서·입력 타일, vMix식): 얇은 연속 막대 + 피크 유지 선
 #pragma once
 
 #include <QWidget>
@@ -28,6 +29,11 @@ private:
 	Qt::Orientation orientation_ = Qt::Horizontal;
 	float left_ = -100.0f;
 	float right_ = -100.0f;
+	// 피크 유지 (세로 모드): 잠시 머문 뒤 내려온다
+	float peakLeft_ = -100.0f;
+	float peakRight_ = -100.0f;
+	int holdLeft_ = 0;
+	int holdRight_ = 0;
 };
 
 } // namespace goyo::ui

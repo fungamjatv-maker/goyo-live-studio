@@ -88,6 +88,9 @@ public:
 	// 마스터 페이더 배율. 실제 소스 볼륨 = 채널 페이더 × 마스터 (libobs에 마스터 볼륨 API가 없음, D-024)
 	void setOutputGain(float mul);
 	float outputGain() const { return outputGain_; }
+	// 좌우 균형 (0.0 = 왼쪽 끝, 0.5 = 가운데, 1.0 = 오른쪽 끝). libobs 스테레오 균형 (사인 법칙)
+	float balance() const;
+	void setBalance(float balance);
 	bool isMuted() const;
 	void setMuted(bool muted);
 	// AFV(Audio Follow Video): 켜면 프로그램·오버레이에 올라가 있을 때만 소리가 난다

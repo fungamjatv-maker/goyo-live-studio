@@ -21,6 +21,7 @@
 #include <QSlider>
 #include <QStyle>
 #include <QToolButton>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QVBoxLayout>
 
@@ -32,7 +33,7 @@ namespace goyo::ui {
 namespace {
 
 constexpr int kStripWidth = 96;    // 입력 스트립
-constexpr int kBusStripWidth = 74; // 출력(버스) 스트립
+constexpr int kBusStripWidth = 62; // 출력(버스) 스트립
 constexpr int kFaderSteps = 1000;
 constexpr const char *kHeadphoneNameKey = "audio/headphonesName";
 constexpr const char *kHeadphoneIdKey = "audio/headphonesId";
@@ -114,7 +115,11 @@ QToolButton *squareButton(const QString &text, const QString &iconName, const ch
 // 페이더 옆 dB 눈금 (obs_fader 로그 눈금과 같은 위치)
 class FaderTicks : public QWidget {
 public:
-	explicit FaderTicks(QWidget *parent) : QWidget(parent), fader_(obs_fader_create(OBS_FADER_LOG))
+	// mirrored: 페이더 오른쪽에 붙는 눈금 (긴 선이 왼쪽에서 시작)
+	FaderTicks(bool mirrored, QWidget *parent)
+		: QWidget(parent),
+		  mirrored_(mirrored),
+		  fader_(obs_fader_create(OBS_FADER_LOG))
 	{
 		setFixedWidth(7);
 		setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -127,16 +132,22 @@ protected:
 		QPainter p(this);
 		// 슬라이더 손잡이 반 높이만큼 위아래 여백 (QSlider#Fader 손잡이 12px)
 		const double top = 6.0, bottom = height() - 6.0;
+		// vMix처럼 촘촘한 짧은 눈금 + 주요 dB 위치는 긴 눈금
+		auto tick = [&](double y, double len, const QColor &c) {
+			p.fillRect(QRectF(mirrored_ ? 0.0 : width() - len, y, len, 1.0), c);
+		};
+		for (int i = 0; i <= 24; ++i)
+			tick(top + (bottom - top) * i / 24.0, 2.0, QColor(0x3e, 0x3e, 0x3e));
 		for (float db : {0.0f, -5.0f, -10.0f, -15.0f, -20.0f, -30.0f, -40.0f, -60.0f}) {
 			obs_fader_set_db(fader_, db);
 			const double y = bottom - (bottom - top) * double(obs_fader_get_deflection(fader_));
-			p.fillRect(QRectF(db == 0.0f ? 0.0 : 2.0, y, db == 0.0f ? 7.0 : 5.0, 1.0),
-				   db == 0.0f ? QColor(0xd0, 0xd0, 0xd0) : QColor(0x6a, 0x6a, 0x6a));
+			tick(y, db == 0.0f ? 7.0 : 4.0, db == 0.0f ? QColor(0xd0, 0xd0, 0xd0) : QColor(0x74, 0x74, 0x74));
 		}
-		p.fillRect(QRectF(0, bottom, 7.0, 1.0), QColor(0x6a, 0x6a, 0x6a));
+		tick(bottom, 4.0, QColor(0x74, 0x74, 0x74));
 	}
 
 private:
+	bool mirrored_ = false;
 	obs_fader_t *fader_;
 };
 
@@ -145,21 +156,23 @@ QHBoxLayout *faderBlock(QWidget *parent, QSlider *&fader, LevelMeter *&level)
 {
 	auto *body = new QHBoxLayout();
 	body->setSpacing(1);
-	body->addWidget(new FaderTicks(parent));
+	body->addWidget(new FaderTicks(false, parent));
 	fader = makeFader(parent);
 	body->addWidget(fader);
+	body->addWidget(new FaderTicks(true, parent));
+	body->addSpacing(1);
 	level = new LevelMeter(Qt::Vertical, parent);
-	level->setFixedWidth(9);
+	level->setFixedWidth(7);
 	body->addWidget(level);
 	return body;
 }
 
-// 세로 띠 (vMix OUTPUTS / INPUTS): 글자를 위에서 아래로 한 자씩
+// 세로 띠 (vMix OUTPUTS / INPUTS): 글자를 왼쪽으로 90도 돌려 아래에서 위로 읽는다
 class SideLabel : public QWidget {
 public:
 	SideLabel(const QString &text, QWidget *parent) : QWidget(parent), text_(text)
 	{
-		setFixedWidth(18);
+		setFixedWidth(16);
 		setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
 	}
 
@@ -169,21 +182,62 @@ protected:
 		QPainter p(this);
 		p.fillRect(rect(), QColor(0x1d, 0x5f, 0xa8));
 		QFont f = font();
-		f.setPixelSize(11);
+		f.setPixelSize(12);
 		f.setBold(true);
+		f.setLetterSpacing(QFont::AbsoluteSpacing, 3);
 		p.setFont(f);
 		p.setPen(QColor(0xf0, 0xf4, 0xfa));
-		const int lineH = 14;
-		int y = (height() - lineH * int(text_.size())) / 2;
-		for (const QChar c : text_) {
-			p.drawText(QRect(0, y, width(), lineH), Qt::AlignCenter, QString(c));
-			y += lineH;
-		}
+		p.translate(0, height());
+		p.rotate(-90);
+		p.drawText(QRect(0, 0, height(), width()), Qt::AlignCenter, text_);
 	}
 
 private:
 	QString text_;
 };
+
+// 좌우 균형 슬라이더 (vMix: 이름 아래 작은 가로 막대). 두 번 누르면 가운데로
+constexpr int kPanSteps = 100;
+constexpr int kPanRowHeight = 14;
+constexpr int kBottomRowHeight = 22;
+
+class PanSlider : public QSlider {
+public:
+	explicit PanSlider(QWidget *parent) : QSlider(Qt::Horizontal, parent)
+	{
+		setObjectName(QStringLiteral("Pan"));
+		setRange(0, kPanSteps);
+		setPageStep(10);
+		setValue(kPanSteps / 2);
+		setFixedHeight(kPanRowHeight);
+		setFocusPolicy(Qt::NoFocus);
+	}
+
+protected:
+	void mouseDoubleClickEvent(QMouseEvent *) override { setValue(kPanSteps / 2); }
+};
+
+QString panText(int v)
+{
+	const int d = v - kPanSteps / 2;
+	if (d == 0)
+		return QStringLiteral("좌우 균형: 가운데 (두 번 누르면 가운데로)");
+	return QStringLiteral("좌우 균형: %1 %2 (두 번 누르면 가운데로)")
+		.arg(d < 0 ? QStringLiteral("왼쪽") : QStringLiteral("오른쪽"))
+		.arg(std::abs(d) * 2);
+}
+
+// 페이더 아래 한 줄 (M·A·B 또는 헤드폰). 모든 스트립이 같은 높이라 페이더 길이가 맞는다
+QHBoxLayout *bottomRow(QVBoxLayout *strip, QWidget *parent)
+{
+	auto *row = new QWidget(parent);
+	row->setFixedHeight(kBottomRowHeight);
+	auto *l = new QHBoxLayout(row);
+	l->setContentsMargins(4, 0, 4, 0);
+	l->setSpacing(2);
+	strip->addWidget(row);
+	return l;
+}
 
 } // namespace
 
@@ -210,6 +264,12 @@ public:
 		name_->setFixedHeight(18);
 		l->addWidget(name_);
 
+		auto *panRow = new QHBoxLayout();
+		panRow->setContentsMargins(8, 0, 8, 0);
+		pan_ = new PanSlider(this);
+		panRow->addWidget(pan_);
+		l->addLayout(panRow);
+
 		// 왼쪽 버튼 열 + 페이더·미터
 		auto *body = new QHBoxLayout();
 		body->setContentsMargins(4, 0, 4, 0);
@@ -232,14 +292,7 @@ public:
 		body->addLayout(faderBlock(this, fader_, level_), 1);
 		l->addLayout(body, 1);
 
-		db_ = new QLabel(this);
-		db_->setObjectName(QStringLiteral("StripDb"));
-		db_->setAlignment(Qt::AlignCenter);
-		l->addWidget(db_);
-
-		auto *bl = new QHBoxLayout();
-		bl->setContentsMargins(4, 0, 4, 0);
-		bl->setSpacing(2);
+		auto *bl = bottomRow(l, this);
 		const struct {
 			uint32_t bus;
 			const char *text;
@@ -257,10 +310,13 @@ public:
 			const uint32_t bus = buses[i].bus;
 			connect(b, &QPushButton::toggled, this, [this, bus](bool on) { studio_.setInputBus(input_, bus, on); });
 		}
-		l->addLayout(bl);
 
 		connect(fader_, &QSlider::valueChanged, this, [this](int v) {
 			studio_.setInputVolume(input_, scale_.mulFromSlider(v));
+		});
+		connect(pan_, &QSlider::valueChanged, this, [this](int v) {
+			pan_->setToolTip(panText(v));
+			studio_.setInputBalance(input_, float(v) / kPanSteps);
 		});
 		connect(gear, &QToolButton::clicked, panel, [panel, input]() { emit panel->inputSettingsRequested(input); });
 		connect(afv_, &QToolButton::toggled, this, [this](bool on) { studio_.setInputAfv(input_, on); });
@@ -281,10 +337,11 @@ public:
 		name_->setText(name_->fontMetrics().elidedText(full, Qt::ElideRight, kStripWidth - 8));
 		name_->setToolTip(full);
 
-		const QSignalBlocker b1(fader_), b2(afv_), b3(audio_), b4(solo_);
+		const QSignalBlocker b1(fader_), b2(afv_), b3(audio_), b4(solo_), b5(pan_);
 		fader_->setValue(scale_.sliderFromMul(input_->volume()));
 		fader_->setToolTip(QStringLiteral("볼륨 %1").arg(dbText(input_->volume())));
-		db_->setText(dbText(input_->volume()));
+		pan_->setValue(int(std::lround(input_->balance() * kPanSteps)));
+		pan_->setToolTip(panText(pan_->value()));
 		afv_->setChecked(input_->isAfv());
 		audio_->setChecked(!input_->isMuted());
 		audio_->setIcon(theme::icon(input_->isMuted() ? QStringLiteral("speaker-mute") : QStringLiteral("speaker"),
@@ -320,7 +377,7 @@ private:
 	QLabel *name_ = nullptr;
 	LevelMeter *level_ = nullptr;
 	QSlider *fader_ = nullptr;
-	QLabel *db_ = nullptr;
+	QSlider *pan_ = nullptr;
 	QToolButton *afv_ = nullptr;
 	QToolButton *audio_ = nullptr;
 	QToolButton *solo_ = nullptr;
@@ -338,7 +395,7 @@ public:
 		setObjectName(QStringLiteral("MixerStrip"));
 		setProperty("bus", true);
 		setAttribute(Qt::WA_StyledBackground);
-		setFixedWidth(bus == 0 ? kBusStripWidth + 26 : kBusStripWidth);
+		setFixedWidth(bus == 0 ? kBusStripWidth + 28 : kBusStripWidth);
 
 		auto *l = new QVBoxLayout(this);
 		l->setContentsMargins(0, 0, 0, 4);
@@ -349,7 +406,9 @@ public:
 		name->setProperty("master", bus == 0);
 		name->setAlignment(Qt::AlignCenter);
 		name->setFixedHeight(18);
+		name->setToolTip(QStringLiteral("녹화·송출에서 오디오 트랙 %1로 나갑니다").arg(bus + 1));
 		l->addWidget(name);
+		l->addSpacing(kPanRowHeight); // 입력 스트립의 좌우 균형 줄 자리 (페이더 높이 맞춤)
 
 		auto *body = new QHBoxLayout();
 		body->setContentsMargins(4, 0, 4, 0);
@@ -361,18 +420,7 @@ public:
 		}
 		body->addLayout(faderBlock(this, fader_, level_), 1);
 		l->addLayout(body, 1);
-
-		db_ = new QLabel(this);
-		db_->setObjectName(QStringLiteral("StripDb"));
-		db_->setAlignment(Qt::AlignCenter);
-		l->addWidget(db_);
-
-		auto *track = new QLabel(QStringLiteral("트랙 %1").arg(bus + 1), this);
-		track->setObjectName(QStringLiteral("StripTrack"));
-		track->setAlignment(Qt::AlignCenter);
-		track->setFixedHeight(22);
-		track->setToolTip(QStringLiteral("녹화·송출에서 오디오 트랙 %1로 나갑니다").arg(bus + 1));
-		l->addWidget(track);
+		bottom_ = bottomRow(l, this);
 
 		connect(fader_, &QSlider::valueChanged, this,
 			[this](int v) { studio_.setMasterVolume(scale_.mulFromSlider(v)); });
@@ -390,6 +438,12 @@ public:
 		if (column_)
 			column_->addStretch(1);
 	}
+	// 아래 줄에 버튼 넣기 (MASTER: 헤드폰)
+	void addBottomButton(QToolButton *b)
+	{
+		bottom_->addWidget(b);
+		bottom_->addStretch(1);
+	}
 
 	void refresh()
 	{
@@ -398,9 +452,8 @@ public:
 		const float mul = master ? studio_.audio().masterVolume() : 1.0f;
 		fader_->setValue(scale_.sliderFromMul(mul));
 		fader_->setEnabled(master);
-		fader_->setToolTip(master ? QStringLiteral("마스터 볼륨 (모든 입력 볼륨에 곱해짐)")
+		fader_->setToolTip(master ? QStringLiteral("마스터 볼륨 %1 (모든 입력 볼륨에 곱해짐)").arg(dbText(mul))
 					  : QStringLiteral("버스 볼륨 조절은 아직 지원하지 않습니다 (레벨 표시만)"));
-		db_->setText(master ? dbText(mul) : QStringLiteral("—"));
 	}
 
 	void tick()
@@ -415,9 +468,9 @@ private:
 	FaderScale scale_;
 	int bus_ = 0;
 	QVBoxLayout *column_ = nullptr;
+	QHBoxLayout *bottom_ = nullptr;
 	LevelMeter *level_ = nullptr;
 	QSlider *fader_ = nullptr;
-	QLabel *db_ = nullptr;
 };
 
 // ---------------------------------------------------------------- 패널
@@ -486,8 +539,8 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	auto *hpMenu = new QMenu(headphones_);
 	connect(hpMenu, &QMenu::aboutToShow, this, [this, hpMenu]() { fillHeadphonesMenu(hpMenu); });
 	headphones_->setMenu(hpMenu);
-	buses_[0]->addColumnButton(headphones_);
 	buses_[0]->finishColumn();
+	buses_[0]->addBottomButton(headphones_);
 
 	mixer->addSpacing(4);
 	mixer->addWidget(new SideLabel(QStringLiteral("입력"), mixerPage));
