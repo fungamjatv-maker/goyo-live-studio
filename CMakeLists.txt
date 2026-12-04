@@ -32,8 +32,8 @@ add_library(goyo-core STATIC
   src/core/AudioMeter.h
   src/core/BrowserPlayer.cpp
   src/core/BrowserPlayer.h
-  src/core/ChannelFilter.cpp
-  src/core/ChannelFilter.h
+  src/core/InputAudio.cpp
+  src/core/InputAudio.h
   src/core/Input.cpp
   src/core/Input.h
   src/core/ExternalOutputs.cpp
@@ -98,6 +98,8 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   resources/goyo.qrc
   src/main.cpp
   src/ui/AudioMixerPanel.cpp
+  src/ui/AudioSettingsDialog.cpp
+  src/ui/AudioSettingsDialog.h
   src/ui/ChannelList.cpp
   src/ui/ChannelList.h
   src/ui/OutputDialogs.cpp

@@ -3,6 +3,7 @@
 
 #include "core/Studio.h"
 #include "ui/AudioMixerPanel.h"
+#include "ui/AudioSettingsDialog.h"
 #include "core/Logging.h"
 #include "core/Performance.h"
 #include "ui/BottomToolbar.h"
@@ -285,9 +286,13 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	studio_->onInputRemoving = [this](core::Input *in) {
 		inputs_->dropInput(in);
 		mixer_->dropInput(in);
+		if (audioDialog_ && audioDialog_->input() == in)
+			delete audioDialog_.data();
 	};
 	studio_->onAudioChanged = [this]() {
 		mixer_->refresh();
+		if (audioDialog_)
+			audioDialog_->refresh();
 		inputs_->refreshStates();
 		preview_->refreshAudio();
 		program_->refreshAudio();
@@ -363,6 +368,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(preview_, &MonitorPanel::settingsRequested, this, &MainWindow::editInput);
 	connect(program_, &MonitorPanel::settingsRequested, this, &MainWindow::editInput);
 	connect(mixer_, &AudioMixerPanel::inputSettingsRequested, this, &MainWindow::editInput);
+	connect(mixer_, &AudioMixerPanel::inputAudioRequested, this, &MainWindow::editInputAudio);
 	connect(mixer_, &AudioMixerPanel::detachRequested, this, [this](bool on) { setMixerDetached(on); });
 	connect(inputs_, &InputPanel::detachRequested, this, [this](bool on) { setInputsDetached(on); });
 	connect(mixer_, &AudioMixerPanel::audioSettingsRequested, this, [this](const QPoint &pos) {
@@ -1001,6 +1007,34 @@ void MainWindow::editInput(core::Input *input)
 	PropertiesDialog dlg(*studio_, input, this);
 	if (dlg.exec() == QDialog::Accepted)
 		setModified(true);
+}
+
+void MainWindow::editInputAudio(core::Input *input)
+{
+	if (!input || !input->hasAudio())
+		return;
+	// 다른 입력의 창이 열려 있으면 닫고 새로 연다 (vMix도 입력마다 창 하나)
+	if (audioDialog_ && audioDialog_->input() != input)
+		delete audioDialog_.data();
+	if (!audioDialog_) {
+		audioDialog_ = new AudioSettingsDialog(*studio_, input, this);
+		audioDialog_->resize(900, 470);
+	}
+	audioDialog_->show();
+	audioDialog_->raise();
+	audioDialog_->activateWindow();
+}
+
+void MainWindow::openAudioSettingsForTest(int tab)
+{
+	for (const auto &in : studio_->inputs()) {
+		if (!in->hasAudio())
+			continue;
+		editInputAudio(in.get());
+		if (audioDialog_)
+			audioDialog_->showTab(tab);
+		return;
+	}
 }
 
 void MainWindow::removeInput(core::Input *input)

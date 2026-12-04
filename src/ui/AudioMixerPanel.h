@@ -72,6 +72,8 @@ signals:
 	void outputsEdited();
 	// 입력 스트립의 설정 버튼
 	void inputSettingsRequested(core::Input *input);
+	// 입력 스트립 톱니: 그 입력의 오디오 설정 창 열기
+	void inputAudioRequested(core::Input *input);
 	// MASTER 스트립의 설정 버튼 (오디오 메뉴를 띄울 화면 좌표)
 	void audioSettingsRequested(const QPoint &globalPos);
 	// 핀 버튼: true = 떼어 내기, false = 제자리로

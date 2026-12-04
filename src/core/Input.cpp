@@ -2,10 +2,12 @@
 #include "core/Input.h"
 
 #include "core/BrowserPlayer.h"
+#include "core/InputAudio.h"
 #include "core/SyncTestSource.h"
 #include "core/TitleTemplate.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace goyo::core {
@@ -193,6 +195,19 @@ Input::Input(int number, std::string name, Kind kind, obs_source_t *content)
 	// vMix처럼 새 입력은 MASTER 버스에만 보낸다 (libobs 기본값은 모든 트랙).
 	// 내용 소스는 트랙 1(MASTER)에만 섞는다. BUS A·B는 AudioMixer의 보내기 소스가 맡는다 (D-037)
 	obs_source_set_audio_mixers(content_, buses_ & BusMaster);
+	// 오디오 설정 창의 처리 (D-055): 앞·뒤 필터. 나중에 붙는 필터(싱크 보정 등)는 그 뒤에 온다
+	if (hasAudio()) {
+		preFilter_ = input_audio::createPre();
+		postFilter_ = input_audio::createPost();
+		if (preFilter_ && postFilter_) {
+			obs_source_filter_add(content_, preFilter_);
+			obs_source_filter_add(content_, postFilter_);
+		} else {
+			blog(LOG_WARNING, "[audio] 입력 오디오 필터를 만들지 못함: %s", name_.c_str());
+			preFilter_ = nullptr;
+			postFilter_ = nullptr;
+		}
+	}
 	scene_ = obs_scene_create_private(name_.c_str());
 	item_ = obs_scene_add(scene_, content_);
 	placeContent();
@@ -203,8 +218,9 @@ Input::Input(int number, std::string name, Kind kind, obs_source_t *content)
 
 Input::~Input()
 {
-	if (channelFilter_)
-		obs_source_filter_remove(content_, channelFilter_);
+	for (obs_source_t *f : {preFilter_.Get(), postFilter_.Get()})
+		if (f)
+			obs_source_filter_remove(content_, f);
 	obs_source_dec_showing(source());
 	// 장면이 해제되면 장면 항목이 가진 내용 소스 참조도 해제된다. 내 참조는 content_가 해제
 	obs_scene_release(scene_);
@@ -305,53 +321,61 @@ obs_properties_t *Input::properties() const
 	return obs_source_properties(content_);
 }
 
-void Input::setChannelMode(ChannelMode mode)
+void Input::setAudioOptions(const AudioOptions &o)
 {
-	channelMode_ = mode;
-	if (mode == ChannelMode::Stereo) {
-		if (channelFilter_) {
-			obs_source_filter_remove(content_, channelFilter_);
-			channelFilter_ = nullptr;
-		}
-		return;
+	audio_ = o;
+	audio_.gainDb = std::clamp(o.gainDb, 0.0f, AudioOptions::kMaxGainDb);
+	audio_.delayMs = std::clamp(o.delayMs, 0, AudioOptions::kMaxDelayMs);
+	for (int c = 0; c < 2; ++c)
+		audio_.channelGain[c] = std::clamp(o.channelGain[c], 0.0f, 1.0f);
+	for (float &g : audio_.busGain)
+		g = std::clamp(g, 0.0f, 1.0f);
+	audio_.headphones = std::clamp(o.headphones, 0.0f, 1.0f);
+	if (auto *pre = input_audio::preOf(preFilter_)) {
+		pre->channelGain[0].store(audio_.channelGain[0]);
+		pre->channelGain[1].store(audio_.channelGain[1]);
+		pre->channel.store(int(audio_.channel));
 	}
-	if (!channelFilter_) {
-		channelFilter_ = channel_filter::create();
-		if (!channelFilter_) {
-			blog(LOG_WARNING, "[audio] 오디오 채널 필터를 만들지 못함: %s", name_.c_str());
-			return;
-		}
-		obs_source_filter_add(content_, channelFilter_);
+	if (auto *post = input_audio::postOf(postFilter_)) {
+		post->gain.store(std::pow(10.0f, audio_.gainDb / 20.0f));
+		post->autoGain.store(audio_.autoGain);
 	}
-	if (channel_filter::State *st = channel_filter::stateOf(channelFilter_)) {
-		st->gain[0].store(channelGain_[0]);
-		st->gain[1].store(channelGain_[1]);
-		st->mode.store(int(mode));
-	}
+	applyVolume();
 }
 
-void Input::setChannelGain(int ch, float mul)
+namespace {
+float toDb(float mul)
 {
-	ch &= 1;
-	channelGain_[ch] = std::clamp(mul, 0.0f, 1.0f);
-	if (channel_filter::State *st = channel_filter::stateOf(channelFilter_))
-		st->gain[ch].store(channelGain_[ch]);
+	return mul > 0.0f ? std::max(obs_mul_to_db(mul), Input::kSilenceDb) : Input::kSilenceDb;
+}
+} // namespace
+
+void Input::takeInputPeaks(float &leftDb, float &rightDb)
+{
+	auto *pre = input_audio::preOf(preFilter_);
+	leftDb = toDb(pre ? input_audio::takePeak(pre->inPeak[0]) : 0.0f);
+	rightDb = toDb(pre ? input_audio::takePeak(pre->inPeak[1]) : 0.0f);
 }
 
-void Input::takeChannelPeaks(float &leftDb, float &rightDb)
+void Input::takeOutputPeaks(float &leftDb, float &rightDb)
 {
-	static constexpr float kSilenceDb = -100.0f;
-	float peaks[2] = {0.0f, 0.0f};
-	if (channel_filter::State *st = channel_filter::stateOf(channelFilter_))
-		for (int c = 0; c < 2; ++c)
-			peaks[c] = st->peak[c].exchange(0.0f, std::memory_order_relaxed);
-	const float fader = isMuted() ? 0.0f : fader_;
-	auto toDb = [fader](float p) {
-		const float v = p * fader;
-		return v > 0.0f ? std::max(obs_mul_to_db(v), kSilenceDb) : kSilenceDb;
-	};
-	leftDb = toDb(peaks[0]);
-	rightDb = toDb(peaks[1]);
+	auto *post = input_audio::postOf(postFilter_);
+	leftDb = toDb(post ? input_audio::takePeak(post->outPeak[0]) : 0.0f);
+	rightDb = toDb(post ? input_audio::takePeak(post->outPeak[1]) : 0.0f);
+}
+
+void Input::takeChannelPeaks(int reader, float &leftDb, float &rightDb, bool withFader)
+{
+	auto *pre = input_audio::preOf(preFilter_);
+	const float f = withFader ? (isMuted() ? 0.0f : fader_) : 1.0f;
+	leftDb = toDb(pre ? input_audio::takePeak(pre->channelPeak[reader & 1][0]) * f : 0.0f);
+	rightDb = toDb(pre ? input_audio::takePeak(pre->channelPeak[reader & 1][1]) * f : 0.0f);
+}
+
+float Input::autoGainDb() const
+{
+	auto *post = input_audio::postOf(postFilter_);
+	return post ? post->agcDb.load(std::memory_order_relaxed) : 0.0f;
 }
 
 bool Input::isMedia() const
@@ -423,7 +447,13 @@ int64_t Input::mediaDurationMs() const
 void Input::setVolume(float mul)
 {
 	fader_ = mul < 0.0f ? 0.0f : mul;
-	obs_source_set_volume(content_, fader_ * outputGain_);
+	applyVolume();
+}
+
+void Input::applyVolume()
+{
+	// MASTER로 가는 소리 = 입력 페이더 × 버스 믹서 M × 마스터 (BUS A·B·헤드폰은 AudioMixer 보내기가 따로)
+	obs_source_set_volume(content_, fader_ * audio_.busGain[0] * outputGain_);
 }
 
 float Input::balance() const
@@ -439,7 +469,7 @@ void Input::setBalance(float balance)
 void Input::setOutputGain(float mul)
 {
 	outputGain_ = mul < 0.0f ? 0.0f : mul;
-	obs_source_set_volume(content_, fader_ * outputGain_);
+	applyVolume();
 }
 
 void Input::setBuses(uint32_t buses)

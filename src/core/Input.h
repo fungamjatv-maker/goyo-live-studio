@@ -5,7 +5,7 @@
 // 모든 공개 함수는 UI(메인) 스레드에서 호출해야 한다.
 #pragma once
 
-#include "core/ChannelFilter.h"
+#include "core/InputAudio.h"
 
 #include <obs.hpp>
 
@@ -112,14 +112,21 @@ public:
 	void setSolo(bool solo) { solo_ = solo; }
 	// 오디오가 있는 입력인지 (색상·이미지 등은 false)
 	bool hasAudio() const;
-	// ---- 오디오 채널 (vMix 입력 오디오 설정 "Channel", D-054) ----
-	ChannelMode channelMode() const { return channelMode_; }
-	void setChannelMode(ChannelMode mode);
-	// 좌우 따로일 때 채널별 볼륨 (ch 0 = L, 1 = R, 배율 0.0 ~ 1.0)
-	float channelGain(int ch) const { return channelGain_[ch & 1]; }
-	void setChannelGain(int ch, float mul);
-	// 좌우 따로 미터: 마지막 읽은 뒤의 채널별 최대 피크 (dBFS, 채널 볼륨·입력 페이더 뒤, 음소거면 무음)
-	void takeChannelPeaks(float &leftDb, float &rightDb);
+	// ---- 오디오 설정 창 (vMix 입력 "Audio Settings", D-054·D-055) ----
+	// UI는 Studio::setInputAudioOptions로 바꾼다 (믹서·보내기·지연이 함께 갱신됨)
+	const AudioOptions &audioOptions() const { return audio_; }
+	void setAudioOptions(const AudioOptions &options);
+	ChannelMode channelMode() const { return audio_.channel; }
+	float channelGain(int ch) const { return audio_.channelGain[ch & 1]; }
+	// 미터 (dBFS). 마지막 읽은 뒤의 최대 피크. 다른 곳에서 함께 읽지 않도록 오디오 설정 창·믹서가 각자 하나씩만 쓴다
+	//  처리 전(Pre), 처리 후(Post, 페이더 앞), 채널 믹서 L·R (채널 볼륨 뒤)
+	void takeInputPeaks(float &leftDb, float &rightDb);
+	void takeOutputPeaks(float &leftDb, float &rightDb);
+	// reader: 0 = 믹서 스트립, 1 = 오디오 설정 창
+	void takeChannelPeaks(int reader, float &leftDb, float &rightDb, bool withFader);
+	// 자동 게인이 지금 더하는 dB
+	float autoGainDb() const;
+	static constexpr float kSilenceDb = -100.0f;
 	// 종류별 기본 AFV (오디오 장치 입력은 꺼짐, 나머지는 켜짐)
 	static bool defaultAfv(Kind kind) { return kind != Kind::Audio; }
 
@@ -168,9 +175,10 @@ private:
 	uint32_t buses_ = BusMaster;
 	bool solo_ = false;
 	bool keyboard_ = false;
-	ChannelMode channelMode_ = ChannelMode::Stereo;
-	float channelGain_[2] = {1.0f, 1.0f};
-	OBSSourceAutoRelease channelFilter_; // 스테레오가 아닐 때만 내용 소스에 붙임 (소유)
+	void applyVolume();
+	AudioOptions audio_;
+	OBSSourceAutoRelease preFilter_;  // 내용 소스 맨 앞 (소유)
+	OBSSourceAutoRelease postFilter_; // 내용 소스 맨 뒤 쪽 (소유)
 	OBSSourceAutoRelease content_; // 생성 시 받은 참조 1개를 소유
 	obs_scene_t *scene_ = nullptr;  // 소유 (소멸자에서 obs_scene_release)
 	obs_sceneitem_t *item_ = nullptr; // 장면이 소유 (빌린 포인터)

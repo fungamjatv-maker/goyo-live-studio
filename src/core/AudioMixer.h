@@ -96,6 +96,7 @@ private:
 	struct BusSend;
 	static void sendAudio(void *param, obs_source_t *source, const struct audio_data *data, bool muted);
 	void addSends(Input *input);
+	void applyDelay(Input *input);
 	void removeSends(Input *input);
 	// 보내기 볼륨·열림(버스 버튼) 다시 맞추기
 	void syncSends(Input *input);

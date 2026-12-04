@@ -413,32 +413,9 @@ public:
 			pan_->setToolTip(panText(v));
 			studio_.setInputBalance(input_, float(v) / kPanSteps);
 		});
-		// vMix 설정 단추: 오디오 채널 고르기 + 입력 설정
-		{
-			auto *menu = new QMenu(gear);
-			auto *channels = menu->addMenu(QStringLiteral("오디오 채널"));
-			auto *group = new QActionGroup(channels);
-			const std::pair<QString, core::ChannelMode> modes[] = {
-				{QStringLiteral("스테레오"), core::ChannelMode::Stereo},
-				{QStringLiteral("왼쪽만 (모노)"), core::ChannelMode::MonoLeft},
-				{QStringLiteral("오른쪽만 (모노)"), core::ChannelMode::MonoRight},
-				{QStringLiteral("좌우 따로 조정 (마이크 2개)"), core::ChannelMode::SeparateMono},
-			};
-			for (const auto &[label, mode] : modes) {
-				QAction *a = channels->addAction(label);
-				a->setCheckable(true);
-				group->addAction(a);
-				modeActions_.push_back({a, mode});
-				const core::ChannelMode m = mode;
-				connect(a, &QAction::triggered, this, [this, m]() { studio_.setInputChannelMode(input_, m); });
-			}
-			menu->addSeparator();
-			menu->addAction(QStringLiteral("입력 설정…"), this,
-					[panel, input]() { emit panel->inputSettingsRequested(input); });
-			gear->setMenu(menu);
-			gear->setPopupMode(QToolButton::InstantPopup);
-			gear->setToolTip(QStringLiteral("오디오 채널 · 입력 설정"));
-		}
+		// vMix처럼 톱니 단추는 이 입력의 오디오 설정 창을 연다 (D-055)
+		gear->setToolTip(QStringLiteral("오디오 설정 (채널 · 게인 · L·R · 버스 · 지연)"));
+		connect(gear, &QToolButton::clicked, this, [panel, input]() { emit panel->inputAudioRequested(input); });
 		connect(afv_, &QToolButton::toggled, this, [this](bool on) { studio_.setInputAfv(input_, on); });
 		connect(audio_, &QToolButton::toggled, this, [this](bool on) { studio_.setInputMuted(input_, !on); });
 		connect(solo_, &QToolButton::toggled, this, [this](bool on) { studio_.setInputSolo(input_, on); });
@@ -477,8 +454,6 @@ public:
 			stereoBlock_->setHidden(separate);
 		if (separateBlock_->isHidden() == separate)
 			separateBlock_->setHidden(!separate);
-		for (auto &[a, m] : modeActions_)
-			a->setChecked(m == mode);
 		static const char *chName[2] = {"L (왼쪽 마이크)", "R (오른쪽 마이크)"};
 		for (int c = 0; c < 2; ++c) {
 			const QSignalBlocker bc(chFader_[c]);
@@ -518,7 +493,7 @@ public:
 		meter_.takePeaks(l, r);
 		level_->setLevels(l, r);
 		if (input_->channelMode() == core::ChannelMode::SeparateMono) {
-			input_->takeChannelPeaks(l, r);
+			input_->takeChannelPeaks(0, l, r, true);
 			chLevel_[0]->setLevels(l, l);
 			chLevel_[1]->setLevels(r, r);
 		}
@@ -541,7 +516,6 @@ private:
 	QWidget *separateBlock_ = nullptr;
 	QSlider *chFader_[2] = {};
 	LevelMeter *chLevel_[2] = {};
-	std::vector<std::pair<QAction *, core::ChannelMode>> modeActions_;
 };
 
 // ---------------------------------------------------------------- 출력 스트립 (MASTER / BUS A / BUS B)
@@ -803,8 +777,9 @@ void AudioMixerPanel::syncInputs()
 {
 	const auto &inputs = studio_.inputs();
 	for (auto it = inputStrips_.begin(); it != inputStrips_.end();) {
+		// 지워졌거나 "믹서에 보이기"를 끈 입력은 스트립을 뺀다
 		const bool alive = std::any_of(inputs.begin(), inputs.end(), [&](const std::unique_ptr<core::Input> &in) {
-			return in.get() == it->first;
+			return in.get() == it->first && in->audioOptions().visibleInMixer;
 		});
 		if (!alive) {
 			delete it->second;
@@ -814,7 +789,7 @@ void AudioMixerPanel::syncInputs()
 		}
 	}
 	for (const auto &in : inputs) {
-		if (!in->hasAudio() || inputStrips_.count(in.get()))
+		if (!in->hasAudio() || !in->audioOptions().visibleInMixer || inputStrips_.count(in.get()))
 			continue;
 		inputStrips_[in.get()] = new MixerStrip(this, studio_, in.get(), strips_);
 	}

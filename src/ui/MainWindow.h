@@ -31,6 +31,7 @@ class Studio;
 namespace goyo::ui {
 
 class AudioMixerPanel;
+class AudioSettingsDialog;
 class BottomToolbar;
 class SoakRunner;
 class StatusBar;
@@ -56,6 +57,8 @@ public:
 	// 시험용 (--record-for): 녹화를 seconds초 한 뒤 멈추고 앱을 종료한다
 	void startRecordingForTest(int seconds);
 	// 시험용: 개별 녹화를 seconds초 하고 파일이 마무리되면 종료 (--iso-for, D-048)
+	// 시험용: 소리가 있는 첫 입력의 오디오 설정 창을 정한 탭으로 연다
+	void openAudioSettingsForTest(int tab);
 	void startIsoForTest(int seconds);
 	// --update-test: dialog = 창을 열어 확인, install = 새 버전을 바로 내려받아 설치, rollback = 이전 버전으로
 	void runUpdateTest(const QString &mode);
@@ -90,6 +93,8 @@ private:
 	std::vector<core::Input *> addFiles(const QStringList &paths);
 	void showAddMenu(const QPoint &globalPos);
 	void editInput(core::Input *input);
+	// 입력 오디오 설정 창 (모달 아님, 한 번에 하나)
+	void editInputAudio(core::Input *input);
 	// ---- 자막 템플릿 (8단계, D-030) ----
 	void editTitle(core::Input *input);
 	void titleButtonClicked();
@@ -194,6 +199,7 @@ private:
 	QString macroShortcutKeys_; // 지금 등록된 단축키 (바뀌었을 때만 다시 등록)
 	int lastRecordState_ = 0;
 	int lastIsoState_ = 0;
+	QPointer<AudioSettingsDialog> audioDialog_;
 	QPointer<ProjectorWindow> externalProjector_; // 외부 출력 버튼이 띄운 프로그램 창
 	QList<QPointer<ProjectorWindow>> projectors_;  // 모든 외부 모니터 창
 

@@ -216,20 +216,25 @@ void Studio::setInputBalance(Input *input, float balance)
 	notifyAudio();
 }
 
-void Studio::setInputChannelMode(Input *input, ChannelMode mode)
+void Studio::setInputAudioOptions(Input *input, const AudioOptions &options)
 {
-	if (!input || input->channelMode() == mode)
+	if (!input)
 		return;
-	input->setChannelMode(mode);
+	const bool visibilityChanged = input->audioOptions().visibleInMixer != options.visibleInMixer;
+	input->setAudioOptions(options);
+	audio_->apply(input); // 지연·보내기·헤드폰
 	notifyAudio();
+	if (visibilityChanged)
+		notifyInputs(); // 믹서 스트립 보이기/숨기기
 }
 
 void Studio::setInputChannelGain(Input *input, int ch, float mul)
 {
 	if (!input || input->channelGain(ch) == mul)
 		return;
-	input->setChannelGain(ch, mul);
-	notifyAudio();
+	AudioOptions o = input->audioOptions();
+	o.channelGain[ch & 1] = mul;
+	setInputAudioOptions(input, o);
 }
 
 void Studio::setInputMuted(Input *input, bool muted)
@@ -334,9 +339,22 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 		obs_data_set_double(item, "volume", in->volume());
 		obs_data_set_bool(item, "muted", in->isMuted());
 		obs_data_set_double(item, "balance", in->balance());
-		obs_data_set_string(item, "channel", channel_filter::modeKey(in->channelMode()));
-		obs_data_set_double(item, "gain_l", in->channelGain(0));
-		obs_data_set_double(item, "gain_r", in->channelGain(1));
+		{
+			// 오디오 설정 창 (D-055)
+			const AudioOptions &a = in->audioOptions();
+			obs_data_set_string(item, "channel", input_audio::channelKey(a.channel));
+			obs_data_set_double(item, "gain_l", a.channelGain[0]);
+			obs_data_set_double(item, "gain_r", a.channelGain[1]);
+			obs_data_set_double(item, "gain_db", a.gainDb);
+			obs_data_set_bool(item, "auto_gain", a.autoGain);
+			obs_data_set_int(item, "delay_ms", a.delayMs);
+			obs_data_set_double(item, "bus_m_gain", a.busGain[0]);
+			obs_data_set_double(item, "bus_a_gain", a.busGain[1]);
+			obs_data_set_double(item, "bus_b_gain", a.busGain[2]);
+			obs_data_set_double(item, "headphones", a.headphones);
+			obs_data_set_bool(item, "mixer_visible", a.visibleInMixer);
+			obs_data_set_bool(item, "solo_pfl", a.soloPfl);
+		}
 		obs_data_set_bool(item, "afv", in->isAfv());
 		obs_data_set_int(item, "buses", in->buses());
 		OBSDataAutoRelease settings = in->settings();
@@ -507,14 +525,26 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		input->setMuted(obs_data_get_bool(item, "muted"));
 		obs_data_set_default_double(item, "balance", 0.5);
 		input->setBalance(float(obs_data_get_double(item, "balance")));
-		obs_data_set_default_double(item, "gain_l", 1.0);
-		obs_data_set_default_double(item, "gain_r", 1.0);
-		input->setChannelGain(0, float(obs_data_get_double(item, "gain_l")));
-		input->setChannelGain(1, float(obs_data_get_double(item, "gain_r")));
 		{
-			ChannelMode mode = ChannelMode::Stereo;
-			channel_filter::modeFromKey(obs_data_get_string(item, "channel"), mode);
-			input->setChannelMode(mode);
+			AudioOptions a;
+			input_audio::channelFromKey(obs_data_get_string(item, "channel"), a.channel);
+			auto dbl = [&item](const char *key, double def) {
+				obs_data_set_default_double(item, key, def);
+				return float(obs_data_get_double(item, key));
+			};
+			a.channelGain[0] = dbl("gain_l", 1.0);
+			a.channelGain[1] = dbl("gain_r", 1.0);
+			a.gainDb = dbl("gain_db", 0.0);
+			a.autoGain = obs_data_get_bool(item, "auto_gain");
+			a.delayMs = int(obs_data_get_int(item, "delay_ms"));
+			a.busGain[0] = dbl("bus_m_gain", 1.0);
+			a.busGain[1] = dbl("bus_a_gain", 1.0);
+			a.busGain[2] = dbl("bus_b_gain", 1.0);
+			a.headphones = dbl("headphones", 1.0);
+			obs_data_set_default_bool(item, "mixer_visible", true);
+			a.visibleInMixer = obs_data_get_bool(item, "mixer_visible");
+			a.soloPfl = obs_data_get_bool(item, "solo_pfl");
+			input->setAudioOptions(a);
 		}
 		obs_data_set_default_bool(item, "afv", Input::defaultAfv(kind));
 		input->setAfv(obs_data_get_bool(item, "afv"));

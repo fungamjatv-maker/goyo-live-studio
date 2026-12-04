@@ -190,7 +190,7 @@ void AudioMixer::addInput(Input *input)
 	items_[input] = item;
 	input->setOutputGain(masterMuted_ ? 0.0f : master_);
 	OBSDataAutoRelease delaySettings = obs_data_create();
-	obs_data_set_int(delaySettings, "delay_ms", syncOffsetMs_);
+	obs_data_set_int(delaySettings, "delay_ms", syncOffsetMs_ + input->audioOptions().delayMs);
 	OBSSourceAutoRelease delay = obs_source_create_private(kAudioDelayFilterId, "GOYO 싱크 보정", delaySettings);
 	if (delay) {
 		obs_source_filter_add(input->content(), delay);
@@ -223,8 +223,24 @@ void AudioMixer::apply(Input *input)
 		return;
 	// AFV 꺼짐 = 버스 장면에서 보이게(활성) 해서 항상 믹스. 켜짐 = 프로그램·오버레이 경로로만
 	obs_sceneitem_set_visible(it->second, !input->isAfv());
+	applyDelay(input);
 	syncSends(input);
 	updateMonitoring();
+}
+
+void AudioMixer::applyDelay(Input *input)
+{
+	auto d = delays_.find(input);
+	if (d == delays_.end())
+		return;
+	// 싱크 보정(전체) + 이 입력의 지연 (오디오 설정 창 "지연", D-055)
+	const int ms = syncOffsetMs_ + input->audioOptions().delayMs;
+	OBSDataAutoRelease cur = obs_source_get_settings(d->second);
+	if (obs_data_get_int(cur, "delay_ms") == ms)
+		return;
+	OBSDataAutoRelease settings = obs_data_create();
+	obs_data_set_int(settings, "delay_ms", ms);
+	obs_source_update(d->second, settings);
 }
 
 // ---- BUS A·B 보내기 (D-037) ----
@@ -307,7 +323,9 @@ void AudioMixer::syncSends(Input *input)
 		obs_source_set_muted(send->source, (input->buses() & bits[i]) == 0 || input->isMuted());
 		if (send->item)
 			obs_sceneitem_set_visible(send->item, !input->isAfv());
-		obs_source_set_volume(send->source, input->volume() * busVolume_[i + 1]);
+		// 버스 믹서(입력별 A·B 보내는 양, D-055) × 버스 페이더
+		obs_source_set_volume(send->source,
+				      input->volume() * input->audioOptions().busGain[i + 1] * busVolume_[i + 1]);
 	}
 	// 헤드폰 (D-040)
 	if (BusSend *hp = it->second[2].get()) {
@@ -316,14 +334,18 @@ void AudioMixer::syncSends(Input *input)
 			obs_source_set_muted(hp->source, !input->isSolo()); // 입력 음소거는 무시 (AFL)
 			if (hp->item)
 				obs_sceneitem_set_visible(hp->item, !input->isAfv() || input->isSolo());
-			obs_source_set_volume(hp->source, input->volume());
+			// PFL(오디오 설정 창에서 켬): 페이더 앞 소리. AFL: 페이더 뒤
+			const float fader = input->audioOptions().soloPfl ? 1.0f : input->volume();
+			obs_source_set_volume(hp->source, fader * input->audioOptions().headphones);
 		} else {
 			// MASTER와 같은 소리: MASTER 버튼, AFV, 마스터 페이더·음소거를 따른다
 			obs_source_set_muted(hp->source,
 					     (input->buses() & Input::BusMaster) == 0 || masterMuted_ || input->isMuted());
 			if (hp->item)
 				obs_sceneitem_set_visible(hp->item, !input->isAfv());
-			obs_source_set_volume(hp->source, input->volume() * master_);
+			// 입력별 헤드폰 볼륨 (오디오 설정 창 아래 다이얼)
+			obs_source_set_volume(hp->source, input->volume() * input->audioOptions().busGain[0] * master_ *
+								  input->audioOptions().headphones);
 		}
 	}
 }
@@ -396,10 +418,8 @@ void AudioMixer::setMasterMuted(bool muted)
 void AudioMixer::setSyncOffsetMs(int ms)
 {
 	syncOffsetMs_ = std::clamp(ms, 0, 1000);
-	OBSDataAutoRelease settings = obs_data_create();
-	obs_data_set_int(settings, "delay_ms", syncOffsetMs_);
 	for (auto &[input, delay] : delays_)
-		obs_source_update(delay, settings);
+		applyDelay(input);
 	blog(LOG_INFO, "[audio] 싱크 보정: 소리 %+d ms", syncOffsetMs_);
 }
 
