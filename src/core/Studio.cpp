@@ -160,6 +160,7 @@ void Studio::clear()
 	for (const auto &in : inputs_)
 		audio_->forgetInput(in.get());
 	audio_->setMasterVolume(1.0f);
+	audio_->setMasterMuted(false);
 	inputs_.clear();
 	for (auto &label : categoryLabels_)
 		label.clear();
@@ -247,6 +248,14 @@ void Studio::setMasterVolume(float mul)
 	if (audio_->masterVolume() == mul)
 		return;
 	audio_->setMasterVolume(mul);
+	notifyAudio();
+}
+
+void Studio::setMasterMuted(bool muted)
+{
+	if (audio_->isMasterMuted() == muted)
+		return;
+	audio_->setMasterMuted(muted);
 	notifyAudio();
 }
 
@@ -352,6 +361,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 
 	OBSDataAutoRelease audio = obs_data_create();
 	obs_data_set_double(audio, "master_volume", audio_->masterVolume());
+	obs_data_set_bool(audio, "master_muted", audio_->isMasterMuted());
 	obs_data_set_int(audio, "sync_offset_ms", audio_->syncOffsetMs());
 	obs_data_set_obj(root, "audio", audio);
 
@@ -466,6 +476,7 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 	if (audio) {
 		obs_data_set_default_double(audio, "master_volume", 1.0);
 		audio_->setMasterVolume(float(obs_data_get_double(audio, "master_volume")));
+		audio_->setMasterMuted(obs_data_get_bool(audio, "master_muted"));
 		obs_data_set_default_int(audio, "sync_offset_ms", AudioMixer::kDefaultSyncOffsetMs);
 		audio_->setSyncOffsetMs(int(obs_data_get_int(audio, "sync_offset_ms")));
 	}

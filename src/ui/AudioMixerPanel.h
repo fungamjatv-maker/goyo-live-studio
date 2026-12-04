@@ -2,7 +2,7 @@
 // 오른쪽 패널 (vMix 오디오 믹서 배치, D-033): 위 탭(오디오 믹서 · 송출 채널)과 오디오 믹서.
 // [출력] MASTER · BUS A · BUS B 스트립 | [입력] 입력마다 스트립 (가로 스크롤)
 // 입력 스트립: 이름 / 좌우 균형 / 왼쪽 버튼 열(설정·솔로·AFV·소리 켜짐) + 양쪽 눈금 페이더 + L/R 미터 / M·A·B 버스
-// MASTER 스트립: 설정(오디오 메뉴) 버튼, 마스터 페이더, 아래 줄 헤드폰 장치 버튼. BUS A·B는 레벨 표시 (볼륨은 아직 없음)
+// MASTER 스트립: 설정(오디오 메뉴) · i(오디오 상태) · 소리 켜기/끄기 버튼, 마스터 페이더, 아래 줄 헤드폰 장치 버튼. BUS A·B는 레벨 표시 (볼륨은 아직 없음)
 // dB 값은 페이더 툴팁으로 (vMix처럼 글자 없이)
 #pragma once
 
@@ -69,6 +69,9 @@ private:
 	void relayout();
 	void setHeadphones(const QString &name, const QString &id);
 	void updateHeadphonesButton();
+	// MASTER "i": 샘플레이트·채널·마스터·싱크·헤드폰·입력·솔로 상태를 작은 창으로
+	void showAudioInfo(const QPoint &globalPos);
+	QString audioInfoText();
 
 	core::Studio &studio_;
 	QScrollArea *scroll_ = nullptr;

@@ -160,7 +160,7 @@ void AudioMixer::addInput(Input *input)
 	if (!item)
 		return;
 	items_[input] = item;
-	input->setOutputGain(master_);
+	input->setOutputGain(masterMuted_ ? 0.0f : master_);
 	OBSDataAutoRelease delaySettings = obs_data_create();
 	obs_data_set_int(delaySettings, "delay_ms", syncOffsetMs_);
 	OBSSourceAutoRelease delay = obs_source_create_private(kAudioDelayFilterId, "GOYO 싱크 보정", delaySettings);
@@ -221,7 +221,13 @@ void AudioMixer::setMasterVolume(float mul)
 {
 	master_ = std::max(0.0f, mul);
 	for (auto &[input, item] : items_)
-		input->setOutputGain(master_);
+		input->setOutputGain(masterMuted_ ? 0.0f : master_);
+}
+
+void AudioMixer::setMasterMuted(bool muted)
+{
+	masterMuted_ = muted;
+	setMasterVolume(master_);
 }
 
 void AudioMixer::setSyncOffsetMs(int ms)

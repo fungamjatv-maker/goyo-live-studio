@@ -54,6 +54,10 @@ public:
 	void setSyncOffsetMs(int ms);
 	float masterVolume() const { return master_; }
 	void setMasterVolume(float mul);
+	// 마스터 소리 끄기 (vMix MASTER 스피커 버튼). 마스터 볼륨처럼 모든 입력의 출력 배율에 0을 곱한다.
+	// libobs 트랙은 소스 볼륨을 함께 쓰므로 BUS A·B와 헤드폰도 같이 조용해진다 (D-035)
+	bool isMasterMuted() const { return masterMuted_; }
+	void setMasterMuted(bool muted);
 
 	// 헤드폰(모니터링) 장치. id가 비어 있으면 끔
 	struct Device {
@@ -76,6 +80,7 @@ private:
 	std::map<Input *, obs_sceneitem_t *> items_; // 장면 항목은 장면이 소유
 	std::map<Input *, OBSSourceAutoRelease> delays_; // 입력마다 오디오 지연 필터 (소유)
 	float master_ = 1.0f;
+	bool masterMuted_ = false;
 	int syncOffsetMs_ = kDefaultSyncOffsetMs;
 	std::string monitorId_; // 빈 문자열 = 헤드폰 끔
 	std::array<std::array<std::atomic<float>, 2>, kBusCount> peaks_;

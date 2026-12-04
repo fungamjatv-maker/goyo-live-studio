@@ -433,10 +433,22 @@ public:
 		if (column_)
 			column_->addWidget(b);
 	}
-	void finishColumn()
+	void addColumnSpacing(int px)
 	{
 		if (column_)
-			column_->addStretch(1);
+			column_->addSpacing(px);
+	}
+	// MASTER 소리 켜기/끄기 버튼 (vMix: 초록 스피커). 열 맨 아래에 넣는다
+	void finishColumn()
+	{
+		if (!column_)
+			return;
+		mute_ = squareButton(QString(), QStringLiteral("speaker"), "stripAudio",
+				     QStringLiteral("MASTER 소리 켜기/끄기 (초록 = 켜짐)\n끄면 BUS A·B와 헤드폰도 함께 조용해집니다"), this);
+		mute_->setCheckable(true);
+		connect(mute_, &QToolButton::toggled, this, [this](bool on) { studio_.setMasterMuted(!on); });
+		column_->addWidget(mute_);
+		column_->addStretch(1);
 	}
 	// 아래 줄에 버튼 넣기 (MASTER: 헤드폰)
 	void addBottomButton(QToolButton *b)
@@ -452,6 +464,13 @@ public:
 		const float mul = master ? studio_.audio().masterVolume() : 1.0f;
 		fader_->setValue(scale_.sliderFromMul(mul));
 		fader_->setEnabled(master);
+		if (mute_) {
+			const bool muted = studio_.audio().isMasterMuted();
+			const QSignalBlocker bm(mute_);
+			mute_->setChecked(!muted);
+			mute_->setIcon(theme::icon(muted ? QStringLiteral("speaker-mute") : QStringLiteral("speaker"),
+						   QColor(0xf0, 0xf0, 0xf0)));
+		}
 		fader_->setToolTip(master ? QStringLiteral("마스터 볼륨 %1 (모든 입력 볼륨에 곱해짐)").arg(dbText(mul))
 					  : QStringLiteral("버스 볼륨 조절은 아직 지원하지 않습니다 (레벨 표시만)"));
 	}
@@ -469,6 +488,7 @@ private:
 	int bus_ = 0;
 	QVBoxLayout *column_ = nullptr;
 	QHBoxLayout *bottom_ = nullptr;
+	QToolButton *mute_ = nullptr;
 	LevelMeter *level_ = nullptr;
 	QSlider *fader_ = nullptr;
 };
@@ -533,6 +553,12 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	connect(audioGear, &QToolButton::clicked, this,
 		[this, audioGear]() { emit audioSettingsRequested(audioGear->mapToGlobal(QPoint(0, audioGear->height()))); });
 	buses_[0]->addColumnButton(audioGear);
+	buses_[0]->addColumnSpacing(10);
+	auto *info = squareButton(QStringLiteral("i"), QString(), "stripTool", QStringLiteral("오디오 상태 보기"), buses_[0]);
+	info->setObjectName(QStringLiteral("AudioInfo"));
+	connect(info, &QToolButton::clicked, this,
+		[this, info]() { showAudioInfo(info->mapToGlobal(QPoint(info->width() + 4, 0))); });
+	buses_[0]->addColumnButton(info);
 	headphones_ = squareButton(QString(), QStringLiteral("headphones"), "stripTool", QString(), buses_[0]);
 	headphones_->setObjectName(QStringLiteral("Headphones"));
 	headphones_->setPopupMode(QToolButton::InstantPopup);
@@ -644,6 +670,63 @@ void AudioMixerPanel::tick()
 		b->tick();
 	if (emptyHint_->isVisible())
 		emptyHint_->setGeometry(QRect(QPoint(0, 0), scroll_->viewport()->size()));
+}
+
+// ---------------------------------------------------------------- 오디오 상태 (MASTER "i")
+
+QString AudioMixerPanel::audioInfoText()
+{
+	obs_audio_info oai = {};
+	const bool ok = obs_get_audio_info(&oai);
+	const auto &audio = studio_.audio();
+	int count = 0, muted = 0;
+	QStringList solo;
+	for (const auto &in : studio_.inputs()) {
+		if (!in->hasAudio())
+			continue;
+		++count;
+		if (in->isMuted())
+			++muted;
+		if (in->isSolo())
+			solo << QString::fromStdString(in->name());
+	}
+	const bool hp = !audio.monitoringDeviceId().empty();
+	QString speakers = QStringLiteral("-");
+	if (ok)
+		speakers = oai.speakers == SPEAKERS_MONO ? QStringLiteral("모노")
+			   : oai.speakers == SPEAKERS_STEREO ? QStringLiteral("스테레오")
+							     : QStringLiteral("%1채널").arg(int(oai.speakers));
+	const QString row = QStringLiteral("<tr><td style='color:#9a9a9a; padding-right:12px'>%1</td><td>%2</td></tr>");
+	QString html = QStringLiteral("<b>오디오 상태</b><table style='margin-top:6px'>");
+	html += row.arg(QStringLiteral("샘플레이트"), ok ? QStringLiteral("%1 Hz").arg(oai.samples_per_sec) : QStringLiteral("-"));
+	html += row.arg(QStringLiteral("채널"), speakers);
+	html += row.arg(QStringLiteral("MASTER"),
+			audio.isMasterMuted() ? QStringLiteral("<span style='color:#ff6a5e'>꺼짐</span>")
+					      : dbText(audio.masterVolume()));
+	html += row.arg(QStringLiteral("싱크 보정"), QStringLiteral("%1 ms").arg(audio.syncOffsetMs()));
+	html += row.arg(QStringLiteral("헤드폰"), hp ? headphoneName_.toHtmlEscaped() : QStringLiteral("사용 안 함"));
+	html += row.arg(QStringLiteral("오디오 입력"), QStringLiteral("%1개 (꺼짐 %2)").arg(count).arg(muted));
+	html += row.arg(QStringLiteral("솔로"), solo.isEmpty() ? QStringLiteral("없음") : solo.join(QStringLiteral(", ")).toHtmlEscaped());
+	html += row.arg(QStringLiteral("트랙"), QStringLiteral("MASTER 1 · BUS A 2 · BUS B 3"));
+	html += QStringLiteral("</table>");
+	return html;
+}
+
+void AudioMixerPanel::showAudioInfo(const QPoint &globalPos)
+{
+	// 바깥을 누르면 닫히는 작은 창
+	auto *popup = new QFrame(this, Qt::Popup);
+	popup->setObjectName(QStringLiteral("AudioInfoPopup"));
+	popup->setAttribute(Qt::WA_DeleteOnClose);
+	popup->setAttribute(Qt::WA_StyledBackground);
+	auto *l = new QVBoxLayout(popup);
+	l->setContentsMargins(10, 8, 10, 8);
+	auto *label = new QLabel(audioInfoText(), popup);
+	label->setTextFormat(Qt::RichText);
+	l->addWidget(label);
+	popup->adjustSize();
+	popup->move(globalPos);
+	popup->show();
 }
 
 // ---------------------------------------------------------------- 헤드폰
