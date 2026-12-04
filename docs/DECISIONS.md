@@ -728,3 +728,33 @@
 - 시험용 실행 옵션 `--audio-settings-test <탭>`: 소리가 있는 첫 입력의 창을 그 탭으로 연다.
 - 확인 (L 440 Hz · R 1 kHz 시험 음을 녹화해 채널별 피크 측정): R 0.5 → R만 -6.0 dB, 게인 +6 → 둘 다 +6.0 dB,
   M 0.5 → -6.0 dB, 왼쪽만 + L 0.5 → 양쪽 -6.0 dB, 자동 게인은 -46 dBFS(RMS) 입력을 -20 쪽으로 계속 올림.
+
+## D-056 송출 창을 vMix "Streaming" 창처럼 (1차) (2026-12-05)
+- 사용자 지시: 방송 송출도 vMix를 분석해 똑같이. 화면 예시를 보고 "1차부터 만들어".
+- vMix 설명서(help28 Streaming · StreamingSettings · StreamingQuality · StreamingMultipleDestinations ·
+  IndependentStreamControl 등)에서 확인한 구성: 목적지 버튼 1~5, 프로필(추가·삭제), 목적지(플랫폼)·URL·스트림 키,
+  품질 프리셋 + 톱니(비트레이트·인코딩 크기·코덱 H264/HEVC/AV1·프로필·키프레임·지연·CBR), x번 시작/정지,
+  모두 시작/정지, 상태 보기, 방송 송출 버튼 ▾로 하나씩 시작/정지. 오류 난 목적지만 멈추고 나머지는 계속.
+- 따라 하지 않음: FMLE(옛 방식) 관련, 플랫폼 계정 로그인으로 채널 고르기(플랫폼마다 API 등록 필요) → URL + 키로.
+- 1차 구현:
+  - core::Outputs: 목적지 최대 5개, 송출 프로필(목적지 묶음 + 품질, 하나만 쓰임. 추가하면 지금 프로필을 복사하고
+    스트림 키도 새 목적지 ID로 복사, 지우면 키도 지움), 품질 항목 확장(프리셋 key · 비트레이트 · 인코딩 크기 ·
+    코덱 · 키프레임 · 프로필 · CBR), 재접속 횟수.
+  - 인코딩 크기: 출력과 다르면 obs_encoder_set_scaled_size + GPU 크기 조정(BICUBIC). 화면·녹화 크기는 그대로.
+  - 코덱: 이 컴퓨터에 있는 하드웨어 인코더만 보여 준다. Mac은 VideoToolbox H.264/HEVC,
+    Windows는 NVENC·AMF·QSV의 H.264/HEVC/AV1. 코덱을 바꾸면 송출 중이 아닐 때 인코더를 새로 만든다.
+    CBR을 끄면 VideoToolbox는 ABR, 그 밖은 VBR.
+  - 플랫폼 프리셋: YouTube · 치지직 · SOOP · Twitch(Asia Pacific Seoul) · Facebook · 사용자 지정 RTMP · SRT
+    (주소는 plugins/rtmp-services/data/services.json). SRT·RIST는 키 없이 송출할 수 있게.
+  - 품질 프리셋: 1080p 9 Mbps · 1080p 6 · 720p 4.5 · 720p 3 · 480p 1.5 (프레임 수는 출력 그대로).
+  - 화면 (ui/StreamDialogs): 송출 설정 창(모달 아님, 하나만. 목적지 버튼 색 = 송출 중 빨강·재접속 주황·오류 진한 빨강·
+    빈 곳 회색), 품질 창, 상태 창(1초마다 상태·송출 시간·비트레이트·버린 프레임·재접속). 목적지를 바꾸거나
+    시작·닫을 때 고친 내용을 저장. 송출 중인 목적지·품질·프로필은 잠근다.
+  - 방송 송출 ▾ 메뉴: 모두 시작 · 모두 정지 · 목적지별 시작/정지 · 상태 보기 · 송출 설정. 예전 채널 창·송출 설정 창은 없앰.
+- 프로젝트 저장: outputs.stream_profiles[{name, channels[], quality_preset, video_bitrate, audio_bitrate, width, height,
+  codec, keyframe_sec, profile, cbr}], active_stream_profile. 예전 파일(channels + 비트레이트)은 프로필 "기본"으로 읽는다.
+- 시험용 실행 옵션: `--stream-for <초>`, `--stream-ui-for <초>`(송출·상태·품질 창도 띄움).
+  127.0.0.1 목적지에 키가 없으면 시험 키 "test"를 잠깐 넣고 끝나면 지운다.
+- 확인 (로컬 RTMP 두 곳 동시): 720p · 3 Mbps · H.264 Main → 두 곳 모두 1280×720 H.264 Main 약 3.1 Mbps, 키프레임 약 2초.
+  HEVC 4 Mbps → 1920×1080 HEVC Main 약 4.1 Mbps. 버린 프레임 0. 서버가 없는 목적지는 그것만 오류.
+- 2차: 목적지별 다른 품질("1번 품질 같이 쓰기" 끄기), 세로 9:16 자르기, 송출 지연, 영상 소스 고르기.

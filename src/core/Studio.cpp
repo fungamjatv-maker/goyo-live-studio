@@ -436,19 +436,36 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 
 	// 녹화·송출 설정 (스트림 키는 넣지 않는다: 키체인에 채널 ID로 보관)
 	OBSDataAutoRelease outputs = obs_data_create();
-	OBSDataArrayAutoRelease channels = obs_data_array_create();
-	for (const Outputs::Channel &c : outputs_->channels()) {
-		OBSDataAutoRelease item = obs_data_create();
-		obs_data_set_string(item, "id", c.id.c_str());
-		obs_data_set_string(item, "name", c.name.c_str());
-		obs_data_set_string(item, "preset", c.preset.c_str());
-		obs_data_set_string(item, "server", c.server.c_str());
-		obs_data_set_bool(item, "enabled", c.enabled);
-		obs_data_array_push_back(channels, item);
+	// 송출 프로필 (D-056): 프로필마다 목적지와 품질
+	OBSDataArrayAutoRelease profiles = obs_data_array_create();
+	for (const Outputs::Profile &p : outputs_->profilesSnapshot()) {
+		OBSDataAutoRelease prof = obs_data_create();
+		obs_data_set_string(prof, "name", p.name.c_str());
+		OBSDataArrayAutoRelease channels = obs_data_array_create();
+		for (const Outputs::Channel &c : p.channels) {
+			OBSDataAutoRelease item = obs_data_create();
+			obs_data_set_string(item, "id", c.id.c_str());
+			obs_data_set_string(item, "name", c.name.c_str());
+			obs_data_set_string(item, "preset", c.preset.c_str());
+			obs_data_set_string(item, "server", c.server.c_str());
+			obs_data_set_bool(item, "enabled", c.enabled);
+			obs_data_array_push_back(channels, item);
+		}
+		obs_data_set_array(prof, "channels", channels);
+		const Outputs::StreamSettings &q = p.settings;
+		obs_data_set_string(prof, "quality_preset", q.preset.c_str());
+		obs_data_set_int(prof, "video_bitrate", q.videoBitrate);
+		obs_data_set_int(prof, "audio_bitrate", q.audioBitrate);
+		obs_data_set_int(prof, "width", q.width);
+		obs_data_set_int(prof, "height", q.height);
+		obs_data_set_string(prof, "codec", q.codec.c_str());
+		obs_data_set_int(prof, "keyframe_sec", q.keyframeSec);
+		obs_data_set_string(prof, "profile", q.profile.c_str());
+		obs_data_set_bool(prof, "cbr", q.cbr);
+		obs_data_array_push_back(profiles, prof);
 	}
-	obs_data_set_array(outputs, "channels", channels);
-	obs_data_set_int(outputs, "video_bitrate", outputs_->streamSettings().videoBitrate);
-	obs_data_set_int(outputs, "audio_bitrate", outputs_->streamSettings().audioBitrate);
+	obs_data_set_array(outputs, "stream_profiles", profiles);
+	obs_data_set_int(outputs, "active_stream_profile", outputs_->activeProfile());
 	obs_data_set_string(outputs, "record_folder", outputs_->recordSettings().folder.c_str());
 	obs_data_set_string(outputs, "record_format", outputs_->recordSettings().format.c_str());
 	obs_data_set_int(outputs, "record_quality", outputs_->recordSettings().quality);
@@ -581,26 +598,64 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 	// 송출 설정이 없는 파일(4단계 이전)이면 지금 채널을 그대로 둔다
 	OBSDataAutoRelease outputs = obs_data_get_obj(root, "outputs");
 	if (outputs && !outputs_->isStreaming()) {
-		std::vector<Outputs::Channel> list;
-		OBSDataArrayAutoRelease channels = obs_data_get_array(outputs, "channels");
-		for (size_t i = 0; channels && i < obs_data_array_count(channels); ++i) {
-			OBSDataAutoRelease item = obs_data_array_item(channels, i);
-			obs_data_set_default_bool(item, "enabled", true);
-			Outputs::Channel c;
-			c.id = obs_data_get_string(item, "id");
-			c.name = obs_data_get_string(item, "name");
-			c.preset = obs_data_get_string(item, "preset");
-			c.server = obs_data_get_string(item, "server");
-			c.enabled = obs_data_get_bool(item, "enabled");
-			list.push_back(c);
+		auto readChannels = [](obs_data_array_t *channels) {
+			std::vector<Outputs::Channel> list;
+			for (size_t i = 0; channels && i < obs_data_array_count(channels); ++i) {
+				OBSDataAutoRelease item = obs_data_array_item(channels, i);
+				obs_data_set_default_bool(item, "enabled", true);
+				Outputs::Channel c;
+				c.id = obs_data_get_string(item, "id");
+				c.name = obs_data_get_string(item, "name");
+				c.preset = obs_data_get_string(item, "preset");
+				c.server = obs_data_get_string(item, "server");
+				c.enabled = obs_data_get_bool(item, "enabled");
+				list.push_back(c);
+			}
+			return list;
+		};
+		auto readQuality = [](obs_data_t *d) {
+			Outputs::StreamSettings q;
+			obs_data_set_default_string(d, "quality_preset", "custom");
+			obs_data_set_default_int(d, "video_bitrate", q.videoBitrate);
+			obs_data_set_default_int(d, "audio_bitrate", q.audioBitrate);
+			obs_data_set_default_string(d, "codec", q.codec.c_str());
+			obs_data_set_default_int(d, "keyframe_sec", q.keyframeSec);
+			obs_data_set_default_string(d, "profile", q.profile.c_str());
+			obs_data_set_default_bool(d, "cbr", q.cbr);
+			q.preset = obs_data_get_string(d, "quality_preset");
+			q.videoBitrate = int(obs_data_get_int(d, "video_bitrate"));
+			q.audioBitrate = int(obs_data_get_int(d, "audio_bitrate"));
+			q.width = int(obs_data_get_int(d, "width"));
+			q.height = int(obs_data_get_int(d, "height"));
+			q.codec = obs_data_get_string(d, "codec");
+			q.keyframeSec = int(obs_data_get_int(d, "keyframe_sec"));
+			q.profile = obs_data_get_string(d, "profile");
+			q.cbr = obs_data_get_bool(d, "cbr");
+			return q;
+		};
+		std::vector<Outputs::Profile> profiles;
+		OBSDataArrayAutoRelease saved = obs_data_get_array(outputs, "stream_profiles");
+		for (size_t i = 0; saved && i < obs_data_array_count(saved); ++i) {
+			OBSDataAutoRelease prof = obs_data_array_item(saved, i);
+			Outputs::Profile p;
+			p.name = obs_data_get_string(prof, "name");
+			if (p.name.empty())
+				p.name = "프로필 " + std::to_string(i + 1);
+			OBSDataArrayAutoRelease channels = obs_data_get_array(prof, "channels");
+			p.channels = readChannels(channels);
+			p.settings = readQuality(prof);
+			profiles.push_back(std::move(p));
 		}
-		outputs_->setChannels(list);
-		Outputs::StreamSettings ss;
-		obs_data_set_default_int(outputs, "video_bitrate", ss.videoBitrate);
-		obs_data_set_default_int(outputs, "audio_bitrate", ss.audioBitrate);
-		ss.videoBitrate = int(obs_data_get_int(outputs, "video_bitrate"));
-		ss.audioBitrate = int(obs_data_get_int(outputs, "audio_bitrate"));
-		outputs_->setStreamSettings(ss);
+		if (profiles.empty()) {
+			// 0.2.4 이전 파일: 채널 목록과 비트레이트만 있다 → 프로필 "기본" 하나로
+			Outputs::Profile p;
+			p.name = "기본";
+			OBSDataArrayAutoRelease channels = obs_data_get_array(outputs, "channels");
+			p.channels = readChannels(channels);
+			p.settings = readQuality(outputs);
+			profiles.push_back(std::move(p));
+		}
+		outputs_->setProfiles(profiles, int(obs_data_get_int(outputs, "active_stream_profile")));
 		Outputs::RecordSettings rs;
 		obs_data_set_default_string(outputs, "record_format", rs.format.c_str());
 		obs_data_set_default_int(outputs, "record_quality", rs.quality);

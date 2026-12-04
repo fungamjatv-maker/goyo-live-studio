@@ -99,6 +99,8 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/main.cpp
   src/ui/AudioMixerPanel.cpp
   src/ui/AudioSettingsDialog.cpp
+  src/ui/StreamDialogs.cpp
+  src/ui/StreamDialogs.h
   src/ui/AudioSettingsDialog.h
   src/ui/ChannelList.cpp
   src/ui/ChannelList.h

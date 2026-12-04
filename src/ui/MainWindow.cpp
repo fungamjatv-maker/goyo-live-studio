@@ -4,6 +4,7 @@
 #include "core/Studio.h"
 #include "ui/AudioMixerPanel.h"
 #include "ui/AudioSettingsDialog.h"
+#include "ui/StreamDialogs.h"
 #include "core/Logging.h"
 #include "core/Performance.h"
 #include "ui/BottomToolbar.h"
@@ -314,7 +315,11 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	};
 
 	// 녹화·송출 상태 (출력 스레드 시그널 → core가 메인 스레드로 넘겨 호출)
-	studio_->outputs().onChanged = [this]() { refreshOutputs(); };
+	studio_->outputs().onChanged = [this]() {
+		refreshOutputs();
+		if (streamDialog_)
+			streamDialog_->refreshStatus();
+	};
 	studio_->external().onStateChanged = [this]() { refreshExternal(); };
 	studio_->playlist().onChanged = [this]() { refreshPlaylist(); };
 	studio_->macros().onChanged = [this]() { refreshMacros(); };
@@ -336,7 +341,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(toolbar, &BottomToolbar::isoClicked, this, &MainWindow::toggleIso);
 	connect(toolbar, &BottomToolbar::isoSettingsRequested, this, &MainWindow::editIsoSettings);
 	connect(toolbar, &BottomToolbar::streamClicked, this, &MainWindow::toggleStreaming);
-	connect(toolbar, &BottomToolbar::streamSettingsRequested, this, [this]() { mixer_->channelList()->editStreamSettings(); });
+	connect(toolbar, &BottomToolbar::streamSettingsRequested, this, [this]() { openStreamDialog(QString()); });
+	connect(mixer_->channelList(), &ChannelList::streamDialogRequested, this, &MainWindow::openStreamDialog);
 	connect(toolbar->streamMenu(), &QMenu::aboutToShow, this, [this]() { fillStreamMenu(toolbar_->streamMenu()); });
 	connect(toolbar, &BottomToolbar::externalClicked, this, &MainWindow::toggleExternal);
 	connect(toolbar, &BottomToolbar::externalSettingsRequested, this, &MainWindow::editExternalSettings);
@@ -418,7 +424,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		QMenu *m = topBar_->settingsMenu();
 		m->clear();
 		m->addAction(QStringLiteral("녹화 설정…"), this, &MainWindow::editRecordSettings);
-		m->addAction(QStringLiteral("송출 설정…"), this, [this]() { mixer_->channelList()->editStreamSettings(); });
+		m->addAction(QStringLiteral("송출 설정…"), this, [this]() { openStreamDialog(QString()); });
 		m->addAction(QStringLiteral("외부 출력 설정…"), this, &MainWindow::editExternalSettings);
 		m->addSeparator();
 		QMenu *hp = m->addMenu(QStringLiteral("헤드폰 장치"));
@@ -1009,6 +1015,32 @@ void MainWindow::editInput(core::Input *input)
 		setModified(true);
 }
 
+void MainWindow::openStreamDialog(const QString &channelId)
+{
+	if (!streamDialog_) {
+		streamDialog_ = new StreamDialog(studio_->outputs(), channelId.toStdString(), this);
+		connect(streamDialog_, &StreamDialog::edited, this, [this]() {
+			mixer_->channelList()->refresh();
+			setModified(true);
+		});
+		connect(streamDialog_, &StreamDialog::statusRequested, this, &MainWindow::openStreamStatus);
+	} else {
+		streamDialog_->selectChannel(channelId.toStdString());
+	}
+	streamDialog_->show();
+	streamDialog_->raise();
+	streamDialog_->activateWindow();
+}
+
+void MainWindow::openStreamStatus()
+{
+	if (!streamStatus_)
+		streamStatus_ = new StreamStatusDialog(studio_->outputs(), this);
+	streamStatus_->show();
+	streamStatus_->raise();
+	streamStatus_->activateWindow();
+}
+
 void MainWindow::editInputAudio(core::Input *input)
 {
 	if (!input || !input->hasAudio())
@@ -1294,6 +1326,53 @@ void MainWindow::startRecordingForTest(int seconds)
 	});
 }
 
+void MainWindow::startStreamingForTest(int seconds, bool showDialogs)
+{
+	core::Outputs &out = studio_->outputs();
+	// 로컬 서버(127.0.0.1)로 가는 목적지에 키가 없으면 시험 키 "test"를 잠깐 넣고 끝나면 지운다
+	auto testIds = std::make_shared<std::vector<std::string>>();
+	for (const core::Outputs::Channel &c : out.channels()) {
+		if (c.server.find("127.0.0.1") == std::string::npos || out.hasStreamKey(c.id))
+			continue;
+		std::string e;
+		if (out.setStreamKey(c.id, "test", e))
+			testIds->push_back(c.id);
+	}
+	std::string error;
+	if (!out.startStreaming(error))
+		blog(LOG_ERROR, "[test] 송출 시작 실패: %s", error.c_str());
+	if (showDialogs) {
+		openStreamDialog(QString());
+		openStreamStatus();
+		auto *quality = new QualityDialog(out, this);
+		quality->setAttribute(Qt::WA_DeleteOnClose);
+		quality->show();
+	}
+	QTimer::singleShot(seconds * 1000, this, [this, testIds]() {
+		core::Outputs &o = studio_->outputs();
+		for (const core::Outputs::ChannelStats &cs : o.channelStats())
+			blog(LOG_INFO, "[test] 송출 %s: %s, 프레임 %lld, 버림 %lld, %llu 바이트, 재접속 %d", cs.name.c_str(),
+			     core::Outputs::stateText(cs.state), (long long)cs.totalFrames, (long long)cs.droppedFrames,
+			     (unsigned long long)cs.totalBytes, o.status(cs.id).reconnects);
+		o.stopStreaming();
+		auto *wait = new QTimer(this);
+		wait->setInterval(200);
+		connect(wait, &QTimer::timeout, this, [this, wait, testIds]() {
+			core::Outputs &o = studio_->outputs();
+			if (o.isStreaming())
+				return;
+			wait->stop();
+			for (const std::string &id : *testIds) {
+				std::string e;
+				o.setStreamKey(id, std::string(), e);
+			}
+			setModified(false);
+			QApplication::exit(0);
+		});
+		wait->start();
+	});
+}
+
 void MainWindow::toggleRecording()
 {
 	core::Outputs &out = studio_->outputs();
@@ -1376,8 +1455,7 @@ void MainWindow::toggleStreaming()
 		return;
 	}
 	if (out.channels().empty()) {
-		mixer_->showChannelsTab();
-		mixer_->channelList()->addChannel();
+		openStreamDialog(QStringLiteral("new"));
 		return;
 	}
 	std::string error;
@@ -1402,21 +1480,30 @@ void MainWindow::fillStreamMenu(QMenu *menu)
 	using State = core::Outputs::State;
 
 	const bool recording = out.isRecording() || out.recordingState() == State::Stopping;
-	menu->addAction(recording ? QStringLiteral("녹화 정지") : QStringLiteral("녹화 시작"), this,
-			&MainWindow::toggleRecording);
-	menu->addAction(out.isIsoRecording() || out.isoState() == State::Stopping ? QStringLiteral("개별 녹화 정지")
-										   : QStringLiteral("개별 녹화 시작"),
-			this, &MainWindow::toggleIso);
-	menu->addAction(out.isStreaming() ? QStringLiteral("방송 송출 정지 (모든 채널)") : QStringLiteral("방송 송출 시작"),
-			this, &MainWindow::toggleStreaming);
+	// vMix 방송 송출 ▾: 모두 시작 / 모두 정지 / 목적지별 시작·정지 / 상태 보기 (D-056)
+	QAction *startAll = menu->addAction(QStringLiteral("모두 시작"), this, [this]() {
+		std::string error;
+		const bool started = studio_->outputs().startStreaming(error);
+		if (!error.empty())
+			QMessageBox::warning(this, QStringLiteral("방송 송출"),
+					     started ? QStringLiteral("일부 목적지를 시작하지 못했습니다.\n\n%1")
+							       .arg(QString::fromStdString(error))
+						     : QString::fromStdString(error));
+	});
+	startAll->setEnabled(!out.channels().empty());
+	QAction *stopAll = menu->addAction(QStringLiteral("모두 정지"), this, [this]() { studio_->outputs().stopStreaming(); });
+	stopAll->setEnabled(out.isStreaming());
 	menu->addSeparator();
-	// 채널별 시작/정지
+	int number = 0;
 	for (const core::Outputs::Channel &c : out.channels()) {
+		++number;
 		const core::Outputs::ChannelStatus st = out.status(c.id);
 		const bool busy = st.state != State::Idle && st.state != State::Error;
-		QAction *a = menu->addAction(QStringLiteral("%1 — %2")
+		QAction *a = menu->addAction(QStringLiteral("%1  %2 — %3  →  %4")
+						     .arg(number)
 						     .arg(QString::fromStdString(c.name),
-							  QString::fromUtf8(core::Outputs::stateText(st.state))));
+							  QString::fromUtf8(core::Outputs::stateText(st.state)),
+							  busy ? QStringLiteral("정지") : QStringLiteral("시작")));
 		a->setCheckable(true);
 		a->setChecked(busy);
 		const std::string id = c.id;
@@ -1433,12 +1520,15 @@ void MainWindow::fillStreamMenu(QMenu *menu)
 	}
 	if (!out.channels().empty())
 		menu->addSeparator();
-	menu->addAction(QStringLiteral("송출 채널 추가…"), this, [this]() {
-		mixer_->showChannelsTab();
-		mixer_->channelList()->addChannel();
-	});
+	menu->addAction(QStringLiteral("상태 보기…"), this, &MainWindow::openStreamStatus);
+	menu->addAction(QStringLiteral("송출 설정…"), this, [this]() { openStreamDialog(QString()); });
 	menu->addAction(QStringLiteral("송출 채널 보기"), this, [this]() { mixer_->showChannelsTab(); });
-	menu->addAction(QStringLiteral("송출 설정…"), this, [this]() { mixer_->channelList()->editStreamSettings(); });
+	menu->addSeparator();
+	menu->addAction(recording ? QStringLiteral("녹화 정지") : QStringLiteral("녹화 시작"), this,
+			&MainWindow::toggleRecording);
+	menu->addAction(out.isIsoRecording() || out.isoState() == State::Stopping ? QStringLiteral("개별 녹화 정지")
+										   : QStringLiteral("개별 녹화 시작"),
+			this, &MainWindow::toggleIso);
 	menu->addAction(QStringLiteral("녹화 설정…"), this, &MainWindow::editRecordSettings);
 	menu->addAction(QStringLiteral("개별 녹화 설정…"), this, &MainWindow::editIsoSettings);
 	menu->addAction(QStringLiteral("녹화 폴더 열기"), this, [this]() {

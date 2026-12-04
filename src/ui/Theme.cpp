@@ -631,6 +631,22 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 /* ---------- 대화 상자 ---------- */
 QDialog { background-color: #1c1c1c; }
 
+/* ---------- 송출 창 (D-056) ---------- */
+QLabel#StreamField { font-weight: 700; color: #cfcfcf; padding-right: 4px; }
+QPushButton#StreamDest { font-weight: 800; font-size: 13px; background: #2a2a2a; border: 1px solid #444444; border-radius: 4px; padding: 0; }
+QPushButton#StreamDest:checked { border: 2px solid #3d8bfd; }
+QPushButton#StreamDest[state="live"] { background: #c62828; border-color: #e53935; color: #ffffff; }
+QPushButton#StreamDest[state="live"]:checked { border: 2px solid #3d8bfd; }
+QPushButton#StreamDest[state="retry"] { background: #b45309; border-color: #f59e0b; color: #ffffff; }
+QPushButton#StreamDest[state="error"] { background: #5a1f1f; border-color: #aa3333; color: #ffffff; }
+QPushButton#StreamDest[state="empty"] { color: #777777; }
+QPushButton#StreamDest:disabled { color: #444444; background: #1e1e1e; border-color: #2c2c2c; }
+QPushButton#StreamStartOne[live="true"] { background: #c62828; border-color: #e53935; color: #ffffff; font-weight: 700; }
+QPushButton#StreamStartAll { background: #1e9c3b; border-color: #2fb24c; color: #ffffff; font-weight: 700; }
+QPushButton#StreamStartAll:disabled { background: #233a28; color: #6a8a70; }
+QTableWidget#StreamStatus { background: #141414; border: 1px solid #2c2c2c; }
+QTableWidget#StreamStatus::item { padding: 4px 6px; border-bottom: 1px solid #262626; }
+
 /* ---------- 입력 오디오 설정 창 (D-055) ---------- */
 QListWidget#AudioTabs { background: #141414; border: none; border-right: 1px solid #2c2c2c; padding-top: 6px; font-size: 13px; }
 QListWidget#AudioTabs::item { padding: 7px 14px; color: #bdbdbd; }

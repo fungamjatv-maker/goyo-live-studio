@@ -33,7 +33,7 @@ public:
 	struct Channel {
 		std::string id;     // 키체인 키로도 쓰는 고유 ID
 		std::string name;   // 표시 이름 (예: YouTube)
-		std::string preset; // "youtube", "chzzk", "custom"
+		std::string preset; // "youtube", "chzzk", "soop", "twitch", "facebook", "srt", "custom"
 		std::string server; // rtmp://, rtmps://, srt:// 주소
 		bool enabled = true; // "방송 송출"을 누르면 함께 시작
 	};
@@ -43,11 +43,38 @@ public:
 		std::string error;     // 마지막 오류 (Error 상태)
 		int retrySeconds = 0;  // 재접속 대기 (Reconnecting 상태)
 		int64_t startedNs = 0; // 송출 시작 시각 (os_gettime_ns)
+		int reconnects = 0;    // 이번 송출에서 재접속한 횟수
 	};
 
+	// 송출 품질 (vMix Streaming Quality, D-056). 지금은 모든 목적지가 같은 품질을 쓴다
 	struct StreamSettings {
-		int videoBitrate = 6000; // kbps (CBR)
-		int audioBitrate = 160;  // kbps
+		std::string preset = "1080p6"; // qualityPresets()의 key, 고쳐 쓰면 "custom"
+		int videoBitrate = 6000;       // kbps
+		int audioBitrate = 160;        // kbps
+		int width = 0, height = 0;     // 인코딩 크기. 0 = 출력 크기 그대로
+		std::string codec = "h264";    // "h264", "hevc", "av1"
+		int keyframeSec = 2;
+		std::string profile = "high";  // H.264: baseline/main/high, HEVC: main
+		bool cbr = true;               // 고정 비트레이트
+	};
+	struct QualityPreset {
+		const char *key;
+		const char *label;
+		int width, height, videoBitrate;
+	};
+	static const std::vector<QualityPreset> &qualityPresets();
+	// 이 컴퓨터에서 쓸 수 있는 송출 코덱 (h264는 항상 첫 번째)
+	static std::vector<std::string> availableCodecs();
+	static std::string codecLabel(const std::string &codec);
+	// 화면 표시용 요약 (예: "1080p · 6 Mbps · H.264")
+	static std::string qualitySummary(const StreamSettings &s);
+	static constexpr int kMaxChannels = 5; // vMix처럼 목적지 1~5
+
+	// 송출 프로필: 목적지 묶음 + 품질 (vMix Streaming "Profile"). 하나만 쓰인다
+	struct Profile {
+		std::string name;
+		std::vector<Channel> channels;
+		StreamSettings settings;
 	};
 
 	struct RecordSettings {
@@ -69,7 +96,7 @@ public:
 	const std::vector<Channel> &channels() const { return channels_; }
 	const Channel *channel(const std::string &id) const;
 	ChannelStatus status(const std::string &id) const;
-	// 새 채널 (ID는 자동). 반환값 = ID
+	// 새 채널 (ID는 자동). 반환값 = ID. 목적지가 이미 5개면 빈 문자열
 	std::string addChannel(const Channel &channel);
 	// 송출 중인 채널은 바꿀 수 없다 (false)
 	bool updateChannel(const Channel &channel);
@@ -77,6 +104,20 @@ public:
 	void setChannels(const std::vector<Channel> &channels); // 프로젝트 열기 (송출 중이 아닐 때만)
 	bool hasStreamKey(const std::string &id) const;
 	bool setStreamKey(const std::string &id, const std::string &key, std::string &error);
+
+	// ---- 프로필 ----
+	int activeProfile() const { return activeProfile_; }
+	std::vector<std::string> profileNames() const;
+	// 송출 중이면 바꾸지 않는다 (false)
+	bool selectProfile(int index);
+	// 지금 프로필을 복사해 새 프로필로 (스트림 키도 복사). 새 프로필이 쓰인다. 반환값 = 번호, 실패 -1
+	int addProfile(const std::string &name, std::string &error);
+	bool renameProfile(int index, const std::string &name);
+	// 마지막 하나는 지울 수 없다. 그 프로필 목적지의 스트림 키도 지운다
+	bool removeProfile(int index);
+	// 프로젝트 저장·열기
+	std::vector<Profile> profilesSnapshot() const;
+	void setProfiles(const std::vector<Profile> &profiles, int active);
 
 	// ---- 송출 ----
 	// 사용(enabled) 채널을 모두 시작. 하나라도 시작하면 true. 실패 내용은 error에 모음
@@ -165,6 +206,8 @@ private:
 	std::vector<Channel> channels_;
 	std::vector<std::unique_ptr<Live>> lives_;
 	StreamSettings streamSettings_;
+	std::vector<Profile> profiles_ = {Profile{"기본", {}, {}}}; // 쓰는 프로필의 목적지·품질은 channels_·streamSettings_가 최신
+	int activeProfile_ = 0;
 	OBSEncoderAutoRelease streamVideo_;
 	OBSEncoderAutoRelease streamAudio_;
 

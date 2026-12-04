@@ -203,10 +203,7 @@ public:
 			state_->setProperty("tone", tone);
 			repolish(state_);
 		}
-		const QString detail =
-			QStringLiteral("%1 / %2 kbps")
-				.arg(QString::fromStdString(core::Outputs::videoSummary()),
-				     QLocale(QLocale::English).toString(o.streamSettings().videoBitrate));
+		const QString detail = QString::fromStdString(core::Outputs::qualitySummary(o.streamSettings()));
 		detail_->setText(detail);
 
 		const bool busy = st.state != State::Idle && st.state != State::Error;
@@ -350,27 +347,6 @@ void ChannelList::refresh()
 	}
 }
 
-void ChannelList::addChannel()
-{
-	ChannelDialog dialog(studio_.outputs(), {}, window());
-	if (dialog.exec() == QDialog::Accepted) {
-		refresh();
-		emit edited();
-	}
-}
-
-void ChannelList::editChannel(const std::string &id)
-{
-	ChannelDialog dialog(studio_.outputs(), id, window());
-	if (dialog.exec() == QDialog::Accepted) {
-		for (size_t i = 0; i < ids_.size(); ++i)
-			if (ids_[i] == id)
-				rowWidgets_[i]->forgetKeyState();
-		refresh();
-		emit edited();
-	}
-}
-
 void ChannelList::removeChannel(const std::string &id)
 {
 	const core::Outputs::Channel *c = studio_.outputs().channel(id);
@@ -384,15 +360,6 @@ void ChannelList::removeChannel(const std::string &id)
 	studio_.outputs().removeChannel(id);
 	refresh();
 	emit edited();
-}
-
-void ChannelList::editStreamSettings()
-{
-	StreamSettingsDialog dialog(studio_.outputs(), window());
-	if (dialog.exec() == QDialog::Accepted) {
-		refresh();
-		emit edited();
-	}
 }
 
 } // namespace goyo::ui

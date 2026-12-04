@@ -32,6 +32,8 @@ namespace goyo::ui {
 
 class AudioMixerPanel;
 class AudioSettingsDialog;
+class StreamDialog;
+class StreamStatusDialog;
 class BottomToolbar;
 class SoakRunner;
 class StatusBar;
@@ -56,6 +58,8 @@ public:
 
 	// 시험용 (--record-for): 녹화를 seconds초 한 뒤 멈추고 앱을 종료한다
 	void startRecordingForTest(int seconds);
+	// 시험용: 목적지를 모두 송출하고 정한 시간 뒤 멈추고 종료. showDialogs면 송출 창·상태 창도 띄운다 (D-056)
+	void startStreamingForTest(int seconds, bool showDialogs);
 	// 시험용: 개별 녹화를 seconds초 하고 파일이 마무리되면 종료 (--iso-for, D-048)
 	// 시험용: 소리가 있는 첫 입력의 오디오 설정 창을 정한 탭으로 연다
 	void openAudioSettingsForTest(int tab);
@@ -93,6 +97,9 @@ private:
 	std::vector<core::Input *> addFiles(const QStringList &paths);
 	void showAddMenu(const QPoint &globalPos);
 	void editInput(core::Input *input);
+	// 송출 창 (vMix Streaming, 모달 아님, 한 번에 하나). channelId: 채널 ID / "new" / 빈 문자열(1번)
+	void openStreamDialog(const QString &channelId);
+	void openStreamStatus();
 	// 입력 오디오 설정 창 (모달 아님, 한 번에 하나)
 	void editInputAudio(core::Input *input);
 	// ---- 자막 템플릿 (8단계, D-030) ----
@@ -200,6 +207,8 @@ private:
 	int lastRecordState_ = 0;
 	int lastIsoState_ = 0;
 	QPointer<AudioSettingsDialog> audioDialog_;
+	QPointer<StreamDialog> streamDialog_;
+	QPointer<StreamStatusDialog> streamStatus_;
 	QPointer<ProjectorWindow> externalProjector_; // 외부 출력 버튼이 띄운 프로그램 창
 	QList<QPointer<ProjectorWindow>> projectors_;  // 모든 외부 모니터 창
 

@@ -28,13 +28,15 @@ public:
 	// 채널 목록·상태 갱신 (core::Outputs::onChanged, 1초 타이머)
 	void refresh();
 
-	// 대화상자 (메뉴 막대·툴바에서도 부른다)
-	void addChannel();
-	void editChannel(const std::string &id);
+	// 송출 창 열기 요청 (메뉴 막대·툴바에서도 부른다). 창은 MainWindow가 하나만 띄운다 (D-056)
+	void addChannel() { emit streamDialogRequested(QStringLiteral("new")); }
+	void editChannel(const std::string &id) { emit streamDialogRequested(QString::fromStdString(id)); }
 	void removeChannel(const std::string &id);
-	void editStreamSettings();
+	void editStreamSettings() { emit streamDialogRequested(QString()); }
 
 signals:
+	// 송출 창을 이 목적지로 열기 ("new" = 빈 목적지, 빈 문자열 = 1번)
+	void streamDialogRequested(const QString &channelId);
 	// 프로젝트에 저장되는 채널·송출 설정이 바뀜 (상태 변화는 아님)
 	void edited();
 

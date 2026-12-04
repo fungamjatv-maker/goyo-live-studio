@@ -68,7 +68,8 @@ int main(int argc, char *argv[])
 			    args[i] == QLatin1String("--bus-test") || args[i] == QLatin1String("--bus-out-test") ||
 			    args[i] == QLatin1String("--bus-fade-test") || args[i] == QLatin1String("--headphone-test") ||
 			    args[i] == QLatin1String("--window-rect") || args[i] == QLatin1String("--update-test") ||
-			    args[i] == QLatin1String("--iso-for") || args[i] == QLatin1String("--audio-settings-test")) {
+			    args[i] == QLatin1String("--iso-for") || args[i] == QLatin1String("--audio-settings-test") || args[i] == QLatin1String("--stream-for") ||
+			    args[i] == QLatin1String("--stream-ui-for")) {
 				++i; // 값 건너뛰기
 				continue;
 			}
@@ -98,6 +99,15 @@ int main(int argc, char *argv[])
 		if (const int idx = args.indexOf(QStringLiteral("--audio-settings-test")); idx > 0 && idx + 1 < args.size()) {
 			const int tab = args[idx + 1].toInt();
 			QTimer::singleShot(1500, &window, [&window, tab]() { window.openAudioSettingsForTest(tab); });
+		}
+		// --stream-for <초> / --stream-ui-for <초>: 프로젝트의 목적지를 모두 송출하고 정한 시간 뒤 멈추고 종료 (D-056 시험).
+		// ui면 송출 창과 상태 창도 띄운다. 127.0.0.1 목적지에 키가 없으면 시험 키 "test"를 잠깐 쓴다
+		for (const QString flag : {QStringLiteral("--stream-for"), QStringLiteral("--stream-ui-for")}) {
+			if (const int idx = args.indexOf(flag); idx > 0 && idx + 1 < args.size()) {
+				const int seconds = std::max(2, args[idx + 1].toInt());
+				const bool ui = flag == QLatin1String("--stream-ui-for");
+				QTimer::singleShot(2000, &window, [&window, seconds, ui]() { window.startStreamingForTest(seconds, ui); });
+			}
 		}
 		// --record-for <초>: 창이 뜨고 2초 뒤 녹화를 시작해 정한 시간 뒤 멈추고 종료 (싱크 측정 등 자동 시험용)
 		if (const int idx = args.indexOf(QStringLiteral("--record-for")); idx > 0 && idx + 1 < args.size()) {

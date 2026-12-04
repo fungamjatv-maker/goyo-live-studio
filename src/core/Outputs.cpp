@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <iterator>
 #include <random>
 
 namespace goyo::core {
@@ -21,6 +22,7 @@ constexpr int kRetryDelaySec = 2;
 constexpr int kMaxRetries = 25;
 
 constexpr const char *kAppleH264 = "com.apple.videotoolbox.videoencoder.ave.avc";
+constexpr const char *kAppleHevc = "com.apple.videotoolbox.videoencoder.ave.hevc";
 constexpr const char *kX264 = "obs_x264";
 
 bool encoderAvailable(const char *id)
@@ -32,10 +34,10 @@ bool encoderAvailable(const char *id)
 	return false;
 }
 
-// 하드웨어 H.264 인코더 우선 (OBS 단순 모드의 인코더 ID와 같음)
-const char *pickVideoEncoder()
+// 코덱별 하드웨어 인코더 우선 (OBS 단순 모드의 인코더 ID와 같음). 없으면 그 코덱의 아무 영상 인코더, H.264는 x264
+const char *pickVideoEncoder(const std::string &codec = "h264")
 {
-	static const char *candidates[] = {
+	static const char *h264[] = {
 #ifdef __APPLE__
 		kAppleH264,
 #else
@@ -43,9 +45,43 @@ const char *pickVideoEncoder()
 #endif
 		kX264,
 	};
-	for (const char *id : candidates)
-		if (encoderAvailable(id))
-			return id;
+	static const char *hevc[] = {
+#ifdef __APPLE__
+		kAppleHevc,
+#else
+		"obs_nvenc_hevc_tex", "ffmpeg_hevc_nvenc", "h265_texture_amf", "obs_qsv11_hevc",
+#endif
+	};
+	static const char *av1[] = {
+#ifndef __APPLE__
+		"obs_nvenc_av1_tex", "av1_texture_amf", "obs_qsv11_av1",
+#endif
+		nullptr,
+	};
+	auto first = [](const char *const *list, size_t n) -> const char * {
+		for (size_t i = 0; i < n; ++i)
+			if (list[i] && encoderAvailable(list[i]))
+				return list[i];
+		return nullptr;
+	};
+	const char *id = nullptr;
+	if (codec == "hevc")
+		id = first(hevc, std::size(hevc));
+	else if (codec == "av1")
+		id = first(av1, std::size(av1));
+	else
+		return first(h264, std::size(h264));
+	if (id)
+		return id;
+	// 목록에 없는 인코더라도 그 코덱이면 쓴다 (예: 다른 하드웨어)
+	const char *type = nullptr;
+	for (size_t i = 0; obs_enum_encoder_types(i, &type); ++i) {
+		if (!type || obs_get_encoder_type(type) != OBS_ENCODER_VIDEO)
+			continue;
+		const char *c = obs_get_encoder_codec(type);
+		if (c && codec == c && !(obs_get_encoder_caps(type) & OBS_ENCODER_CAP_DEPRECATED))
+			return type;
+	}
 	return nullptr;
 }
 
@@ -58,18 +94,27 @@ const char *pickAudioEncoder()
 	return encoderAvailable("ffmpeg_aac") ? "ffmpeg_aac" : nullptr;
 }
 
-void applyStreamVideoSettings(obs_encoder_t *enc, int bitrate)
+void applyStreamVideoSettings(obs_encoder_t *enc, const Outputs::StreamSettings &q)
 {
 	const char *id = obs_encoder_get_id(enc);
+	const bool apple = std::strncmp(id, "com.apple.videotoolbox", 22) == 0;
 	OBSDataAutoRelease s = obs_data_create();
-	obs_data_set_string(s, "rate_control", "CBR");
-	obs_data_set_int(s, "bitrate", bitrate);
-	obs_data_set_int(s, "keyint_sec", 2);
+	// 고정 비트레이트가 아니면 평균 비트레이트 (VideoToolbox는 ABR, 그 밖은 VBR)
+	obs_data_set_string(s, "rate_control", q.cbr ? "CBR" : (apple ? "ABR" : "VBR"));
+	obs_data_set_int(s, "bitrate", q.videoBitrate);
+	obs_data_set_int(s, "keyint_sec", q.keyframeSec);
+	obs_data_set_string(s, "profile", q.codec == "h264" ? q.profile.c_str() : "main");
 	if (std::strcmp(id, kX264) == 0)
 		obs_data_set_string(s, "preset", "veryfast");
-	else
-		obs_data_set_string(s, "profile", "high");
 	obs_encoder_update(enc, s);
+
+	// 인코딩 크기: 출력과 다르면 GPU에서 줄인다 (OBS 고급 출력의 "출력 크기 조정"과 같음)
+	obs_video_info ovi = {};
+	obs_get_video_info(&ovi);
+	const bool scale = q.width > 0 && q.height > 0 &&
+			   (uint32_t(q.width) != ovi.output_width || uint32_t(q.height) != ovi.output_height);
+	obs_encoder_set_scaled_size(enc, scale ? uint32_t(q.width) : 0, scale ? uint32_t(q.height) : 0);
+	obs_encoder_set_gpu_scale_type(enc, scale ? OBS_SCALE_BICUBIC : OBS_SCALE_DISABLE);
 }
 
 void applyRecordVideoSettings(obs_encoder_t *enc, int quality, int streamBitrate)
@@ -354,11 +399,64 @@ struct Outputs::Iso {
 
 std::string Outputs::presetServer(const std::string &preset)
 {
+	// plugins/rtmp-services/data/services.json 의 주소 (Twitch는 Asia Pacific (Seoul))
 	if (preset == "youtube")
 		return "rtmps://a.rtmps.youtube.com:443/live2";
 	if (preset == "chzzk")
 		return "rtmp://global-rtmp.lip2.navercorp.com:8080/relay";
+	if (preset == "soop")
+		return "rtmp://stream.soop.live/app/";
+	if (preset == "twitch")
+		return "rtmp://apn20.contribute.live-video.net/app/";
+	if (preset == "facebook")
+		return "rtmps://rtmp-api.facebook.com:443/rtmp/";
 	return {};
+}
+
+const std::vector<Outputs::QualityPreset> &Outputs::qualityPresets()
+{
+	static const std::vector<QualityPreset> list = {
+		{"1080p9", "1080p · 9 Mbps (고화질 · 60fps 권장)", 1920, 1080, 9000},
+		{"1080p6", "1080p · 6 Mbps", 1920, 1080, 6000},
+		{"720p45", "720p · 4.5 Mbps", 1280, 720, 4500},
+		{"720p3", "720p · 3 Mbps", 1280, 720, 3000},
+		{"480p15", "480p · 1.5 Mbps (느린 인터넷)", 852, 480, 1500},
+	};
+	return list;
+}
+
+std::vector<std::string> Outputs::availableCodecs()
+{
+	std::vector<std::string> out;
+	for (const char *c : {"h264", "hevc", "av1"})
+		if (pickVideoEncoder(c))
+			out.push_back(c);
+	if (out.empty() || out.front() != "h264")
+		out.insert(out.begin(), "h264");
+	return out;
+}
+
+std::string Outputs::codecLabel(const std::string &codec)
+{
+	if (codec == "hevc")
+		return "HEVC (H.265)";
+	if (codec == "av1")
+		return "AV1";
+	return "H.264";
+}
+
+std::string Outputs::qualitySummary(const StreamSettings &s)
+{
+	std::string size;
+	if (s.height > 0) {
+		size = std::to_string(s.height) + "p";
+	} else {
+		obs_video_info ovi = {};
+		size = obs_get_video_info(&ovi) ? std::to_string(ovi.output_height) + "p" : "출력 크기";
+	}
+	char mbps[16];
+	std::snprintf(mbps, sizeof(mbps), "%g", s.videoBitrate / 1000.0);
+	return size + " · " + mbps + " Mbps · " + (s.codec == "hevc" ? "HEVC" : s.codec == "av1" ? "AV1" : "H.264");
 }
 
 const char *Outputs::stateText(State state)
@@ -444,6 +542,8 @@ Outputs::ChannelStatus Outputs::status(const std::string &id) const
 
 std::string Outputs::addChannel(const Channel &channel)
 {
+	if (channels_.size() >= size_t(kMaxChannels))
+		return {};
 	Channel c = channel;
 	if (c.id.empty() || this->channel(c.id))
 		c.id = newId();
@@ -525,6 +625,10 @@ void Outputs::setChannelState(const std::string &id, State state, const std::str
 	ChannelStatus &st = live->status;
 	if (state == State::Live && st.state != State::Reconnecting)
 		st.startedNs = int64_t(os_gettime_ns());
+	if (state == State::Starting)
+		st.reconnects = 0;
+	if (state == State::Reconnecting && st.state != State::Reconnecting)
+		++st.reconnects;
 	st.state = state;
 	st.error = error;
 	st.retrySeconds = retry;
@@ -538,10 +642,16 @@ void Outputs::setChannelState(const std::string &id, State state, const std::str
 
 bool Outputs::ensureStreamEncoders(std::string &error)
 {
+	// 코덱을 바꿨으면 (송출 중이 아닐 때) 인코더를 새로 만든다
+	if (streamVideo_ && !obs_encoder_active(streamVideo_)) {
+		const char *codec = obs_encoder_get_codec(streamVideo_);
+		if (!codec || streamSettings_.codec != codec)
+			streamVideo_ = nullptr;
+	}
 	if (!streamVideo_) {
-		const char *id = pickVideoEncoder();
+		const char *id = pickVideoEncoder(streamSettings_.codec);
 		if (!id) {
-			error = "사용할 수 있는 영상 인코더가 없습니다";
+			error = "이 컴퓨터에서 쓸 수 있는 " + codecLabel(streamSettings_.codec) + " 인코더가 없습니다";
 			return false;
 		}
 		streamVideo_ = obs_video_encoder_create(id, "goyo_stream_video", nullptr, nullptr);
@@ -568,7 +678,7 @@ bool Outputs::ensureStreamEncoders(std::string &error)
 	}
 	// 송출 중인 다른 채널이 있으면 인코더가 이미 동작 중이므로 설정을 바꾸지 않는다
 	if (!obs_encoder_active(streamVideo_))
-		applyStreamVideoSettings(streamVideo_, streamSettings_.videoBitrate);
+		applyStreamVideoSettings(streamVideo_, streamSettings_);
 	if (!obs_encoder_active(streamAudio_))
 		applyAudioSettings(streamAudio_, streamSettings_.audioBitrate);
 	return true;
@@ -587,7 +697,9 @@ bool Outputs::startChannel(const std::string &id, std::string &error)
 		return true; // 이미 송출 중
 
 	std::string key, keyError;
-	if (!secret::load(secretKey(id), key, keyError)) {
+	// SRT·RIST는 주소에 모든 정보가 들어 있어 키가 없어도 된다
+	const bool keyless = c->server.rfind("srt://", 0) == 0 || c->server.rfind("rist://", 0) == 0;
+	if (!(keyless && !secret::exists(secretKey(id))) && !secret::load(secretKey(id), key, keyError)) {
 		error = c->name + ": " + (keyError.empty() ? "스트림 키가 없습니다 (채널 설정에서 입력)" : keyError);
 		setChannelState(id, State::Error, error);
 		return false;
@@ -712,6 +824,105 @@ bool Outputs::setStreamSettings(const StreamSettings &settings)
 	streamSettings_ = settings;
 	notify();
 	return true;
+}
+
+// ---------------------------------------------------------------- 프로필
+
+std::vector<std::string> Outputs::profileNames() const
+{
+	std::vector<std::string> names;
+	for (const Profile &p : profiles_)
+		names.push_back(p.name);
+	return names;
+}
+
+std::vector<Outputs::Profile> Outputs::profilesSnapshot() const
+{
+	std::vector<Profile> list = profiles_;
+	list[size_t(activeProfile_)].channels = channels_;
+	list[size_t(activeProfile_)].settings = streamSettings_;
+	return list;
+}
+
+bool Outputs::selectProfile(int index)
+{
+	if (index < 0 || index >= int(profiles_.size()) || isStreaming())
+		return false;
+	if (index == activeProfile_)
+		return true;
+	profiles_[size_t(activeProfile_)].channels = channels_;
+	profiles_[size_t(activeProfile_)].settings = streamSettings_;
+	activeProfile_ = index;
+	streamSettings_ = profiles_[size_t(index)].settings;
+	setChannels(profiles_[size_t(index)].channels); // notify 포함
+	blog(LOG_INFO, "[stream] 프로필: %s", profiles_[size_t(index)].name.c_str());
+	return true;
+}
+
+int Outputs::addProfile(const std::string &name, std::string &error)
+{
+	if (isStreaming()) {
+		error = "송출 중에는 프로필을 바꿀 수 없습니다";
+		return -1;
+	}
+	// 지금 목적지를 새 ID로 복사하고 스트림 키도 복사 (vMix "Add"는 지금 프로필을 복사)
+	Profile p;
+	p.name = name;
+	p.settings = streamSettings_;
+	for (Channel c : channels_) {
+		const std::string oldId = c.id;
+		c.id = newId();
+		std::string key, e;
+		if (secret::exists(secretKey(oldId)) && secret::load(secretKey(oldId), key, e) && !key.empty())
+			secret::store(secretKey(c.id), key, e);
+		p.channels.push_back(c);
+	}
+	profiles_[size_t(activeProfile_)].channels = channels_;
+	profiles_[size_t(activeProfile_)].settings = streamSettings_;
+	profiles_.push_back(p);
+	activeProfile_ = int(profiles_.size()) - 1;
+	setChannels(p.channels);
+	return activeProfile_;
+}
+
+bool Outputs::renameProfile(int index, const std::string &name)
+{
+	if (index < 0 || index >= int(profiles_.size()) || name.empty())
+		return false;
+	profiles_[size_t(index)].name = name;
+	notify();
+	return true;
+}
+
+bool Outputs::removeProfile(int index)
+{
+	if (index < 0 || index >= int(profiles_.size()) || profiles_.size() < 2 || isStreaming())
+		return false;
+	const std::vector<Channel> gone = index == activeProfile_ ? channels_ : profiles_[size_t(index)].channels;
+	if (index != activeProfile_) {
+		profiles_[size_t(activeProfile_)].channels = channels_;
+		profiles_[size_t(activeProfile_)].settings = streamSettings_;
+	}
+	for (const Channel &c : gone) {
+		std::string e;
+		secret::remove(secretKey(c.id), e);
+	}
+	profiles_.erase(profiles_.begin() + index);
+	if (activeProfile_ >= index && activeProfile_ > 0)
+		--activeProfile_;
+	streamSettings_ = profiles_[size_t(activeProfile_)].settings;
+	setChannels(profiles_[size_t(activeProfile_)].channels);
+	return true;
+}
+
+void Outputs::setProfiles(const std::vector<Profile> &profiles, int active)
+{
+	if (isStreaming())
+		return;
+	profiles_ = profiles.empty() ? std::vector<Profile>{Profile{"기본", {}, {}}} : profiles;
+	activeProfile_ = std::clamp(active, 0, int(profiles_.size()) - 1);
+	streamSettings_ = profiles_[size_t(activeProfile_)].settings;
+	setChannels(profiles_[size_t(activeProfile_)].channels);
 }
 
 std::vector<Outputs::ChannelStats> Outputs::channelStats() const
