@@ -30,6 +30,8 @@ public:
 		OverlayToggle, // 오버레이 채널에 입력 켜기/끄기
 		RecordStart,
 		RecordStop,
+		IsoStart, // 개별 녹화 시작 (고른 입력 모두, D-049)
+		IsoStop,  // 개별 녹화 정지
 		StreamStart,
 		StreamStop,
 		PlaylistStart,

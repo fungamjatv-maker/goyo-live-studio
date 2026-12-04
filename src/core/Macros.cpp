@@ -26,6 +26,8 @@ const std::vector<Macros::ActionInfo> kActions = {
 	{A::OverlayToggle, "overlay_toggle", "오버레이 켜기/끄기", true, V::Channel, 0},
 	{A::RecordStart, "record_start", "녹화 시작", false, V::None, 0},
 	{A::RecordStop, "record_stop", "녹화 정지", false, V::None, 0},
+	{A::IsoStart, "iso_start", "개별 녹화 시작", false, V::None, 0},
+	{A::IsoStop, "iso_stop", "개별 녹화 정지", false, V::None, 0},
 	{A::StreamStart, "stream_start", "방송 송출 시작", false, V::None, 0},
 	{A::StreamStop, "stream_stop", "방송 송출 정지", false, V::None, 0},
 	{A::PlaylistStart, "playlist_start", "플레이리스트 시작", false, V::None, 0},
@@ -270,6 +272,16 @@ void Macros::execute(const Run &run, const Step &step)
 		break;
 	case Action::RecordStop:
 		studio_.outputs().stopRecording();
+		break;
+	case Action::IsoStart:
+		// 이미 개별 녹화 중이면 그대로 둔다. 일부 입력만 실패해도 알림 (녹화는 계속)
+		if (!studio_.outputs().isIsoRecording()) {
+			if (!studio_.startIsoRecording(error) || !error.empty())
+				fail(error);
+		}
+		break;
+	case Action::IsoStop:
+		studio_.outputs().stopIso();
 		break;
 	case Action::StreamStart:
 		if (studio_.outputs().channels().empty())
