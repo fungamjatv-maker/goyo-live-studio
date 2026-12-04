@@ -27,6 +27,9 @@
 #ifndef GOYO_VERSION
 #define GOYO_VERSION "0.0.0"
 #endif
+#ifndef GOYO_UPDATE_FEED
+#define GOYO_UPDATE_FEED ""
+#endif
 
 namespace goyo::core {
 
@@ -181,7 +184,9 @@ QString Updater::bundlePath()
 
 QUrl Updater::feedUrl()
 {
-	return QUrl(QSettings().value(kFeedKey).toString());
+	// 사용자가 정한 주소가 없으면 빌드에 넣은 기본 주소 (GitHub 릴리스)
+	const QString v = QSettings().value(kFeedKey).toString();
+	return QUrl(v.isEmpty() ? QStringLiteral(GOYO_UPDATE_FEED) : v);
 }
 
 void Updater::setFeedUrl(const QUrl &url)
@@ -269,7 +274,9 @@ void Updater::finishCheck()
 			     QStringLiteral("이 컴퓨터(%1)용 업데이트 파일이 없습니다 (새 버전 %2)").arg(platformKey(), info.version));
 		return;
 	}
-	info.url = reply->url().resolved(QUrl(asset.value(QStringLiteral("url")).toString()));
+	// 상대 주소는 "요청한" 정보 파일 주소 기준으로 푼다. GitHub releases/latest/download/… 는 다른 서버로
+	// 넘겨지므로(redirect) 넘겨진 주소 기준으로 풀면 틀린 주소가 된다
+	info.url = reply->request().url().resolved(QUrl(asset.value(QStringLiteral("url")).toString()));
 	info.sha256 = asset.value(QStringLiteral("sha256")).toString().trimmed().toLower().toLatin1();
 	info.size = qint64(asset.value(QStringLiteral("size")).toDouble());
 	if (info.sha256.size() != 64 || !info.url.isValid()) {

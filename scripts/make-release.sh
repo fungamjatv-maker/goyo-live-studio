@@ -16,6 +16,9 @@
 #   --notes "글"               바뀐 내용 (여러 줄 가능). --notes-file 파일 로도 가능
 #   --out 폴더                 결과 폴더 (기본 dist)
 #   --no-build                 빌드하지 않고 지금 build/app의 앱으로 만듦
+#   --publish                  GitHub 릴리스로 올림 (gh 로그인 필요, D-047):
+#                              버전 올린 CMakeLists.txt를 커밋·push하고, 태그 v<버전>으로 릴리스를 만들어 두 파일을 올린다.
+#                              앱의 기본 업데이트 주소는 …/releases/latest/download/goyo-update.json
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -24,6 +27,7 @@ OUT="$ROOT/dist"
 BUMP=""
 NOTES=""
 DO_BUILD=1
+PUBLISH=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -32,9 +36,20 @@ while [ $# -gt 0 ]; do
     --notes-file) NOTES="$(cat "$2")"; shift 2 ;;
     --out) OUT="$2"; shift 2 ;;
     --no-build) DO_BUILD=0; shift ;;
+    --publish) PUBLISH=1; shift ;;
     *) echo "모르는 옵션: $1" >&2; exit 2 ;;
   esac
 done
+
+if [ "$PUBLISH" = 1 ]; then
+  command -v gh >/dev/null || { echo "gh(GitHub CLI)가 없습니다" >&2; exit 1; }
+  gh auth status >/dev/null 2>&1 || { echo "gh 로그인이 필요합니다: gh auth login" >&2; exit 1; }
+  git -C "$ROOT" remote get-url origin >/dev/null 2>&1 || { echo "GitHub 원격(origin)이 없습니다" >&2; exit 1; }
+  # 커밋하지 않은 변경이 있으면 멈춤 (릴리스는 커밋된 코드로만)
+  if [ -n "$(git -C "$ROOT" status --porcelain)" ]; then
+    echo "커밋하지 않은 변경이 있습니다. 먼저 커밋하세요" >&2; exit 1
+  fi
+fi
 
 current_version() {
   sed -nE 's/^project\(GoyoLiveStudio VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' "$ROOT/CMakeLists.txt"
@@ -108,6 +123,29 @@ with open(out, "w", encoding="utf-8") as f:
     json.dump(data, f, ensure_ascii=False, indent=2)
     f.write("\n")
 PY
+
+if [ "$PUBLISH" = 1 ]; then
+  cd "$ROOT"
+  if [ -n "$(git status --porcelain CMakeLists.txt)" ]; then
+    git add CMakeLists.txt
+    git commit -q -m "릴리스: 버전 $VERSION"
+  fi
+  git push -q origin HEAD
+  TAG="v$VERSION"
+  if gh release view "$TAG" >/dev/null 2>&1; then
+    echo "릴리스 $TAG 가 이미 있습니다 (버전을 올리세요: --bump)" >&2; exit 1
+  fi
+  NOTES_FILE="$(mktemp)"
+  printf '%s\n\n엔진: libobs %s\n' "${NOTES:-GOYO LIVE STUDIO $VERSION}" "$ENGINE" >"$NOTES_FILE"
+  gh release create "$TAG" "$ZIP" "$OUT/goyo-update.json" --target "$(git rev-parse HEAD)" \
+    --title "GOYO LIVE STUDIO $VERSION" --notes-file "$NOTES_FILE"
+  rm -f "$NOTES_FILE"
+  REPO_URL="$(gh repo view --json url -q .url)"
+  echo
+  echo "GitHub 릴리스 완료: $REPO_URL/releases/tag/$TAG"
+  echo "앱 업데이트 주소: $REPO_URL/releases/latest/download/goyo-update.json"
+  exit 0
+fi
 
 echo
 echo "완료: 버전 $VERSION (엔진 libobs $ENGINE, $ARCH)"
