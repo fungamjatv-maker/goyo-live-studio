@@ -572,7 +572,7 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	tabs->setSpacing(2);
 	// vMix: 믹서 왼쪽 위 핀 = 믹서를 따로 떼어 낸 창으로 (다시 누르거나 창을 닫으면 제자리로, D-042)
 	pin_ = new QToolButton(tabBar);
-	pin_->setObjectName(QStringLiteral("MixerPin"));
+	pin_->setObjectName(QStringLiteral("PanelPin"));
 	pin_->setIcon(theme::icon(QStringLiteral("pin"), QColor(0xe8, 0xe8, 0xe8)));
 	pin_->setIconSize(QSize(13, 13));
 	pin_->setFocusPolicy(Qt::NoFocus);
@@ -777,8 +777,8 @@ void AudioMixerPanel::fitWidth()
 	w += n > 0 ? n * kStripWidth + (n - 1) * kSpacing : 180; // 입력이 없으면 안내 글자 자리
 	w += 8; // 스크롤 영역·테두리 여유 (모자라면 가로 스크롤 막대가 생김)
 	w = std::clamp(w, kMinWidth, kMaxWidth);
-	if (detached_) {
-		// 떼어 낸 창에서는 사용자가 창 크기를 정한다 (처음 떼어 낼 때의 폭만 알려 줌)
+	if (detached_ || fill_) {
+		// 떼어 낸 창이나 아래 줄을 채울 때는 폭을 고정하지 않는다 (처음 떼어 낼 때의 폭만 알려 줌)
 		fitted_ = w;
 		return;
 	}
@@ -796,6 +796,18 @@ void AudioMixerPanel::setDetached(bool detached)
 	pin_->setToolTip(detached ? QStringLiteral("오디오 믹서를 메인 창으로 되돌리기")
 				  : QStringLiteral("오디오 믹서를 따로 떼어 낸 창으로"));
 	if (detached) {
+		setMinimumWidth(300);
+		setMaximumWidth(QWIDGETSIZE_MAX);
+	}
+	fitWidth();
+}
+
+void AudioMixerPanel::setFillWidth(bool fill)
+{
+	if (fill_ == fill)
+		return;
+	fill_ = fill;
+	if (fill) {
 		setMinimumWidth(300);
 		setMaximumWidth(QWIDGETSIZE_MAX);
 	}

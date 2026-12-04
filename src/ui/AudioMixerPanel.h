@@ -62,6 +62,8 @@ public:
 	// 떼어 낸 창에 있는지 (핀 버튼 표시, 폭 고정 해제)
 	void setDetached(bool detached);
 	bool isDetached() const { return detached_; }
+	// 입력 창을 떼어 냈을 때 아래 줄 전체 폭을 채움 (폭 고정 해제)
+	void setFillWidth(bool fill);
 	// 스트립이 다 들어가는 폭 (떼어 낼 때 창 크기)
 	int fittedWidth();
 
@@ -107,6 +109,7 @@ private:
 	QString headphoneName_;
 	QToolButton *pin_ = nullptr;
 	bool detached_ = false;
+	bool fill_ = false;
 	int fitted_ = 0;
 	std::map<core::Input *, MixerStrip *> inputStrips_;
 };

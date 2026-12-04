@@ -14,6 +14,7 @@
 #include <QDragEnterEvent>
 #include <QFileInfo>
 #include <QGridLayout>
+#include <QSignalBlocker>
 #include <QLabel>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -49,6 +50,18 @@ InputPanel::InputPanel(core::Studio &studio, QWidget *parent) : QWidget(parent),
 	auto *bl = new QHBoxLayout(bar);
 	bl->setContentsMargins(2, 0, 2, 0);
 	bl->setSpacing(3);
+	// 왼쪽 끝 핀 = 입력 창을 따로 떼어 낸 창으로 (오디오 믹서와 같은 방식, D-043)
+	pin_ = new QToolButton(bar);
+	pin_->setObjectName(QStringLiteral("PanelPin"));
+	pin_->setIcon(theme::icon(QStringLiteral("pin"), QColor(0xe8, 0xe8, 0xe8)));
+	pin_->setIconSize(QSize(13, 13));
+	pin_->setFocusPolicy(Qt::NoFocus);
+	pin_->setCheckable(true);
+	pin_->setToolTip(QStringLiteral("입력 창을 따로 떼어 낸 창으로"));
+	// 클릭·접근성 토글 모두 받도록 toggled (setDetached는 신호를 막고 표시만 바꿈)
+	connect(pin_, &QToolButton::toggled, this, [this](bool on) { emit detachRequested(on); });
+	bl->addWidget(pin_);
+	bl->addSpacing(3);
 	tabGroup_ = new QButtonGroup(this);
 	tabGroup_->setExclusive(true);
 	for (int i = 0; i <= kSearchTab; ++i) {
@@ -296,6 +309,15 @@ int InputPanel::tabAt(const QPoint &panelPos) const
 			return i;
 	}
 	return -1;
+}
+
+void InputPanel::setDetached(bool detached)
+{
+	detached_ = detached;
+	const QSignalBlocker block(pin_);
+	pin_->setChecked(detached);
+	pin_->setToolTip(detached ? QStringLiteral("입력 창을 메인 창으로 되돌리기")
+				  : QStringLiteral("입력 창을 따로 떼어 낸 창으로"));
 }
 
 int InputPanel::columnsFor(int viewportWidth)

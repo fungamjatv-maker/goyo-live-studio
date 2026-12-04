@@ -353,16 +353,16 @@ QPushButton[role="panelTab"] {
 }
 QPushButton[role="panelTab"]:hover { background-color: #303030; }
 QPushButton[role="panelTab"]:checked { background-color: #1e9c3b; color: #ffffff; }
-QToolButton#MixerPin {
+QToolButton#PanelPin {
 	min-width: 20px; max-width: 20px;
 	min-height: 20px; max-height: 20px;
 	padding: 0;
 	border: none;
 	background-color: #262626;
 }
-QToolButton#MixerPin:hover { background-color: #303030; }
-QToolButton#MixerPin:checked { background-color: #1e9c3b; }
-QWidget#MixerWindow { background-color: #101010; }
+QToolButton#PanelPin:hover { background-color: #303030; }
+QToolButton#PanelPin:checked { background-color: #1e9c3b; }
+QWidget#DetachedWindow { background-color: #101010; }
 QWidget#MixerPage { background: transparent; }
 QScrollArea#MixerScroll, QWidget#MixerStrips { background: transparent; }
 QFrame#MixerStrip {

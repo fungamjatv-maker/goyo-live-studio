@@ -44,6 +44,10 @@ public:
 	// vMix "Input Categories" 창 (색 탭 오른쪽 클릭, 메뉴 입력 › 입력 분류 이름). tab: 처음 입력할 분류
 	void editCategories(int tab);
 
+	// 떼어 낸 창에 있는지 (핀 버튼 표시)
+	void setDetached(bool detached);
+	bool isDetached() const { return detached_; }
+
 	// 입력을 만들 수 있는 로컬 파일 목록 (끌어다 놓기 판단용)
 	static QStringList droppableFiles(const QMimeData *mime);
 
@@ -53,6 +57,8 @@ signals:
 	void settingsRequested(core::Input *input);
 	void removeRequested(core::Input *input);
 	void renameRequested(core::Input *input);
+	// 핀 버튼: true = 떼어 내기, false = 제자리로
+	void detachRequested(bool detach);
 
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
@@ -91,6 +97,8 @@ private:
 	QWidget *grid_ = nullptr;
 	QGridLayout *gridLayout_ = nullptr;
 	int columns_ = 1;
+	QToolButton *pin_ = nullptr;
+	bool detached_ = false;
 	QLabel *emptyHint_ = nullptr; // 입력이 없을 때 빈 곳에 보이는 안내
 	std::map<core::Input *, InputTile *> tiles_;
 	InputTile *dropTile_ = nullptr;

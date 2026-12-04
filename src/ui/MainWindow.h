@@ -2,6 +2,8 @@
 // 메인 창 (docs/design.png 레이아웃)
 #pragma once
 
+#include <functional>
+
 #include "ui/ProjectorWindow.h"
 #include "ui/SoakRunner.h"
 
@@ -136,6 +138,13 @@ private:
 	void updateTitle();
 	// 오디오 믹서 떼어 내기·제자리로 (remember: 다음 실행에도 그대로)
 	void setMixerDetached(bool detach, bool remember = true);
+	void setInputsDetached(bool detach, bool remember = true);
+	// 패널(입력·믹서)을 따로 된 창으로 옮기기 / 아래 줄로 되돌리기 (공통)
+	void undockPanel(QWidget *panel, QWidget *&window, const QString &title, const QString &geometryKey,
+			 const QSize &size, std::function<void(bool)> onDock);
+	void dockPanel(QWidget *panel, QWidget *window, const QString &geometryKey, int index, int stretch);
+	// 입력 창이 떼어졌으면 믹서가 아래 줄을 채운다
+	void updateLowerRow();
 	void addRecent(const QString &path);
 
 	// 소멸자에서 화면 위젯을 먼저 지운 뒤 해제한다 (libobs 객체 해제 순서)
@@ -149,6 +158,7 @@ private:
 	AudioMixerPanel *mixer_ = nullptr;
 	QHBoxLayout *lower_ = nullptr;   // 아래 영역 (입력 | 믹서)
 	QWidget *mixerWindow_ = nullptr; // 떼어 낸 오디오 믹서 창 (D-042)
+	QWidget *inputsWindow_ = nullptr; // 떼어 낸 입력 창 (D-043)
 	BottomToolbar *toolbar_ = nullptr;
 	StatusBar *statusBar_ = nullptr;
 	SoakRunner *soak_ = nullptr;
