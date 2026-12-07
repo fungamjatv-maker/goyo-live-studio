@@ -236,7 +236,7 @@ bool WebController::run(const QUrlQuery &q, QString &error)
 	if (fn == QLatin1String("StopMultiCorder"))
 		return out.stopIso(), true;
 	if (fn == QLatin1String("StartPlayList"))
-		return studio_.playlist().start(0) ? true : fail(QStringLiteral("The PlayList is empty"));
+		return studio_.playlist().start() ? true : fail(QStringLiteral("The PlayList is empty"));
 	if (fn == QLatin1String("StopPlayList"))
 		return studio_.playlist().stop(), true;
 	if (fn == QLatin1String("NextPlayListEntry"))

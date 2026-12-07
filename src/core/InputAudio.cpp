@@ -105,7 +105,96 @@ obs_audio_data *preAudio(void *data, obs_audio_data *audio)
 	return audio;
 }
 
-// ---- 뒤 필터: 게인 → 자동 게인 → 처리 후 미터 ----
+// ---- 노이즈 게이트 → 10밴드 EQ → 컴프레서 (D-071) ----
+// 조금씩 따라가는 값의 계수: 이 시간(초)이면 차이의 63 %를 따라간다
+float follow(float seconds, float rate)
+{
+	return 1.0f - std::exp(-1.0f / (seconds * rate));
+}
+
+// 문턱보다 작아지면 0.1초 기다렸다가 0.1초 정도에 걸쳐 줄이고, 커지면 바로 연다 (좌우 함께)
+void gate(PostState *st, float **ch, int count, uint32_t n, float rate)
+{
+	const float threshold = std::pow(10.0f, st->gateThreshold.load(std::memory_order_relaxed) / 20.0f);
+	const float fall = follow(0.01f, rate), open = follow(0.001f, rate), close = follow(0.05f, rate);
+	const int hold = int(0.1f * rate);
+	for (uint32_t i = 0; i < n; ++i) {
+		float v = std::fabs(ch[0][i]);
+		if (count == 2)
+			v = std::max(v, std::fabs(ch[1][i]));
+		st->gateEnv = v > st->gateEnv ? v : st->gateEnv + (v - st->gateEnv) * fall;
+		if (st->gateEnv >= threshold)
+			st->gateHold = hold;
+		else if (st->gateHold > 0)
+			--st->gateHold;
+		const bool on = st->gateHold > 0;
+		st->gateGain += ((on ? 1.0f : 0.0f) - st->gateGain) * (on ? open : close);
+		for (int c = 0; c < count; ++c)
+			ch[c][i] *= st->gateGain;
+	}
+	st->gateOpen.store(st->gateHold > 0, std::memory_order_relaxed);
+}
+
+// 피킹 필터 (RBJ Audio EQ Cookbook), 한 옥타브 폭
+void equalize(PostState *st, float **ch, int count, uint32_t n, float rate)
+{
+	constexpr float kQ = 1.414f, kPi = 3.14159265f;
+	for (size_t b = 0; b < st->eq.size(); ++b) {
+		PostState::Biquad &q = st->eq[b];
+		const float db = st->eqDb[b].load(std::memory_order_relaxed);
+		if (db != q.db) {
+			q.db = db;
+			const float w = 2.0f * kPi * std::min(float(AudioOptions::kEqHz[b]), rate * 0.45f) / rate;
+			const float a = std::pow(10.0f, db / 40.0f), alpha = std::sin(w) / (2.0f * kQ), c = std::cos(w);
+			const float a0 = 1.0f + alpha / a;
+			q.b0 = (1.0f + alpha * a) / a0;
+			q.b1 = -2.0f * c / a0;
+			q.b2 = (1.0f - alpha * a) / a0;
+			q.a1 = q.b1;
+			q.a2 = (1.0f - alpha / a) / a0;
+		}
+		if (db == 0.0f) {
+			q.z1[0] = q.z1[1] = q.z2[0] = q.z2[1] = 0.0f;
+			continue;
+		}
+		for (int c = 0; c < count; ++c) {
+			float z1 = q.z1[c], z2 = q.z2[c];
+			for (uint32_t i = 0; i < n; ++i) {
+				const float x = ch[c][i], y = q.b0 * x + z1;
+				z1 = q.b1 * x - q.a1 * y + z2;
+				z2 = q.b2 * x - q.a2 * y;
+				ch[c][i] = y;
+			}
+			q.z1[c] = std::fabs(z1) < 1e-20f ? 0.0f : z1; // 아주 작은 수가 남아 느려지지 않게
+			q.z2[c] = std::fabs(z2) < 1e-20f ? 0.0f : z2;
+		}
+	}
+}
+
+// 문턱을 넘은 만큼을 비율로 줄인다. 크기는 최대값을 5 ms로 올리고 100 ms로 내린다 (좌우 함께)
+void compress(PostState *st, float **ch, int count, uint32_t n, float rate)
+{
+	const float ratio = std::max(1.0f, st->compRatio.load(std::memory_order_relaxed));
+	const float thresholdDb = st->compThreshold.load(std::memory_order_relaxed);
+	const float threshold = std::pow(10.0f, thresholdDb / 20.0f), power = 1.0f / ratio - 1.0f;
+	const float attack = follow(0.005f, rate), release = follow(0.1f, rate);
+	float least = 1.0f;
+	for (uint32_t i = 0; i < n; ++i) {
+		float v = std::fabs(ch[0][i]);
+		if (count == 2)
+			v = std::max(v, std::fabs(ch[1][i]));
+		st->compEnv += (v - st->compEnv) * (v > st->compEnv ? attack : release);
+		if (st->compEnv <= threshold)
+			continue;
+		const float g = std::pow(st->compEnv / threshold, power);
+		least = std::min(least, g);
+		for (int c = 0; c < count; ++c)
+			ch[c][i] *= g;
+	}
+	st->compDb.store(20.0f * std::log10(least), std::memory_order_relaxed);
+}
+
+// ---- 뒤 필터: 게이트 → EQ → 컴프레서 → 게인 → 자동 게인 → 처리 후 미터 ----
 // 자동 게인: 소리 크기(RMS)를 따라가다가 목표 -20 dBFS에 맞춰 -12 ~ +24 dB 사이로 천천히 바꾼다.
 // 아주 작은 소리(-55 dBFS 아래, 말 사이 쉼·잡음)에서는 더 올리지 않는다 (잡음을 키우지 않게).
 constexpr float kAgcTarget = 0.1f;     // -20 dBFS (RMS)
@@ -121,6 +210,20 @@ obs_audio_data *postAudio(void *data, obs_audio_data *audio)
 	if (!ch[0] || n == 0)
 		return audio;
 	const int count = ch[1] ? 2 : 1;
+
+	const float rate = float(audio_output_get_sample_rate(obs_get_audio()));
+	if (st->gateOn.load(std::memory_order_relaxed)) {
+		gate(st, ch, count, n, rate);
+	} else {
+		st->gateGain = 1.0f;
+		st->gateOpen.store(true, std::memory_order_relaxed);
+	}
+	if (st->eqOn.load(std::memory_order_relaxed))
+		equalize(st, ch, count, n, rate);
+	if (st->compOn.load(std::memory_order_relaxed))
+		compress(st, ch, count, n, rate);
+	else
+		st->compDb.store(0.0f, std::memory_order_relaxed);
 
 	const float gain = st->gain.load(std::memory_order_relaxed);
 	for (int c = 0; c < count; ++c)

@@ -730,12 +730,12 @@ QWidget[light="true"] QLabel:disabled, QWidget[light="true"] QCheckBox:disabled,
 QWidget[light="true"] QLabel#VHead { background: #090d10; color: #ffffff; padding: 8px 10px; font-weight: 700; }
 QWidget[light="true"] QLabel#VHint { color: #6a6a6a; font-size: 11px; }
 QWidget[light="true"] QLabel#VWarn { color: #b00000; }
-QWidget[light="true"] QLineEdit, QWidget[light="true"] QSpinBox, QWidget[light="true"] QDoubleSpinBox,
+QWidget[light="true"] QLineEdit, QWidget[light="true"] QTimeEdit, QWidget[light="true"] QSpinBox, QWidget[light="true"] QDoubleSpinBox,
 QWidget[light="true"] QPlainTextEdit, QWidget[light="true"] QComboBox {
 	background: #ffffff; color: #101010; border: 1px solid #c4c4c4; border-radius: 0; padding: 2px 5px;
 	selection-background-color: #0b63ce; selection-color: #ffffff;
 }
-QWidget[light="true"] QLineEdit:disabled, QWidget[light="true"] QSpinBox:disabled, QWidget[light="true"] QDoubleSpinBox:disabled,
+QWidget[light="true"] QLineEdit:disabled, QWidget[light="true"] QTimeEdit:disabled, QWidget[light="true"] QSpinBox:disabled, QWidget[light="true"] QDoubleSpinBox:disabled,
 QWidget[light="true"] QComboBox:disabled, QWidget[light="true"] QPlainTextEdit:disabled { background: #f2f2f2; color: #a0a0a0; }
 QWidget[light="true"] QLineEdit:read-only { background: #f2f2f2; }
 QWidget[light="true"] QComboBox::down-arrow { image: url(:/icons/chevron-down.svg); }
@@ -765,6 +765,8 @@ QWidget[light="true"] QAbstractSpinBox::down-arrow { image: url(:/icons/spin-dow
 QWidget[light="true"] QGroupBox { color: #101010; border: 1px solid #c8c8c8; border-radius: 3px; margin-top: 9px; padding-top: 8px; background: transparent; }
 QWidget[light="true"] QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: #101010; }
 QWidget[light="true"] QGroupBox:disabled { color: #a0a0a0; }
+QWidget[light="true"] QTableWidget::indicator { width: 13px; height: 13px; border: 1px solid #8a8a8a; border-radius: 2px; background: #ffffff; }
+QWidget[light="true"] QTableWidget::indicator:checked { border-color: #0b63ce; background: #0b63ce; image: url(:/icons/check.svg); }
 QWidget[light="true"] QCheckBox::indicator { width: 13px; height: 13px; border: 1px solid #8a8a8a; border-radius: 2px; background: #ffffff; }
 QWidget[light="true"] QCheckBox::indicator:checked { border-color: #0b63ce; background: #0b63ce; image: url(:/icons/check.svg); }
 QWidget[light="true"] QCheckBox::indicator:disabled { background: #eeeeee; border-color: #c8c8c8; }

@@ -1553,6 +1553,12 @@ void MainWindow::showForTest(const QString &what)
 		showSettings(number(1));
 	} else if (p[0] == QLatin1String("stats")) {
 		showStatistics();
+	} else if (p[0] == QLatin1String("playlist")) {
+		showPlaylistWindow();
+		if (p.size() > 1)
+			playlistWindow_->editEntry(number(1));
+	} else if (p[0] == QLatin1String("iso")) {
+		QTimer::singleShot(0, this, &MainWindow::editIsoSettings);
 	} else if (p[0] == QLatin1String("buses")) {
 		showBusManager();
 	} else if (p[0] == QLatin1String("triggers")) {
@@ -2850,7 +2856,7 @@ void MainWindow::togglePlaylist()
 		showPlaylistWindow(); // 항목이 없으면 창에서 먼저 항목을 넣게
 		return;
 	}
-	p.start(0);
+	p.start();
 }
 
 void MainWindow::showPlaylistWindow()

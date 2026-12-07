@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // 입력 오디오 설정 창 (vMix "Audio Settings", D-055). 믹서 스트립의 톱니 단추로 연다.
-// 왼쪽 탭(일반 · 채널 믹서 · 버스 믹서) | 처리 전/후 L·R 미터 | 탭 내용
+// 왼쪽 탭(일반 · EQ · 컴프레서 · 노이즈 게이트 · 채널 믹서 · 버스 믹서) | 처리 전/후 L·R 미터 | 탭 내용
 // 아래 줄: 입력 헤드폰 볼륨 · 믹서에 보이기 · 솔로 PFL · 닫기
 // 창을 연 채로 믹서를 만질 수 있게 모달이 아니다. 바꾸는 즉시 적용된다.
 #pragma once
@@ -40,11 +40,14 @@ public:
 	core::Input *input() const { return input_; }
 	// 다른 곳(믹서 등)에서 바뀐 값을 다시 보여 준다
 	void refresh();
-	// 탭 고르기 (0 일반, 1 채널 믹서, 2 버스 믹서)
+	// 탭 고르기 (0 일반, 1 EQ, 2 컴프레서, 3 노이즈 게이트, 4 채널 믹서, 5 버스 믹서)
 	void showTab(int index);
 
 private:
 	QWidget *buildGeneral();
+	QWidget *buildEq();
+	QWidget *buildCompressor();
+	QWidget *buildGate();
 	QWidget *buildChannelMixer();
 	QWidget *buildBusMixer();
 	QWidget *meterColumn(const QString &title, const char *kind, LevelMeter *&meter, QLabel *&left, QLabel *&right);
@@ -77,6 +80,14 @@ private:
 	QLabel *autoGainValue_ = nullptr;
 	QSlider *delay_ = nullptr;
 	QSpinBox *delayBox_ = nullptr;
+
+	// EQ · 컴프레서 · 노이즈 게이트
+	QCheckBox *eqOn_ = nullptr, *compOn_ = nullptr, *gateOn_ = nullptr;
+	QSlider *eq_[10] = {};
+	QLabel *eqValue_[10] = {};
+	QSlider *ratio_ = nullptr, *compThreshold_ = nullptr, *gateThreshold_ = nullptr;
+	QLabel *ratioValue_ = nullptr, *compThresholdValue_ = nullptr, *gateThresholdValue_ = nullptr;
+	QLabel *compNow_ = nullptr, *gateNow_ = nullptr;
 
 	// 채널 믹서
 	QLabel *chTag_[2] = {};

@@ -592,6 +592,11 @@ void Input::setAudioOptions(const AudioOptions &o)
 	for (float &g : audio_.busGain)
 		g = std::clamp(g, 0.0f, 1.0f);
 	audio_.headphones = std::clamp(o.headphones, 0.0f, 1.0f);
+	for (float &db : audio_.eqDb)
+		db = std::clamp(db, -AudioOptions::kMaxEqDb, AudioOptions::kMaxEqDb);
+	audio_.compRatio = std::clamp(o.compRatio, 1.0f, AudioOptions::kMaxRatio);
+	audio_.compThreshold = std::clamp(o.compThreshold, -60.0f, 0.0f);
+	audio_.gateThreshold = std::clamp(o.gateThreshold, -100.0f, 0.0f);
 	if (auto *pre = input_audio::preOf(preFilter_)) {
 		pre->channelGain[0].store(audio_.channelGain[0]);
 		pre->channelGain[1].store(audio_.channelGain[1]);
@@ -600,6 +605,14 @@ void Input::setAudioOptions(const AudioOptions &o)
 	if (auto *post = input_audio::postOf(postFilter_)) {
 		post->gain.store(std::pow(10.0f, audio_.gainDb / 20.0f));
 		post->autoGain.store(audio_.autoGain);
+		for (size_t i = 0; i < audio_.eqDb.size(); ++i)
+			post->eqDb[i].store(audio_.eqDb[i]);
+		post->eqOn.store(audio_.eqOn);
+		post->compRatio.store(audio_.compRatio);
+		post->compThreshold.store(audio_.compThreshold);
+		post->compOn.store(audio_.compOn);
+		post->gateThreshold.store(audio_.gateThreshold);
+		post->gateOn.store(audio_.gateOn);
 	}
 	applyVolume();
 }
@@ -637,6 +650,18 @@ float Input::autoGainDb() const
 {
 	auto *post = input_audio::postOf(postFilter_);
 	return post ? post->agcDb.load(std::memory_order_relaxed) : 0.0f;
+}
+
+float Input::compressorDb() const
+{
+	auto *post = input_audio::postOf(postFilter_);
+	return post ? post->compDb.load(std::memory_order_relaxed) : 0.0f;
+}
+
+bool Input::isGateOpen() const
+{
+	auto *post = input_audio::postOf(postFilter_);
+	return !post || post->gateOpen.load(std::memory_order_relaxed);
 }
 
 bool Input::isMedia() const

@@ -231,6 +231,8 @@ public:
 	void takeChannelPeaks(int reader, float &leftDb, float &rightDb, bool withFader);
 	// 자동 게인이 지금 더하는 dB
 	float autoGainDb() const;
+	float compressorDb() const; // 컴프레서가 지금 줄이는 양 (0 이하)
+	bool isGateOpen() const;
 	static constexpr float kSilenceDb = -100.0f;
 	// 종류별 기본 AFV (오디오 장치 입력은 꺼짐, 나머지는 켜짐)
 	static bool defaultAfv(Kind kind) { return kind != Kind::Audio; }

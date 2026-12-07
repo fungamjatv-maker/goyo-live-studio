@@ -100,7 +100,7 @@ int main(int argc, char *argv[])
 			const int seconds = std::max(1, args[idx + 1].toInt());
 			QTimer::singleShot(2000, &window, [&window, seconds]() { window.startIsoForTest(seconds); });
 		}
-		// --audio-settings-test <탭>: 소리가 있는 첫 입력의 오디오 설정 창을 그 탭(0 일반, 1 채널 믹서, 2 버스 믹서)으로 연다 (D-055 화면 확인)
+		// --audio-settings-test <탭>: 소리가 있는 첫 입력의 오디오 설정 창을 그 탭(0 일반, 1 EQ, 2 컴프레서, 3 노이즈 게이트, 4 채널 믹서, 5 버스 믹서)으로 연다 (D-055 화면 확인)
 		if (const int idx = args.indexOf(QStringLiteral("--audio-settings-test")); idx > 0 && idx + 1 < args.size()) {
 			const int tab = args[idx + 1].toInt();
 			QTimer::singleShot(1500, &window, [&window, tab]() { window.openAudioSettingsForTest(tab); });

@@ -306,7 +306,7 @@ void Macros::execute(const Run &run, const Step &step)
 		studio_.outputs().stopStreaming();
 		break;
 	case Action::PlaylistStart:
-		if (!studio_.playlist().isRunning() && !studio_.playlist().start(0))
+		if (!studio_.playlist().isRunning() && !studio_.playlist().start())
 			fail("The PlayList is empty");
 		break;
 	case Action::PlaylistStop:

@@ -21,7 +21,7 @@ int numberOf(const Input *input)
 Studio::Studio(MainThreadPoster post)
 	: switcher_(std::make_unique<Switcher>(post)),
 	  overlays_(std::make_unique<Overlays>()),
-	  playlist_(std::make_unique<Playlist>(*switcher_)),
+	  playlist_(std::make_unique<Playlist>(*switcher_, *overlays_)),
 	  audio_(std::make_unique<AudioMixer>()),
 	  outputs_(std::make_unique<Outputs>(post)),
 	  external_(std::make_unique<ExternalOutputs>(std::move(post))),
@@ -199,8 +199,7 @@ void Studio::clear()
 	}
 	for (int i = 0; i < transitions::kStingerCount; ++i)
 		setStinger(i, nullptr, 0);
-	playlist_->setEntries({});
-	playlist_->setLoop(false);
+	playlist_->setLists({}, 0);
 	macros_->setMacros({});
 	triggers_->clear();
 	switcher_->restore(nullptr, nullptr);
@@ -527,6 +526,14 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 			obs_data_set_double(item, "headphones", a.headphones);
 			obs_data_set_bool(item, "mixer_visible", a.visibleInMixer);
 			obs_data_set_bool(item, "solo_pfl", a.soloPfl);
+			obs_data_set_bool(item, "eq", a.eqOn);
+			for (size_t b = 0; b < a.eqDb.size(); ++b)
+				obs_data_set_double(item, ("eq_" + std::to_string(AudioOptions::kEqHz[b])).c_str(), a.eqDb[b]);
+			obs_data_set_bool(item, "comp", a.compOn);
+			obs_data_set_double(item, "comp_ratio", a.compRatio);
+			obs_data_set_double(item, "comp_threshold", a.compThreshold);
+			obs_data_set_bool(item, "gate", a.gateOn);
+			obs_data_set_double(item, "gate_threshold", a.gateThreshold);
 		}
 		{
 			// 화면 처리 · 트리거 (D-064)
@@ -604,17 +611,31 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 
 	// 플레이리스트 (입력은 번호로)
 	OBSDataAutoRelease playlist = obs_data_create();
-	obs_data_set_bool(playlist, "loop", playlist_->loop());
-	OBSDataArrayAutoRelease entries = obs_data_array_create();
-	for (const Playlist::Entry &e : playlist_->entries()) {
-		OBSDataAutoRelease item = obs_data_create();
-		obs_data_set_int(item, "input", numberOf(e.input));
-		obs_data_set_bool(item, "until_end", e.untilEnd);
-		obs_data_set_int(item, "duration_ms", e.durationMs);
-		obs_data_set_int(item, "effect", int(e.effect));
-		obs_data_array_push_back(entries, item);
+	OBSDataArrayAutoRelease lists = obs_data_array_create();
+	for (const Playlist::List &l : playlist_->lists()) {
+		OBSDataAutoRelease list = obs_data_create();
+		obs_data_set_string(list, "name", l.name.c_str());
+		obs_data_set_bool(list, "loop", l.loop);
+		obs_data_set_bool(list, "from_selected", l.fromSelected);
+		obs_data_set_bool(list, "clear_overlays", l.clearOverlays);
+		obs_data_set_bool(list, "manual", l.manual);
+		OBSDataArrayAutoRelease entries = obs_data_array_create();
+		for (const Playlist::Entry &e : l.entries) {
+			OBSDataAutoRelease item = obs_data_create();
+			obs_data_set_int(item, "input", numberOf(e.input));
+			obs_data_set_bool(item, "until_end", e.untilEnd);
+			obs_data_set_int(item, "duration_ms", e.durationMs);
+			obs_data_set_int(item, "effect", int(e.effect));
+			obs_data_set_int(item, "transition_ms", e.transitionMs);
+			obs_data_set_int(item, "start_ms", e.startMs);
+			obs_data_set_int(item, "overlay", e.overlay);
+			obs_data_array_push_back(entries, item);
+		}
+		obs_data_set_array(list, "entries", entries);
+		obs_data_array_push_back(lists, list);
 	}
-	obs_data_set_array(playlist, "entries", entries);
+	obs_data_set_array(playlist, "lists", lists);
+	obs_data_set_int(playlist, "active", playlist_->activeList());
 	obs_data_set_obj(root, "playlist", playlist);
 
 	// 매크로 (입력은 번호로, 동작은 문자열 id로)
@@ -820,6 +841,14 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 			obs_data_set_default_bool(item, "mixer_visible", true);
 			a.visibleInMixer = obs_data_get_bool(item, "mixer_visible");
 			a.soloPfl = obs_data_get_bool(item, "solo_pfl");
+			a.eqOn = obs_data_get_bool(item, "eq");
+			for (size_t b = 0; b < a.eqDb.size(); ++b)
+				a.eqDb[b] = dbl(("eq_" + std::to_string(AudioOptions::kEqHz[b])).c_str(), 0.0);
+			a.compOn = obs_data_get_bool(item, "comp");
+			a.compRatio = dbl("comp_ratio", 1.0);
+			a.compThreshold = dbl("comp_threshold", -18.0);
+			a.gateOn = obs_data_get_bool(item, "gate");
+			a.gateThreshold = dbl("gate_threshold", -100.0);
 			input->setAudioOptions(a);
 		}
 		{
@@ -1072,24 +1101,45 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 
 	// 플레이리스트: 파일의 번호로 입력을 찾은 뒤(번호를 다시 매기기 전) 항목을 만든다
 	OBSDataAutoRelease playlist = obs_data_get_obj(root, "playlist");
-	std::vector<Playlist::Entry> entries;
-	OBSDataArrayAutoRelease items = playlist ? obs_data_get_array(playlist, "entries") : nullptr;
-	for (size_t i = 0; items && i < obs_data_array_count(items); ++i) {
-		OBSDataAutoRelease item = obs_data_array_item(items, i);
-		obs_data_set_default_bool(item, "until_end", true);
-		obs_data_set_default_int(item, "duration_ms", 10000);
-		obs_data_set_default_int(item, "effect", int(Switcher::Effect::Fade));
-		Playlist::Entry e;
-		e.input = inputByNumber(int(obs_data_get_int(item, "input")));
-		if (!e.input)
-			continue;
-		e.untilEnd = obs_data_get_bool(item, "until_end");
-		e.durationMs = std::max(500, int(obs_data_get_int(item, "duration_ms")));
-		e.effect = transitions::fromInt(obs_data_get_int(item, "effect"));
-		entries.push_back(e);
+	std::vector<Playlist::List> playLists;
+	const auto loadList = [this, &playLists](obs_data_t *list) {
+		Playlist::List l;
+		if (const char *name = obs_data_get_string(list, "name"); name && *name)
+			l.name = name;
+		l.loop = obs_data_get_bool(list, "loop");
+		l.fromSelected = obs_data_get_bool(list, "from_selected");
+		l.clearOverlays = obs_data_get_bool(list, "clear_overlays");
+		l.manual = obs_data_get_bool(list, "manual");
+		OBSDataArrayAutoRelease items = obs_data_get_array(list, "entries");
+		for (size_t i = 0; items && i < obs_data_array_count(items); ++i) {
+			OBSDataAutoRelease item = obs_data_array_item(items, i);
+			obs_data_set_default_bool(item, "until_end", true);
+			obs_data_set_default_int(item, "duration_ms", 10000);
+			obs_data_set_default_int(item, "effect", int(Switcher::Effect::Fade));
+			obs_data_set_default_int(item, "transition_ms", 500);
+			obs_data_set_default_int(item, "overlay", -1);
+			Playlist::Entry e;
+			e.input = inputByNumber(int(obs_data_get_int(item, "input")));
+			if (!e.input)
+				continue;
+			e.untilEnd = obs_data_get_bool(item, "until_end");
+			e.durationMs = std::max(0, int(obs_data_get_int(item, "duration_ms")));
+			e.effect = transitions::fromInt(obs_data_get_int(item, "effect"));
+			e.transitionMs = std::clamp(int(obs_data_get_int(item, "transition_ms")), 0, 60000);
+			e.startMs = std::max(-1, int(obs_data_get_int(item, "start_ms")));
+			e.overlay = std::clamp(int(obs_data_get_int(item, "overlay")), -1, Overlays::kCount - 1);
+			l.entries.push_back(e);
+		}
+		playLists.push_back(std::move(l));
+	};
+	OBSDataArrayAutoRelease lists = playlist ? obs_data_get_array(playlist, "lists") : nullptr;
+	for (size_t i = 0; lists && i < obs_data_array_count(lists); ++i) {
+		OBSDataAutoRelease list = obs_data_array_item(lists, i);
+		loadList(list);
 	}
-	playlist_->setEntries(std::move(entries));
-	playlist_->setLoop(playlist && obs_data_get_bool(playlist, "loop"));
+	if (!lists && playlist)
+		loadList(playlist); // 목록이 하나이던 예전 프로젝트
+	playlist_->setLists(std::move(playLists), playlist ? int(obs_data_get_int(playlist, "active")) : 0);
 
 	// 매크로: 플레이리스트처럼 파일의 번호로 입력을 찾는다. 모르는 동작은 건너뜀, 없는 입력은 입력 없음
 	std::vector<Macros::Macro> macroList;

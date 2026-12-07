@@ -2,14 +2,14 @@
 // 입력 하나의 오디오 처리 (vMix 입력 "오디오 설정" 창, D-054·D-055).
 // 우리 코드로 만든 libobs 오디오 필터 두 개를 입력 내용 소스 맨 앞과 맨 뒤에 붙인다:
 //   앞(goyo_input_pre) : 처리 전 미터 → 채널(스테레오/왼쪽만/오른쪽만/좌우 따로) + 채널 믹서(L·R 볼륨) → 채널별 미터
-//   (2차: 노이즈 게이트 → EQ → 컴프레서 가 이 사이에 들어온다)
-//   뒤(goyo_input_post): 게인(dB) → 자동 게인 → 처리 후 미터
+//   뒤(goyo_input_post): 노이즈 게이트 → EQ → 컴프레서 (D-071) → 게인(dB) → 자동 게인 → 처리 후 미터
 // 그 뒤 libobs 소스 볼륨(입력 페이더 × 버스 M × 마스터)과 싱크 보정 지연이 이어진다.
 // 필터는 오디오 스레드에서 돌고, 설정과 미터는 원자 변수로만 주고받는다 (잠금 없음).
 #pragma once
 
 #include <obs.h>
 
+#include <array>
 #include <atomic>
 
 namespace goyo::core {
@@ -28,6 +28,18 @@ struct AudioOptions {
 	bool visibleInMixer = true;          // 믹서에 보이기
 	bool soloPfl = false;                // 솔로를 페이더 앞(PFL)으로 듣기 (끄면 AFL)
 
+	// EQ 10밴드 (가운데 주파수는 kEqHz, ±12 dB), 컴프레서, 노이즈 게이트 (D-071)
+	bool eqOn = false;
+	std::array<float, 10> eqDb{};
+	bool compOn = false;
+	float compRatio = 1.0f;      // n:1
+	float compThreshold = -18.0f; // dB
+	bool gateOn = false;
+	float gateThreshold = -100.0f; // dB
+
+	static constexpr std::array<int, 10> kEqHz = {31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
+	static constexpr float kMaxEqDb = 12.0f;
+	static constexpr float kMaxRatio = 20.0f;
 	static constexpr float kMaxGainDb = 24.0f;
 	static constexpr int kMaxDelayMs = 1000;
 };
@@ -48,6 +60,22 @@ struct PreState {
 
 // 뒤 필터 상태
 struct PostState {
+	std::atomic<bool> eqOn{false}, compOn{false}, gateOn{false};
+	std::array<std::atomic<float>, 10> eqDb{};
+	std::atomic<float> compRatio{1.0f}, compThreshold{-18.0f}, gateThreshold{-100.0f};
+	std::atomic<float> compDb{0.0f};     // 컴프레서가 지금 줄이는 dB (표시용)
+	std::atomic<bool> gateOpen{true};    // (표시용)
+	// 아래는 오디오 스레드 전용
+	struct Biquad {
+		float db = 0.0f; // 계수를 만든 값
+		float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+		float z1[2] = {}, z2[2] = {};
+	};
+	std::array<Biquad, 10> eq;
+	float compEnv = 0.0f;
+	float gateEnv = 0.0f, gateGain = 1.0f;
+	int gateHold = 0;
+
 	std::atomic<float> gain{1.0f};    // 게인 배율
 	std::atomic<bool> autoGain{false};
 	std::atomic<float> outPeak[2] = {0.0f, 0.0f}; // 처리 후 (페이더 전)
