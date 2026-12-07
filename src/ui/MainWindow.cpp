@@ -1542,7 +1542,13 @@ void MainWindow::showForTest(const QString &what)
 {
 	const QStringList p = what.split(QLatin1Char(':'));
 	const auto number = [&](int i) { return i < p.size() ? p[i].toInt() : 0; };
-	if (p[0] == QLatin1String("add")) {
+	if (p[0] == QLatin1String("web")) { // web:포트[:시험 비밀번호]
+		QString error;
+		if (!web_->listen(number(1), QStringLiteral("admin"), p.value(2).toStdString(), error))
+			blog(LOG_WARNING, "[test] 웹 컨트롤러: %s", error.toUtf8().constData());
+	} else if (p[0] == QLatin1String("snapshot")) { // snapshot:파일
+		blog(LOG_INFO, "[test] 스냅샷 %s", grabOutput().save(p.value(1)) ? "저장" : "실패");
+	} else if (p[0] == QLatin1String("add")) {
 		auto *dlg = new AddInputDialog(studio_->nextInputNumber(), this);
 		dlg->setAttribute(Qt::WA_DeleteOnClose);
 		dlg->findChild<QListWidget *>(QStringLiteral("InputSelectList"))->setCurrentRow(number(1));

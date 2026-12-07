@@ -563,6 +563,8 @@ QToolButton#AddInput {
 	padding: 2px 10px;
 }
 QToolButton#AddInput:hover { background-color: #444444; }
+QToolButton#AddInput::menu-button { border: none; border-left: 1px solid #4a4a4a; width: 16px; }
+QToolButton#AddInput::menu-arrow { image: url(:/icons/chevron-down-light.svg); width: 9px; height: 9px; }
 QToolButton#AddInput::menu-indicator {
 	image: url(:/icons/chevron-down-light.svg);
 	subcontrol-position: right center;

@@ -306,7 +306,7 @@ void Playlist::tick()
 		// 다시 재생 요청 직후에는 예전 위치가 보일 수 있다: 처음 부분이 보이면 시작한 것으로 본다
 		// 시작 위치로 옮기기는 다시 재생과 겹치면 사라질 수 있어, 그 근처가 될 때까지 다시 요청한다
 		const int64_t from = std::max(0, e.startMs);
-		if ((t >= from - 1000 && t < from + 1500) || elapsed > 3000) {
+		if ((t >= from - 1000 && t < from + 1500 && !e.input->isMediaEnded()) || elapsed > 3000) {
 			sawStart_ = true;
 		} else if (from > 0 && os_gettime_ns() - soughtNs_ > 250000000ULL) {
 			e.input->seekMs(from);
@@ -316,7 +316,8 @@ void Playlist::tick()
 		return;
 	}
 	const bool ended = e.input->isMediaEnded();
-	const bool looped = t + 500 < lastMediaMs_; // 반복 재생 중이면 끝에서 처음으로 돌아감
+	// 반복 재생 중이면 끝에서 처음으로 돌아감 (중간에서 뒤로 간 것은 시작 위치로 옮긴 것)
+	const bool looped = t + 500 < lastMediaMs_ && (d <= 0 || lastMediaMs_ > d - 1500);
 	const bool nearEnd = d > 0 && t >= d - lead - 50;
 	lastMediaMs_ = t;
 	if (!manual && (ended || looped || nearEnd))

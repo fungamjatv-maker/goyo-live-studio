@@ -94,6 +94,12 @@ void Triggers::activated(Input *in)
 	if (!isFile(in))
 		return;
 	State &s = states_[in];
+	// 플레이리스트가 올린 항목은 플레이리스트가 정한 위치에서 이미 재생을 시작했다
+	const Playlist &list = studio_.playlist();
+	if (list.isRunning() && list.entries()[size_t(list.currentIndex())].input == in) {
+		s.primed = s.ended = false;
+		return;
+	}
 	const InputOptions &o = in->options();
 	if (o.autoRestart || (o.autoPlay && (s.primed || in->isMediaEnded()))) {
 		in->setPaused(false);
@@ -139,7 +145,9 @@ void Triggers::tick()
 		if (s.time == -1 && !s.primed) {
 			if (onAir(in) || !in->options().autoPlay) {
 				s.time = 0;
-			} else if (in->mediaTimeMs() > 0 && !in->isPaused()) {
+			} else if (in->mediaTimeMs() > 0 && !in->isPaused() &&
+				   (obs_source_get_width(in->content()) > 0 || in->mediaTimeMs() > 500)) {
+				// 첫 화면이 그려진 뒤에 멈춘다 (소리만 있는 파일은 크기가 없다)
 				in->setPaused(true);
 				s.primed = true;
 				s.time = 0;

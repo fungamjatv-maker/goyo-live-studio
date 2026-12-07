@@ -445,6 +445,7 @@ void SettingsDialog::buildAlerts(QWidget *page)
 	};
 	auto *h = new QHBoxLayout();
 	h->addWidget(check(prefs::kAlertVolume));
+	h->addSpacing(6);
 	h->addWidget(new QLabel(QStringLiteral("when Master is below"), page));
 	auto *db = new QSpinBox(page);
 	db->setRange(-60, 0);

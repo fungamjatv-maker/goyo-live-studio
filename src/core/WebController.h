@@ -29,6 +29,8 @@ public:
 
 	// 이미 켜져 있으면 다시 연다. 실패하면 false, error에 까닭
 	bool start(int port, const QString &user, QString &error);
+	// 비밀번호를 직접 준다 (자동 시험)
+	bool listen(int port, const QString &user, const std::string &password, QString &error);
 	void stop();
 	bool isRunning() const;
 	// 이 컴퓨터의 주소 목록

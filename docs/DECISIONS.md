@@ -899,9 +899,20 @@
 ## D-068 Settings 창 · Web Controller (2026-12-08)
 - Settings 탭 10개. 프로그램 설정은 QSettings, 출력 크기 · 프레임 수는 다음 실행부터 적용.
 - Web Controller는 기본 꺼짐, 포트 8088. 비밀번호는 키체인에만 두고, 읽지 못하면 서버를 켜지 않는다. 다른 사이트에서 온 `/api` 요청은 거절.
-  (아직 실제 요청으로 시험하지 않음)
+  https가 아닌 주소에는 브라우저가 sec-fetch-site를 보내지 않으므로 Origin · Referer도 본다. curl로 명령 · 상태 · 비밀번호 · 거절을 확인 (`--show web:포트[:비밀번호]`).
 
 ## D-069 Recording Setup · MultiCorder (2026-12-08)
 - 형식 MP4 · MOV · MKV, 파일 이름, 코덱, 품질 또는 비트레이트, 하드웨어 인코더, 오디오 버스 · 비트레이트, New File Every. 개별 녹화도 같은 설정을 쓴다.
 - 파일 나누기: mp4/mov 출력의 `max_time_sec`는 키프레임이 그 시각 1 ms 안에 있어야만 동작해서 나뉘지 않았다.
   시간은 `Outputs::tick()`에서 재고 출력의 `split_file` 명령을 부른다. 70초 녹화(MOV)와 68초 개별 녹화(MKV)에서 1분마다 나뉘는 것을 확인.
+
+## D-070 PlayList를 vMix와 같게 (2026-12-08)
+- 이름 붙은 플레이리스트 여러 개, 왼쪽 Available Inputs · 오른쪽 Playlist 창, Loop · Begin from selected item · Clear Overlays · Manual Mode.
+- 항목마다 시작 위치 · 길이(0 = 영상 끝까지, 영상이 아니면 Next를 누를 때까지) · 전환과 시간 · 보일 곳(Output 또는 오버레이 1~8).
+- 플레이리스트가 올린 입력은 "자동 재생 · 처음부터" 처리(Triggers)를 건너뛴다. 건너뛰지 않으면 시작 위치가 0으로 되돌아갔다.
+- 목록이 하나이던 예전 프로젝트도 그대로 열린다.
+
+## D-071 EQ · 컴프레서 · 노이즈 게이트 (2026-12-08)
+- 입력 오디오 뒤 필터에서 게이트 → EQ(10밴드, ±12 dB, RBJ 피킹) → 컴프레서 → 게인 순서. vMix처럼 게인은 컴프레서 뒤.
+- 440 Hz 소리를 녹음해 확인: 500 Hz +12 dB → +10.3 dB, 4 kHz +12 dB → 변화 없음, 문턱 -38 dB 10:1 → -17.2 dB, 게이트 문턱보다 작은 소리 → 무음.
+- MASTER에는 넣지 않았다: libobs에는 섞은 뒤의 소리를 바꾸는 자리가 없고 libobs는 고치지 않는다.

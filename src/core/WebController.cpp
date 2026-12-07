@@ -84,6 +84,12 @@ bool WebController::start(int port, const QString &user, QString &error)
 		error = QString::fromStdString(secretError);
 		return false;
 	}
+	return listen(port, user, password, error);
+}
+
+bool WebController::listen(int port, const QString &user, const std::string &password, QString &error)
+{
+	stop();
 	authorization_ = password.empty() ? QByteArray()
 					  : "Basic " + (user.toUtf8() + ':' + QByteArray::fromStdString(password)).toBase64();
 	if (!server_->listen(QHostAddress::Any, quint16(port))) {
@@ -138,7 +144,7 @@ void WebController::read(QTcpSocket *socket)
 	socket->disconnect(this); // 연결마다 요청 하나 (Connection: close)
 	const QList<QByteArray> lines = data.left(end).split('\n');
 	const QList<QByteArray> request = lines[0].trimmed().split(' ');
-	QByteArray auth;
+	QByteArray auth, host, from;
 	bool crossSite = false;
 	for (const QByteArray &line : lines.mid(1)) {
 		const qsizetype colon = line.indexOf(':');
@@ -146,7 +152,16 @@ void WebController::read(QTcpSocket *socket)
 		if (name == "authorization")
 			auth = value;
 		else if (name == "sec-fetch-site")
-			crossSite = value == "cross-site";
+			crossSite = crossSite || value == "cross-site";
+		else if (name == "host")
+			host = value;
+		else if (name == "origin" || (name == "referer" && from.isEmpty()))
+			from = value;
+	}
+	// https가 아닌 주소에는 브라우저가 sec-fetch-site를 보내지 않으므로, 요청을 보낸 페이지의 주소도 본다
+	if (!from.isEmpty()) {
+		const QUrl page(QString::fromUtf8(from)), self(QStringLiteral("http://") + QString::fromUtf8(host));
+		crossSite = crossSite || page.host() != self.host() || page.port(80) != self.port(80);
 	}
 	Reply r;
 	QByteArray extra;
