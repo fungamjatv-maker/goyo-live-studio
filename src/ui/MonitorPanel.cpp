@@ -17,6 +17,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMimeData>
+#include <QPainter>
 #include <QStyle>
 #include <QSlider>
 #include <QToolButton>
@@ -26,6 +27,38 @@
 #include <cmath>
 
 namespace goyo::ui {
+
+// 위치 막대. 슬라이드쇼에서는 vMix처럼 장마다 눈금을 그린다 (스타일시트를 쓴 QSlider는 눈금을 그리지 않음)
+class PositionSlider : public QSlider {
+public:
+	explicit PositionSlider(QWidget *parent) : QSlider(Qt::Horizontal, parent) {}
+	void setTicks(int count)
+	{
+		if (ticks_ != count) {
+			ticks_ = count;
+			update();
+		}
+	}
+
+protected:
+	void paintEvent(QPaintEvent *event) override
+	{
+		constexpr int kHandle = 8; // Theme.cpp의 손잡이 너비
+		const int span = width() - kHandle;
+		if (ticks_ > 1 && span / (ticks_ - 1) >= 3) {
+			QPainter p(this);
+			p.setPen(QColor(0x8a8a8a));
+			for (int i = 0; i < ticks_; ++i) {
+				const int x = kHandle / 2 + span * i / (ticks_ - 1);
+				p.drawLine(x, height() / 2 + 5, x, height() / 2 + 8);
+			}
+		}
+		QSlider::paintEvent(event);
+	}
+
+private:
+	int ticks_ = 0;
+};
 
 namespace {
 
@@ -155,46 +188,57 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 	fl->setContentsMargins(6, 0, 6, 0);
 	fl->setSpacing(6);
 
-	playPause_ = iconButton(QStringLiteral("pause"), QStringLiteral("일시정지 / 재생"), footer, 14);
-	fl->addWidget(playPause_);
-	connect(playPause_, &QToolButton::clicked, this, [this]() {
-		if (input_ && input_->isMedia()) {
-			input_->setPaused(!input_->isPaused());
-			updateTransport();
-		}
-	});
-	restart_ = iconButton(QStringLiteral("restart"), QStringLiteral("처음부터"), footer, 14);
-	fl->addWidget(restart_);
-	connect(restart_, &QToolButton::clicked, this, [this]() {
-		if (input_ && input_->isMedia()) {
-			input_->setPaused(false);
-			input_->restart();
-			updateTransport();
-		}
-	});
-
-	position_ = new QSlider(Qt::Horizontal, footer);
+	// vMix 순서: 위치 막대 · 처음부터 · 이전 · 다음 · 재생. 이전·다음은 슬라이드쇼에서만 보인다
+	position_ = new PositionSlider(footer);
 	position_->setObjectName(QStringLiteral("Position"));
 	position_->setRange(0, 1000);
 	position_->setFocusPolicy(Qt::NoFocus);
-	position_->setToolTip(QStringLiteral("재생 위치 (누르거나 끌어서 이동)"));
 	fl->addWidget(position_, 1);
-	connect(position_, &QSlider::sliderReleased, this, [this]() {
-		if (input_ && input_->isMedia() && input_->mediaDurationMs() > 0)
-			input_->seekMs(input_->mediaDurationMs() * position_->value() / 1000);
-	});
+	connect(position_, &QSlider::sliderReleased, this, &MonitorPanel::seekToSlider);
 	connect(position_, &QSlider::actionTriggered, this, [this](int action) {
 		// 트랙을 누른 경우 (끌기는 놓을 때 이동)
-		if (action != QAbstractSlider::SliderMove && input_ && input_->isMedia() && input_->mediaDurationMs() > 0)
-			QMetaObject::invokeMethod(this, [this]() {
-				if (input_ && input_->isMedia())
-					input_->seekMs(input_->mediaDurationMs() * position_->value() / 1000);
-			}, Qt::QueuedConnection);
+		if (action != QAbstractSlider::SliderMove)
+			QMetaObject::invokeMethod(this, &MonitorPanel::seekToSlider, Qt::QueuedConnection);
 	});
 
 	timecode_ = new QLabel(footer);
 	timecode_->setObjectName(QStringLiteral("Timecode"));
 	fl->addWidget(timecode_);
+
+	restart_ = iconButton(QStringLiteral("restart"), QStringLiteral("처음부터"), footer, 14);
+	fl->addWidget(restart_);
+	connect(restart_, &QToolButton::clicked, this, [this]() {
+		if (input_ && input_->isSlideshow()) {
+			input_->goToSlide(0);
+		} else if (input_ && input_->isMedia()) {
+			input_->setPaused(false);
+			input_->restart();
+		}
+		updateTransport();
+	});
+	previous_ = iconButton(QStringLiteral("previous"), QStringLiteral("이전 슬라이드"), footer, 14);
+	fl->addWidget(previous_);
+	connect(previous_, &QToolButton::clicked, this, [this]() {
+		if (input_)
+			input_->previousSlide();
+		updateTransport();
+	});
+	next_ = iconButton(QStringLiteral("next"), QStringLiteral("다음 슬라이드 (Space · Enter)"), footer, 14);
+	fl->addWidget(next_);
+	connect(next_, &QToolButton::clicked, this, [this]() {
+		if (input_)
+			input_->nextSlide();
+		updateTransport();
+	});
+	playPause_ = iconButton(QStringLiteral("pause"), QString(), footer, 14);
+	fl->addWidget(playPause_);
+	connect(playPause_, &QToolButton::clicked, this, [this]() {
+		if (input_ && input_->isSlideshow())
+			input_->setSlideAuto(!input_->isSlideAuto());
+		else if (input_ && input_->isMedia())
+			input_->setPaused(!input_->isPaused());
+		updateTransport();
+	});
 
 	levels_ = new LevelMeter(footer);
 	levels_->setFixedWidth(80);
@@ -306,19 +350,61 @@ void MonitorPanel::updateTitle()
 				 : QString()));
 }
 
+void MonitorPanel::seekToSlider()
+{
+	if (!input_)
+		return;
+	if (input_->isSlideshow())
+		input_->goToSlide(position_->value());
+	else if (input_->isMedia() && input_->mediaDurationMs() > 0)
+		input_->seekMs(input_->mediaDurationMs() * position_->value() / 1000);
+}
+
 void MonitorPanel::updateTransport()
 {
+	const bool slides = input_ && input_->isSlideshow();
 	const bool media = input_ && input_->isMedia();
-	playPause_->setEnabled(media);
-	restart_->setEnabled(media);
-	position_->setEnabled(media);
-	const bool paused = media && input_->isPaused();
-	playPause_->setIcon(theme::icon(paused ? QStringLiteral("play") : QStringLiteral("pause"), Qt::white));
+	const bool running = slides ? input_->isSlideAuto() : !(media && input_->isPaused());
+	previous_->setVisible(slides);
+	next_->setVisible(slides);
+	playPause_->setEnabled(media || slides);
+	restart_->setEnabled(media || slides);
+	position_->setEnabled(media || slides);
+	// 33ms마다 불리므로 아이콘·도움말은 바뀔 때만
+	const int look = int(slides) * 2 + int(running);
+	if (look != transportLook_) {
+		transportLook_ = look;
+		playPause_->setIcon(theme::icon(running ? QStringLiteral("pause") : QStringLiteral("play"), Qt::white));
+		playPause_->setToolTip(!slides   ? QStringLiteral("일시정지 / 재생")
+				       : running ? QStringLiteral("자동 넘김 멈추기")
+						 : QStringLiteral("자동 넘김 시작 (간격은 입력 설정에서)"));
+		position_->setToolTip(slides ? QStringLiteral("슬라이드 위치 (누르거나 끌어서 이동)")
+					     : QStringLiteral("재생 위치 (누르거나 끌어서 이동)"));
+		timecode_->setProperty("slides", slides);
+		timecode_->style()->unpolish(timecode_);
+		timecode_->style()->polish(timecode_);
+	}
 
+	if (slides) {
+		const int count = input_->slideCount(), index = input_->slideIndex();
+		if (!position_->isSliderDown()) {
+			const QSignalBlocker block(position_);
+			position_->setRange(0, std::max(0, count - 1));
+			position_->setPageStep(1);
+			position_->setTicks(count);
+			position_->setValue(index);
+		}
+		timecode_->setText(count > 0 ? QStringLiteral("%1 / %2").arg(index + 1).arg(count)
+					     : QStringLiteral("슬라이드 없음"));
+		return;
+	}
 	const int64_t now = media ? input_->mediaTimeMs() : 0;
 	const int64_t total = media ? input_->mediaDurationMs() : 0;
 	if (!position_->isSliderDown()) {
 		const QSignalBlocker block(position_);
+		position_->setRange(0, 1000);
+		position_->setPageStep(10);
+		position_->setTicks(0);
 		position_->setValue(total > 0 ? int(std::clamp<int64_t>(now * 1000 / total, 0, 1000)) : 0);
 	}
 	timecode_->setText(QStringLiteral("%1 / %2").arg(formatTimecode(now), formatTimecode(total)));
@@ -329,7 +415,7 @@ void MonitorPanel::tick()
 	float l, r;
 	meter_.takePeaks(l, r);
 	levels_->setLevels(l, r);
-	if (input_ && input_->isMedia())
+	if (input_ && (input_->isMedia() || input_->isSlideshow()))
 		updateTransport();
 }
 

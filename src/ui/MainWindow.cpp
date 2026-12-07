@@ -4,7 +4,11 @@
 #include "core/Studio.h"
 #include "ui/AudioMixerPanel.h"
 #include "ui/AudioSettingsDialog.h"
+#include "ui/DisplayWidget.h"
+#include "ui/SlideImporter.h"
+#include "ui/SlideshowDialog.h"
 #include "ui/StreamDialogs.h"
+#include "core/Slides.h"
 #include "core/Logging.h"
 #include "core/Performance.h"
 #include "ui/BottomToolbar.h"
@@ -56,6 +60,12 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QShortcut>
+#include <QTextEdit>
+#include <QPlainTextEdit>
+#include <QKeyEvent>
+#include <QComboBox>
+#include <QAbstractSpinBox>
+#include <QStackedWidget>
 #include <QTimer>
 #include <qpa/qwindowsysteminterface.h>
 #include <QVBoxLayout>
@@ -165,14 +175,6 @@ const QStringList kMediaSuffixes = {QStringLiteral("mp4"),  QStringLiteral("m4v"
 				    QStringLiteral("wav"),  QStringLiteral("flac"), QStringLiteral("ogg"),
 				    QStringLiteral("opus"), QStringLiteral("aif"),  QStringLiteral("aiff")};
 
-QString suffixFilter(const QStringList &suffixes)
-{
-	QStringList patterns;
-	for (const QString &s : suffixes)
-		patterns << QStringLiteral("*.") + s;
-	return patterns.join(QLatin1Char(' '));
-}
-
 QString defaultName(Kind kind)
 {
 	switch (kind) {
@@ -198,6 +200,10 @@ QString defaultName(Kind kind)
 		return QStringLiteral("자막");
 	case Kind::Browser:
 		return QStringLiteral("브라우저");
+	case Kind::PowerPoint:
+		return QStringLiteral("PowerPoint");
+	case Kind::Photos:
+		return QStringLiteral("사진");
 	}
 	return QStringLiteral("입력");
 }
@@ -289,6 +295,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		mixer_->dropInput(in);
 		if (audioDialog_ && audioDialog_->input() == in)
 			delete audioDialog_.data();
+		if (slideshowDialog_ && slideshowDialog_->input() == in)
+			delete slideshowDialog_.data();
 	};
 	studio_->onAudioChanged = [this]() {
 		mixer_->refresh();
@@ -384,7 +392,12 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		menu.addAction(QStringLiteral("오디오 싱크 보정…"), this, &MainWindow::editAudioSync);
 		menu.exec(pos);
 	});
-	connect(inputs_, &InputPanel::addRequested, this, &MainWindow::showAddMenu);
+	connect(toolbar, &BottomToolbar::addInputDialogRequested, this, &MainWindow::openAddInput);
+	slideImporter_ = new SlideImporter(this);
+	qApp->installEventFilter(this);
+	connect(inputs_, &InputPanel::reloadSlidesRequested, this, &MainWindow::reloadSlides);
+	// 창은 마우스 이벤트 처리가 끝난 뒤 연다
+	connect(inputs_, &InputPanel::addRequested, this, &MainWindow::openAddInput, Qt::QueuedConnection);
 	connect(inputs_, &InputPanel::filesDropped, this, [this](const QStringList &paths) { addFiles(paths); });
 	// 입력 타일·파일을 모니터에 끌어다 놓기: PREVIEW = 프리뷰로, PROGRAM = 바로 CUT
 	connect(preview_, &MonitorPanel::inputDropped, this, [this](int number) {
@@ -465,8 +478,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	fileMenu->addAction(QStringLiteral("다른 이름으로 저장…"), QKeySequence::SaveAs, this,
 			    [this]() { saveProjectAs(); });
 	QMenu *inputMenu = menuBar()->addMenu(QStringLiteral("입력"));
-	QMenu *addMenu = inputMenu->addMenu(QStringLiteral("입력 추가"));
-	BottomToolbar::fillAddInputMenu(addMenu, this, [this](int kind) { addInput(kind); });
+	inputMenu->addAction(QStringLiteral("입력 추가…"), this, &MainWindow::openAddInput);
 	// 입력 창 색 탭을 오른쪽 클릭한 것과 같음
 	inputMenu->addAction(QStringLiteral("입력 분류 이름…"), this, [this]() { inputs_->editCategories(0); });
 	// 오디오: 헤드폰(모니터) 장치 (믹서의 헤드폰 버튼과 같음)
@@ -818,6 +830,10 @@ void MainWindow::installUpdate(bool rollback)
 
 MainWindow::~MainWindow()
 {
+	qApp->removeEventFilter(this);
+	delete slideshowDialog_.data(); // 입력 포인터를 들고 있으므로 studio_보다 먼저
+	delete slideImporter_; // 슬라이드 가져오기를 멈추고 기다린다 (studio_를 쓰는 콜백이 남지 않게)
+	slideImporter_ = nullptr;
 	// 화면 위젯(obs_display, 볼륨미터)을 먼저 없애고, 그다음 입력·전환(libobs 소스)을 해제한다
 	meterTimer_->stop();
 	outputsTimer_->stop();
@@ -903,49 +919,265 @@ void MainWindow::onSwitcherChanged()
 
 void MainWindow::addInput(int kindValue)
 {
-	const Kind kind = Kind(kindValue);
+	AddInputDialog::Request r;
+	r.kind = Kind(kindValue);
+	r.number = studio_->nextInputNumber();
+	createFromDialog(r);
+}
 
-	// 파일 입력은 파일부터 고른다 (취소하면 만들지 않음). 여러 개를 고르면 각각 입력이 된다
-	if (kind == Kind::Media || kind == Kind::Image) {
-		const bool media = kind == Kind::Media;
-		const QString dir = QStandardPaths::writableLocation(media ? QStandardPaths::MoviesLocation
-									    : QStandardPaths::PicturesLocation);
-		const QString filter = media ? QStringLiteral("미디어 파일 (%1);;모든 파일 (*)").arg(suffixFilter(kMediaSuffixes))
-					     : QStringLiteral("이미지 (%1);;모든 파일 (*)").arg(suffixFilter(kImageSuffixes));
-		const QStringList paths = QFileDialog::getOpenFileNames(this, defaultName(kind), dir, filter);
-		if (!paths.isEmpty())
-			addFiles(paths);
+void MainWindow::runAddInputTest(const QString &presentation)
+{
+	const QString dir = QDir::tempPath() + QStringLiteral("/goyo-add-input-test");
+	QDir().mkpath(dir);
+	AddInputDialog::Request request;
+	{
+		AddInputDialog dlg(studio_->nextInputNumber(), this);
+		dlg.show();
+		auto *list = dlg.findChild<QListWidget *>(QStringLiteral("InputSelectList"));
+		int ppt = -1;
+		for (int i = 0; i < list->count(); ++i) {
+			list->setCurrentRow(i);
+			QApplication::processEvents();
+			dlg.grab().save(QStringLiteral("%1/page_%2.png").arg(dir).arg(i, 2, 10, QLatin1Char('0')));
+			if (list->item(i)->text() == QLatin1String("PowerPoint"))
+				ppt = i;
+		}
+		list->setCurrentRow(ppt);
+		dlg.findChild<QStackedWidget *>()->currentWidget()->findChild<QLineEdit *>()->setText(presentation);
+		dlg.findChild<QPushButton *>(QStringLiteral("InputSelectOk"))->click();
+		if (dlg.result() != QDialog::Accepted) {
+			blog(LOG_WARNING, "[add-input-test] 입력 선택 창이 닫히지 않음");
+			return;
+		}
+		request = dlg.request();
+	}
+	createFromDialog(request);
+
+	auto *timer = new QTimer(this);
+	auto step = std::make_shared<int>(0);
+	connect(timer, &QTimer::timeout, this, [this, timer, step]() {
+		core::Input *in = nullptr;
+		for (const auto &i : studio_->inputs())
+			if (i->kind() == Kind::PowerPoint)
+				in = i.get();
+		if (!in)
+			return; // 아직 가져오는 중
+		blog(LOG_INFO, "[add-input-test] %d단계: %d / %d", *step, in->slideIndex() + 1, in->slideCount());
+		if (*step == 0) {
+			in->previousSlide(); // 첫 장에서 이전: 그대로여야 한다
+			studio_->switcher().sendToProgram(in, core::Switcher::Effect::Cut);
+		} else if (*step <= in->slideCount() + 1) {
+			in->nextSlide(); // 마지막 장을 지나 두 번 더: 마지막 장에 머물러야 한다
+		} else if (*step == in->slideCount() + 2) {
+			in->previousSlide();
+			OBSDataAutoRelease s = in->settings();
+			AddInputDialog::Request photos;
+			photos.kind = Kind::Photos;
+			photos.files = QStringList{QString::fromUtf8(obs_data_get_string(s, "folder"))};
+			photos.number = 1; // 맨 앞에 넣기
+			createFromDialog(photos);
+		} else {
+			for (const auto &i : studio_->inputs())
+				blog(LOG_INFO, "[add-input-test] %d번 %s: %d / %d", i->number(), i->name().c_str(),
+				     i->slideIndex() + 1, i->slideCount());
+			timer->deleteLater();
+			timer->stop();
+			std::string error; // 다시 열기 시험용
+			studio_->saveProject((QDir::tempPath() + QStringLiteral("/goyo-add-input-test/test.goyo")).toStdString(), error);
+			blog(LOG_INFO, "[add-input-test] 프로젝트 저장: %s", error.empty() ? "됨" : error.c_str());
+			runSlideshowTest(in);
+		}
+		++*step;
+	});
+	timer->start(300);
+}
+
+void MainWindow::runSlideshowTest(core::Input *in)
+{
+	auto check = [](const char *what, bool ok, core::Input *i) {
+		blog(ok ? LOG_INFO : LOG_WARNING, "[slideshow-test] %s: %s (%d / %d)", what, ok ? "통과" : "틀림", i->slideIndex() + 1,
+		     i->slideCount());
+	};
+	auto key = [this](int k) {
+		QWidget *window = slideshowDialog_ ? static_cast<QWidget *>(slideshowDialog_.data()) : this;
+		QWidget *w = window->focusWidget() ? window->focusWidget() : window;
+		blog(LOG_INFO, "[slideshow-test] 글쇠 받는 곳: %s", w->metaObject()->className());
+		QKeyEvent press(QEvent::KeyPress, k, Qt::NoModifier, k == Qt::Key_Space ? QStringLiteral(" ") : QStringLiteral("\r"));
+		QApplication::sendEvent(w, &press);
+	};
+	const QString dir = QDir::tempPath() + QStringLiteral("/goyo-add-input-test");
+	auto set = [in](const std::function<void(obs_data_t *)> &f) {
+		OBSDataAutoRelease s = in->settings();
+		f(s);
+		in->updateSettings(s);
+	};
+	activateWindow();
+	studio_->switcher().sendToProgram(in, core::Switcher::Effect::Cut);
+	in->goToSlide(4);
+	check("다섯째 장으로 바로 가기", in->slideIndex() == 4, in);
+	key(Qt::Key_Space);
+	check("Space", in->slideIndex() == 5, in);
+	key(Qt::Key_Return);
+	check("Enter", in->slideIndex() == 6, in);
+	openSlideshowDialog(in);
+	key(Qt::Key_Space);
+	check("설정 창에서 Space", in->slideIndex() == 7, in);
+	slideshowDialog_->findChild<QAbstractSpinBox *>()->setFocus();
+	key(Qt::Key_Return);
+	check("숫자 칸에서 Enter는 안 넘김", in->slideIndex() == 7, in);
+	slideshowDialog_->findChild<QAbstractSpinBox *>()->setFocus();
+	key(Qt::Key_Space);
+	check("숫자 칸에서 Space", in->slideIndex() == 8, in);
+	in->goToSlide(7);
+	set([](obs_data_t *s) {
+		obs_data_set_int(s, "interval_ms", 1000);
+		obs_data_set_string(s, "effect", "slide");
+	});
+	QTimer::singleShot(1500, this, [=, this]() {
+		check("설정을 바꿔도 같은 장, 손 넘김은 저절로 안 넘어감", in->slideIndex() == 7, in);
+		slideshowDialog_->grab().save(dir + QStringLiteral("/slideshow.png"));
+		in->goToSlide(7);
+		in->setSlideAuto(true);
+		QTimer::singleShot(3500, this, [=, this]() {
+			check("자동 넘김 1초 간격으로 3.5초 뒤 세 장", in->slideIndex() == 10, in);
+			in->setSlideAuto(false);
+			in->goToSlide(in->slideCount() - 2);
+			in->setSlideAuto(true);
+			QTimer::singleShot(3200, this, [=, this]() {
+				check("반복 끔: 마지막 장에서 자동 넘김이 멈춤",
+				      in->slideIndex() == in->slideCount() - 1 && !in->isSlideAuto(), in);
+				in->setLooping(true);
+				QTimer::singleShot(200, this, [=, this]() {
+					in->nextSlide();
+					check("반복 켬: 첫 장으로", in->slideIndex() == 0, in);
+					in->setLooping(false);
+					set([](obs_data_t *s) {
+						obs_data_set_int(s, "interval_ms", 2000);
+						obs_data_set_string(s, "effect", "fade");
+					});
+				});
+			});
+		});
+	});
+}
+
+void MainWindow::openAddInput()
+{
+	AddInputDialog dlg(studio_->nextInputNumber(), this);
+	if (dlg.exec() == QDialog::Accepted)
+		createFromDialog(dlg.request());
+}
+
+void MainWindow::createFromDialog(const AddInputDialog::Request &r)
+{
+	int index = r.number - 1;
+	if (r.kind == Kind::PowerPoint) {
+		for (const QString &path : r.files)
+			addPresentation(path, ++index);
+		return;
+	}
+	if (r.kind == Kind::Photos) {
+		for (const QString &folder : r.files) {
+			OBSDataAutoRelease settings = core::Input::defaultSettings(Kind::Photos);
+			obs_data_set_string(settings, "folder", folder.toUtf8().constData());
+			core::Input *in = studio_->createInput(Kind::Photos, QFileInfo(folder).fileName().toStdString(), settings);
+			if (!in)
+				continue;
+			studio_->moveInput(in, index++);
+			if (!studio_->switcher().preview())
+				studio_->switcher().setPreview(in);
+			// slideCount()는 소스가 다음 프레임에 설정을 읽은 뒤에야 맞으므로 폴더를 직접 센다
+			if (core::slides::imagesInFolder(folder.toStdString()).empty())
+				QMessageBox::information(this, QStringLiteral("사진"),
+							 QStringLiteral("이 폴더에는 보여 줄 그림이 없습니다:\n%1").arg(folder));
+		}
+		return;
+	}
+	if (!r.files.isEmpty()) {
+		for (core::Input *in : addFiles(r.files))
+			studio_->moveInput(in, index++);
 		return;
 	}
 
-	const QString name = QStringLiteral("%1 %2").arg(defaultName(kind)).arg(studio_->nextInputNumber());
-	OBSDataAutoRelease settings = core::Input::defaultSettings(kind);
-	core::Input *in = studio_->createInput(kind, name.toStdString(), settings);
+	const QString name = !r.name.isEmpty()
+				     ? r.name
+				     : QStringLiteral("%1 %2").arg(defaultName(r.kind)).arg(studio_->nextInputNumber());
+	OBSDataAutoRelease defaults = core::Input::defaultSettings(r.kind);
+	core::Input *in = studio_->createInput(r.kind, name.toStdString(), r.settings ? r.settings.Get() : defaults.Get());
 	if (!in) {
 		QMessageBox::warning(this, QStringLiteral("입력 추가"),
-				     QStringLiteral("%1 입력을 만들 수 없습니다. 필요한 OBS 모듈이 로드되었는지 확인하세요.")
-					     .arg(defaultName(kind)));
+				     QStringLiteral("%1 입력을 만들 수 없습니다. 필요한 모듈이 로드되었는지 확인하세요.")
+					     .arg(defaultName(r.kind)));
 		return;
 	}
+	studio_->moveInput(in, index);
 	if (!studio_->switcher().preview())
 		studio_->switcher().setPreview(in);
+	finishNewInput(in);
+}
 
-	if (kind == Kind::SyncTest)
-		return; // 설정할 것이 없다
-	if (kind == Kind::Template) {
-		// 자막 템플릿: 편집 창에서 템플릿·글자를 정한다. 취소하면 만들지 않은 것으로 처리
-		TitleEditor editor(*studio_, in, this);
-		if (editor.exec() != QDialog::Accepted)
-			studio_->removeInput(in);
-		else
-			setModified(true);
-		return;
-	}
-
-	// 장치·주소 등을 정해야 하는 입력은 바로 설정 창을 연다. 취소하면 입력을 만들지 않은 것으로 처리 (OBS와 동일)
-	PropertiesDialog dlg(*studio_, in, this);
-	if (dlg.exec() != QDialog::Accepted)
+bool MainWindow::finishNewInput(core::Input *in)
+{
+	// 취소하면 입력을 만들지 않은 것으로 처리 (OBS와 동일)
+	bool ok = true;
+	if (in->kind() == Kind::Template)
+		ok = TitleEditor(*studio_, in, this).exec() == QDialog::Accepted;
+	else if (in->kind() == Kind::Title || in->kind() == Kind::Screen)
+		ok = PropertiesDialog(*studio_, in, this).exec() == QDialog::Accepted;
+	if (!ok)
 		studio_->removeInput(in);
+	else
+		setModified(true);
+	return ok;
+}
+
+void MainWindow::addPresentation(const QString &path, int number)
+{
+	slideImporter_->start(path, [this, path, number](const core::slides::ExportResult &result) {
+		OBSDataAutoRelease settings = core::Input::defaultSettings(Kind::PowerPoint);
+		obs_data_set_string(settings, "presentation", path.toUtf8().constData());
+		obs_data_set_string(settings, "folder", result.folder.c_str());
+		core::Input *in = studio_->createInput(Kind::PowerPoint, QFileInfo(path).completeBaseName().toStdString(),
+						       settings);
+		if (!in)
+			return;
+		if (number > 0)
+			studio_->moveInput(in, number - 1);
+		if (!studio_->switcher().preview())
+			studio_->switcher().setPreview(in);
+	});
+}
+
+void MainWindow::reloadSlides(core::Input *input)
+{
+	if (!input || input->kind() != Kind::PowerPoint)
+		return;
+	OBSDataAutoRelease settings = input->settings();
+	const QString path = QString::fromUtf8(obs_data_get_string(settings, "presentation"));
+	slideImporter_->start(path, [this, input](const core::slides::ExportResult &result) {
+		// 가져오는 동안 입력이 지워졌을 수 있다
+		for (const auto &in : studio_->inputs())
+			if (in.get() == input) {
+				OBSDataAutoRelease s = input->settings();
+				const bool changed = result.folder != obs_data_get_string(s, "folder");
+				obs_data_set_string(s, "folder", result.folder.c_str());
+				input->updateSettings(s);
+				input->refreshSlides();
+				if (changed)
+					setModified(true);
+			}
+	});
+}
+
+void MainWindow::restoreMissingSlides()
+{
+	for (const auto &in : studio_->inputs()) {
+		if (in->kind() != Kind::PowerPoint)
+			continue;
+		OBSDataAutoRelease s = in->settings();
+		if (core::slides::imagesInFolder(obs_data_get_string(s, "folder")).empty())
+			reloadSlides(in.get());
+	}
 }
 
 std::vector<core::Input *> MainWindow::addFiles(const QStringList &paths)
@@ -962,6 +1194,11 @@ std::vector<core::Input *> MainWindow::addFiles(const QStringList &paths)
 				openProjectFile(path);
 			else
 				skipped << info.fileName();
+			continue;
+		}
+
+		if (core::slides::isPresentationFile(path.toStdString())) {
+			addPresentation(info.absoluteFilePath(), 0); // 슬라이드를 가져온 뒤 입력이 생긴다
 			continue;
 		}
 
@@ -993,16 +1230,6 @@ std::vector<core::Input *> MainWindow::addFiles(const QStringList &paths)
 	return added;
 }
 
-void MainWindow::showAddMenu(const QPoint &globalPos)
-{
-	QMenu menu(this);
-	BottomToolbar::fillAddInputMenu(&menu, this, [this](int kind) {
-		// 메뉴가 닫힌 뒤 처리 (설정 창·파일 대화 상자를 메뉴 안에서 열지 않음)
-		QMetaObject::invokeMethod(this, [this, kind]() { addInput(kind); }, Qt::QueuedConnection);
-	});
-	menu.exec(globalPos);
-}
-
 void MainWindow::editInput(core::Input *input)
 {
 	if (!input)
@@ -1011,9 +1238,70 @@ void MainWindow::editInput(core::Input *input)
 		editTitle(input);
 		return;
 	}
+	if (input->isSlideshow()) {
+		openSlideshowDialog(input);
+		return;
+	}
 	PropertiesDialog dlg(*studio_, input, this);
 	if (dlg.exec() == QDialog::Accepted)
 		setModified(true);
+}
+
+void MainWindow::openSlideshowDialog(core::Input *input)
+{
+	if (slideshowDialog_ && slideshowDialog_->input() != input)
+		delete slideshowDialog_.data();
+	if (!slideshowDialog_) {
+		slideshowDialog_ = new SlideshowDialog(input, this);
+		connect(slideshowDialog_, &SlideshowDialog::edited, this, [this]() {
+			inputs_->refreshStates(); // 타일의 Loop 단추
+			setModified(true);
+		});
+	}
+	slideshowDialog_->show();
+	slideshowDialog_->raise();
+	slideshowDialog_->activateWindow();
+}
+
+core::Input *MainWindow::slideshowForKeys() const
+{
+	const core::Switcher &sw = studio_->switcher();
+	for (core::Input *in : {sw.program(), sw.preview()})
+		if (in && in->isSlideshow())
+			return in;
+	return nullptr;
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+	if (event->type() != QEvent::KeyPress || !watched->isWidgetType())
+		return QMainWindow::eventFilter(watched, event);
+	auto *ke = static_cast<QKeyEvent *>(event);
+	const bool plain = !(ke->modifiers() & ~Qt::KeypadModifier);
+	const bool advance = ke->key() == Qt::Key_Space || ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter;
+	if (!plain || !advance || !studio_ || QApplication::activeModalWidget() || QApplication::activePopupWidget())
+		return QMainWindow::eventFilter(watched, event);
+	// 칸이 쓰지 않은 글쇠는 부모 위젯으로 다시 오므로, 받은 위젯이 아니라 포커스가 있는 위젯으로 판단한다
+	auto *w = static_cast<QWidget *>(watched);
+	if (QWidget *focus = w->window()->focusWidget())
+		w = focus;
+	// 값을 넣는 칸과, 키보드를 웹페이지로 보내는 중인 화면에서는 원래 글쇠대로
+	// (슬라이드쇼 설정의 숫자 칸에는 빈칸을 넣을 일이 없으므로 Space는 거기서도 넘긴다)
+	const bool numberSpace = ke->key() == Qt::Key_Space && slideshowDialog_ && w->window() == slideshowDialog_.data() &&
+				 (qobject_cast<QLineEdit *>(w) || qobject_cast<QAbstractSpinBox *>(w));
+	const bool editing = !numberSpace && (qobject_cast<QLineEdit *>(w) || qobject_cast<QAbstractSpinBox *>(w) || qobject_cast<QComboBox *>(w) ||
+			     qobject_cast<QTextEdit *>(w) || qobject_cast<QPlainTextEdit *>(w) || qobject_cast<DisplayWidget *>(w));
+	const bool ours = w->window() == this || w->window() == slideshowDialog_.data() || w->window() == inputsWindow_ ||
+			  qobject_cast<ProjectorWindow *>(w->window());
+	if (editing || !ours)
+		return QMainWindow::eventFilter(watched, event);
+	// 설정 창에서는 그 창의 입력을 넘긴다
+	core::Input *in = slideshowDialog_ && w->window() == slideshowDialog_.data() ? slideshowDialog_->input() : slideshowForKeys();
+	if (!in)
+		return QMainWindow::eventFilter(watched, event);
+	if (!ke->isAutoRepeat())
+		in->nextSlide();
+	return true;
 }
 
 void MainWindow::openStreamDialog(const QString &channelId)
@@ -1138,6 +1426,7 @@ bool MainWindow::openProjectFile(const QString &path)
 	projectPath_ = path;
 	addRecent(path);
 	setModified(false);
+	restoreMissingSlides();
 	return true;
 }
 

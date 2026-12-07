@@ -36,6 +36,8 @@ const std::vector<Macros::ActionInfo> kActions = {
 	{A::MediaPlay, "media_play", "미디어 재생", true, V::None, 0},
 	{A::MediaPause, "media_pause", "미디어 일시정지", true, V::None, 0},
 	{A::MediaRestart, "media_restart", "미디어 처음부터", true, V::None, 0},
+	{A::SlideNext, "slide_next", "다음 슬라이드", true, V::None, 0},
+	{A::SlidePrevious, "slide_previous", "이전 슬라이드", true, V::None, 0},
 	{A::Mute, "mute", "음소거", true, V::None, 0},
 	{A::Unmute, "unmute", "음소거 해제", true, V::None, 0},
 	{A::Volume, "volume", "볼륨", true, V::Percent, 100},
@@ -317,6 +319,17 @@ void Macros::execute(const Run &run, const Step &step)
 		} else {
 			in->setPaused(step.action == Action::MediaPause);
 		}
+		break;
+	case Action::SlideNext:
+	case Action::SlidePrevious:
+		if (!in->isSlideshow()) {
+			fail("PowerPoint·사진 입력이 아닙니다");
+			break;
+		}
+		if (step.action == Action::SlideNext)
+			in->nextSlide();
+		else
+			in->previousSlide();
 		break;
 	case Action::Mute:
 	case Action::Unmute:

@@ -110,6 +110,7 @@ QLabel#Timecode {
 	font-size: 11px;
 	color: #cfcfcf;
 }
+QLabel#Timecode[slides="true"] { font-size: 16px; font-weight: 700; color: #ffffff; padding: 0 8px; }
 QToolButton[role="icon"] {
 	background: transparent;
 	border: none;
@@ -631,6 +632,25 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 /* ---------- 대화 상자 ---------- */
 QDialog { background-color: #1c1c1c; }
 
+/* ---------- 입력 선택 창 (vMix Input Select, D-061) ---------- */
+QListWidget#InputSelectList { background: #141414; border: none; border-right: 1px solid #2c2c2c; font-size: 13px; outline: none; }
+QListWidget#InputSelectList::item { padding: 9px 12px; color: #d8d8d8; }
+QListWidget#InputSelectList::item:hover { background: #232323; }
+QListWidget#InputSelectList::item:selected { background: #137a2b; color: #ffffff; font-weight: 700; }
+QLabel#InputSelectHeader { background: #000000; color: #ffffff; padding: 10px 12px; }
+QListWidget#InputSelectFiles { background: #141414; border: 1px solid #2e2e2e; color: #d0d0d0; outline: none; }
+QListWidget#InputSelectFiles::item { padding: 6px 8px; border-bottom: 1px solid #222222; }
+QListWidget#InputSelectFiles::item:hover { background: #232323; }
+QListWidget#InputSelectFiles::item:selected { background: #137a2b; color: #ffffff; }
+QWidget#InputSelectBar { background: #141414; border-top: 1px solid #2c2c2c; }
+QListWidget#SlideGrid { background: #101010; border: 1px solid #2e2e2e; color: #d0d0d0; outline: none; }
+QListWidget#SlideGrid::item { border: 3px solid transparent; padding: 3px; }
+QListWidget#SlideGrid::item:hover { background: #232323; }
+QListWidget#SlideGrid::item:selected { border: 3px solid #1fa83f; background: #17301d; color: #ffffff; }
+QLabel#SlideCount { font-size: 22px; font-weight: 800; color: #ffffff; }
+QPushButton#SlideAuto:checked { background-color: #137a2b; border-color: #1fa83f; color: #ffffff; }
+QLabel#TileSlidePos { color: #ffffff; font-size: 11px; font-weight: 700; }
+
 /* ---------- 방송 송출 버튼 옆 목적지 단추 (D-057) ---------- */
 QPushButton#StreamDestMini { font-size: 11px; font-weight: 800; padding: 0; border-radius: 3px; background: #2c2c2c; border: 1px solid #4a4a4a; color: #d0d0d0; }
 QPushButton#StreamDestMini:hover { border-color: #8a8a8a; }
@@ -674,9 +694,9 @@ QLabel#AudioTag { background: #000000; font-size: 12px; font-weight: 800; border
 QWidget#AudioFoot { border-top: 1px solid #2c2c2c; }
 QPushButton#AudioClose { padding: 5px 26px; }
 QToolButton#AudioHp { border: none; background: transparent; }
-QDialog#AudioSettings QCheckBox { spacing: 7px; }
-QDialog#AudioSettings QCheckBox::indicator { width: 13px; height: 13px; border: 1px solid #6a6a6a; border-radius: 3px; background: #141414; }
-QDialog#AudioSettings QCheckBox::indicator:checked { border-color: #2fb24c; background: #2fb24c; }
+QDialog#AudioSettings QCheckBox, QDialog#Slideshow QCheckBox { spacing: 7px; }
+QDialog#AudioSettings QCheckBox::indicator, QDialog#Slideshow QCheckBox::indicator { width: 13px; height: 13px; border: 1px solid #6a6a6a; border-radius: 3px; background: #141414; }
+QDialog#AudioSettings QCheckBox::indicator:checked, QDialog#Slideshow QCheckBox::indicator:checked { border-color: #2fb24c; background: #2fb24c; }
 QSpinBox, QDoubleSpinBox, QPlainTextEdit {
 	background-color: #141414;
 	border: 1px solid #3a3a3a;

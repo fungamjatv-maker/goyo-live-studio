@@ -62,6 +62,7 @@ signals:
 	void settingsRequested(core::Input *input);
 	void removeRequested(core::Input *input);
 	void renameRequested(core::Input *input);
+	void reloadSlidesRequested(core::Input *input);
 	// 핀 버튼: true = 떼어 내기, false = 제자리로
 	void detachRequested(bool detach);
 

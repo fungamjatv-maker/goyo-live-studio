@@ -115,37 +115,6 @@ void BottomToolbar::setExternalState(const QString &text, const QString &tone, c
 	setTone(external_, tone);
 }
 
-void BottomToolbar::fillAddInputMenu(QMenu *menu, QObject *context, const std::function<void(int)> &onAdd)
-{
-	struct Item {
-		Kind kind;
-		QString text;
-	};
-	const Item items[] = {
-		{Kind::Camera, QStringLiteral("카메라")},
-		{Kind::Screen, QStringLiteral("화면 캡처")},
-		{Kind::Media, QStringLiteral("미디어 파일…")},
-		{Kind::Image, QStringLiteral("이미지…")},
-		{Kind::Template, QStringLiteral("자막 템플릿…")},
-		{Kind::Title, QStringLiteral("타이틀 (텍스트)")},
-		{Kind::Srt, QStringLiteral("SRT 수신 (모바일·원격)")},
-		{Kind::Browser, QStringLiteral("웹 브라우저 (웹페이지·채팅·그래픽)")},
-		{Kind::Audio, QStringLiteral("오디오 장치 (마이크·라인 입력)")},
-		{Kind::Color, QStringLiteral("단색")},
-	};
-	for (const Item &it : items) {
-		QAction *a = menu->addAction(theme::icon(kindIconName(int(it.kind))), it.text);
-		const int kind = int(it.kind);
-		QObject::connect(a, &QAction::triggered, context, [onAdd, kind]() { onAdd(kind); });
-	}
-	menu->addSeparator();
-	{
-		QAction *a = menu->addAction(theme::icon(kindIconName(int(Kind::SyncTest))),
-					     QStringLiteral("싱크 테스트 (플래시·비프)"));
-		QObject::connect(a, &QAction::triggered, context, [onAdd]() { onAdd(int(Kind::SyncTest)); });
-	}
-}
-
 BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 {
 	setObjectName(QStringLiteral("BottomToolbar"));
@@ -153,19 +122,16 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	l->setContentsMargins(0, 0, 0, 0);
 	l->setSpacing(4);
 
-	// ---- 입력 추가 ▼ ----
+	// ---- 입력 추가: vMix처럼 "입력 선택" 창을 연다 (D-061) ----
 	auto *add = new QToolButton(this);
 	add->setObjectName(QStringLiteral("AddInput"));
 	add->setText(QStringLiteral("입력 추가"));
 	add->setIcon(theme::icon(QStringLiteral("plus"), Qt::white));
 	add->setIconSize(QSize(14, 14));
 	add->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-	add->setPopupMode(QToolButton::InstantPopup);
 	add->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
 	add->setMinimumWidth(120);
-	auto *menu = new QMenu(add);
-	fillAddInputMenu(menu, this, [this](int kind) { emit addInputRequested(kind); });
-	add->setMenu(menu);
+	connect(add, &QToolButton::clicked, this, &BottomToolbar::addInputDialogRequested);
 	l->addWidget(add);
 
 	QToolButton *recordGear = nullptr;

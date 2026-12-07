@@ -62,9 +62,12 @@ signals:
 	void settingsRequested(core::Input *input);
 	void removeRequested(core::Input *input);
 	void renameRequested(core::Input *input);
+	// PowerPoint 발표 파일을 다시 읽어 슬라이드를 새로 만든다
+	void reloadSlidesRequested(core::Input *input);
 
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
+	void moveEvent(QMoveEvent *event) override;
 	void contextMenuEvent(QContextMenuEvent *event) override;
 
 private:
@@ -84,6 +87,10 @@ private:
 	QPushButton *go_ = nullptr;
 	QPushButton *cut_ = nullptr;
 	QPushButton *loop_ = nullptr;
+	// PowerPoint · 사진 입력: Loop 자리에 ◀ 3/20 ▶ (D-061)
+	QPushButton *slidePrev_ = nullptr;
+	QPushButton *slideNext_ = nullptr;
+	QLabel *slidePos_ = nullptr;
 	std::array<QPushButton *, 8> overlays_{};
 	QPushButton *audio_ = nullptr;
 	QToolButton *gear_ = nullptr;

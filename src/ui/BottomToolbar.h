@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 하단 툴바 (docs/design.png): 입력 추가 ▼, 녹화, 외부 출력, 방송 송출 ▼, 개별 녹화,
+// 하단 툴바 (docs/design.png): 입력 추가, 녹화, 외부 출력, 방송 송출 ▼, 개별 녹화,
 // 플레이리스트, 타이틀, 매크로. 5단계: 녹화·방송 송출, 7단계: 외부 출력, 8단계: 타이틀(자막 템플릿), 9단계: 플레이리스트, 10단계: 매크로,
 // 개별 녹화(ISO, D-048). 리플레이는 만들지 않기로 해서 뺐다 (사용자 지시).
 #pragma once
@@ -19,9 +19,6 @@ class BottomToolbar : public QWidget {
 
 public:
 	explicit BottomToolbar(QWidget *parent = nullptr);
-
-	// 입력 추가 메뉴 항목 채우기 (툴바 버튼과 macOS 메뉴 막대가 같이 사용)
-	static void fillAddInputMenu(QMenu *menu, QObject *context, const std::function<void(int)> &onAdd);
 
 	// 녹화 버튼 표시. tone: "" (대기), "live" (녹화 중), "warn" (시작·멈추는 중)
 	void setRecordState(const QString &text, const QString &tone, const QString &tooltip);
@@ -46,6 +43,8 @@ public:
 	void setMacroState(const QString &text, const QString &tone, const QString &tooltip);
 
 signals:
+	// "입력 추가" 버튼 (입력 선택 창)
+	void addInputDialogRequested();
 	// core::Input::Kind 값
 	void addInputRequested(int kind);
 	void recordClicked();

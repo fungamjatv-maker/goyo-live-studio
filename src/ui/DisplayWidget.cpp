@@ -80,6 +80,17 @@ void DisplayWidget::moveEvent(QMoveEvent *event)
 	monitor_.updateColorSpace();
 }
 
+void DisplayWidget::syncNativePosition()
+{
+	QWidget *native = nativeParentWidget();
+	QWindow *window = windowHandle();
+	if (!native || !window)
+		return;
+	const QRect want(mapTo(native, QPoint(0, 0)), size());
+	if (window->geometry() != want)
+		window->setGeometry(want);
+}
+
 bool DisplayWidget::eventFilter(QObject *watched, QEvent *event)
 {
 	if (event->type() == QEvent::PlatformSurface) {

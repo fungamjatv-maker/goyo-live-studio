@@ -2,6 +2,7 @@
 // 메인 창 (docs/design.png 레이아웃)
 #pragma once
 
+#include "ui/AddInputDialog.h"
 #include <functional>
 
 #include "ui/ProjectorWindow.h"
@@ -29,6 +30,9 @@ class Studio;
 } // namespace goyo::core
 
 namespace goyo::ui {
+
+class SlideImporter;
+class SlideshowDialog;
 
 class AudioMixerPanel;
 class AudioSettingsDialog;
@@ -82,20 +86,38 @@ public:
 	// MASTER·BUS A 레벨을 0.1초마다 잰다 (둘이 같은 곡선으로 페이드되는지)
 	void runBusFadeTest(int durationMs);
 	// 시험용 (--headphone-test): 헤드폰 믹스를 기본 출력으로 -50 dB 이하로 내보내며 단계마다 seconds초씩
+	// 입력 선택 창·PowerPoint·사진 입력 시험 (D-061, --add-input-test)
+	void runAddInputTest(const QString &presentation);
 	// MASTER 트랙과 헤드폰으로 나간 소리의 최고 레벨을 잰다 (앱 설정은 바꾸지 않음)
 	void runHeadphoneTest(int seconds);
 
 protected:
+	// Space · Enter = 다음 슬라이드 (D-061)
+	bool eventFilter(QObject *watched, QEvent *event) override;
 	void closeEvent(QCloseEvent *event) override;
 
 private:
 	void onSwitcherChanged();
+	SlideImporter *slideImporter_ = nullptr;
 
 	// ---- 입력 ----
 	void addInput(int kind);
 	// 파일로 입력 만들기 (영상·음악 → 미디어, 그림 → 이미지, .goyo → 프로젝트 열기). 만든 입력 목록
 	std::vector<core::Input *> addFiles(const QStringList &paths);
-	void showAddMenu(const QPoint &globalPos);
+	// 입력 선택 창 (vMix Input Select, D-061)
+	void openAddInput();
+	void createFromDialog(const AddInputDialog::Request &request);
+	// 설정이 더 필요한 종류(자막·텍스트·화면 캡처)의 편집 창. 취소하면 입력을 지우고 false
+	bool finishNewInput(core::Input *input);
+	// PowerPoint: 슬라이드를 가져온 뒤 입력을 만든다 (number 0 = 맨 뒤)
+	void addPresentation(const QString &path, int number);
+	void reloadSlides(core::Input *input);
+	void openSlideshowDialog(core::Input *input);
+	void runSlideshowTest(core::Input *input); // --add-input-test의 뒷부분
+	// Space · Enter로 넘길 입력: 출력 중인 슬라이드쇼, 없으면 프리뷰의 슬라이드쇼
+	core::Input *slideshowForKeys() const;
+	// 프로젝트를 연 뒤: 슬라이드 그림이 없는 PowerPoint 입력은 발표 파일에서 다시 만든다
+	void restoreMissingSlides();
 	void editInput(core::Input *input);
 	// 송출 창 (vMix Streaming, 모달 아님, 한 번에 하나). channelId: 채널 ID / "new" / 빈 문자열(1번)
 	void openStreamDialog(const QString &channelId);
@@ -209,6 +231,7 @@ private:
 	int lastRecordState_ = 0;
 	int lastIsoState_ = 0;
 	QPointer<AudioSettingsDialog> audioDialog_;
+	QPointer<SlideshowDialog> slideshowDialog_;
 	QPointer<StreamDialog> streamDialog_;
 	QPointer<StreamStatusDialog> streamStatus_;
 	QPointer<ProjectorWindow> externalProjector_; // 외부 출력 버튼이 띄운 프로그램 창

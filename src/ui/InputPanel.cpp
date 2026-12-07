@@ -151,7 +151,7 @@ InputPanel::InputPanel(core::Studio &studio, QWidget *parent) : QWidget(parent),
 	scroll_->setWidget(grid_);
 	root->addWidget(scroll_, 1);
 
-	// 빈 곳(타일 밖) 조작: 두 번 누르기·오른쪽 클릭 = 입력 추가 메뉴
+	// 빈 곳(타일 밖) 조작: 두 번 누르기·오른쪽 클릭 = 입력 선택 창
 	scroll_->viewport()->installEventFilter(this);
 	grid_->installEventFilter(this);
 	grid_->setToolTip(QStringLiteral("빈 곳을 두 번 누르거나 오른쪽 클릭: 입력 추가 · 파일을 끌어다 놓기: 입력 생성"));
@@ -190,6 +190,7 @@ void InputPanel::syncInputs()
 		auto *tile = new InputTile(studio_, in.get(), grid_);
 		connect(tile, &InputTile::settingsRequested, this, &InputPanel::settingsRequested);
 		connect(tile, &InputTile::renameRequested, this, &InputPanel::renameRequested);
+		connect(tile, &InputTile::reloadSlidesRequested, this, &InputPanel::reloadSlidesRequested);
 		// 타일 자신의 메뉴·버튼 처리 중에 타일이 지워지지 않도록 다음 이벤트 루프에서 처리
 		connect(tile, &InputTile::removeRequested, this, &InputPanel::removeRequested, Qt::QueuedConnection);
 		tiles_[in.get()] = tile;

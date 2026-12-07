@@ -64,7 +64,7 @@ int main(int argc, char *argv[])
 		for (int i = 1; i < args.size(); ++i) {
 			if (args[i].startsWith(QLatin1String("--soak-")) || args[i] == QLatin1String("--record-for") ||
 			    args[i] == QLatin1String("--external-test") || args[i] == QLatin1String("--title-editor-test") ||
-			    args[i] == QLatin1String("--playlist-test") || args[i] == QLatin1String("--macro-test") ||
+			    args[i] == QLatin1String("--playlist-test") || args[i] == QLatin1String("--add-input-test") || args[i] == QLatin1String("--macro-test") ||
 			    args[i] == QLatin1String("--bus-test") || args[i] == QLatin1String("--bus-out-test") ||
 			    args[i] == QLatin1String("--bus-fade-test") || args[i] == QLatin1String("--headphone-test") ||
 			    args[i] == QLatin1String("--window-rect") || args[i] == QLatin1String("--update-test") ||
@@ -126,6 +126,10 @@ int main(int argc, char *argv[])
 			const int seconds = std::max(2, args[idx + 1].toInt());
 			QTimer::singleShot(1500, &window, [&window, seconds]() { window.openTitleEditorForTest(seconds); });
 		}
+		// --add-input-test <발표 파일>: 입력 선택 창의 모든 항목을 그림으로 저장(임시 폴더 goyo-add-input-test)하고, PowerPoint·사진 입력을
+		// 만들어 슬라이드를 넘겨 본다. 결과는 로그에 남기고 앱은 켜 둔다
+		if (const int idx = args.indexOf(QStringLiteral("--add-input-test")); idx > 0 && idx + 1 < args.size())
+			QTimer::singleShot(2000, &window, [&window, path = args[idx + 1]]() { window.runAddInputTest(path); });
 		// --playlist-test <초>: 프로젝트의 입력 전부로 플레이리스트(반복)를 만들어 녹화하며 진행하고 정한 시간 뒤 종료
 		if (const int idx = args.indexOf(QStringLiteral("--playlist-test")); idx > 0 && idx + 1 < args.size()) {
 			const int seconds = std::max(3, args[idx + 1].toInt());

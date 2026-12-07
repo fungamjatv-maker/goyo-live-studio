@@ -119,6 +119,10 @@ QString kindIconName(int kind)
 		return QStringLiteral("colorbars");
 	case core::Input::Kind::Browser:
 		return QStringLiteral("globe");
+	case core::Input::Kind::PowerPoint:
+		return QStringLiteral("slides");
+	case core::Input::Kind::Photos:
+		return QStringLiteral("photos");
 	}
 	return QStringLiteral("monitor");
 }
@@ -256,6 +260,18 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 	r1->addWidget(go_, 5);
 	r1->addWidget(cut_, 3);
 	r1->addWidget(loop_, 3);
+	if (input->isSlideshow()) {
+		slidePrev_ = tileButton(QStringLiteral("◀"), "tileAction", QStringLiteral("이전 슬라이드"), row1);
+		slideNext_ = tileButton(QStringLiteral("▶"), "tileAction", QStringLiteral("다음 슬라이드 (Space · Enter)"), row1);
+		slidePos_ = new QLabel(header_);
+		slidePos_->setObjectName(QStringLiteral("TileSlidePos"));
+		r1->addWidget(slidePrev_, 2);
+		r1->addWidget(slideNext_, 2);
+		// 장 번호는 이름 줄 오른쪽
+		hl->addWidget(slidePos_);
+		connect(slidePrev_, &QPushButton::clicked, this, [this]() { input_->previousSlide(); });
+		connect(slideNext_, &QPushButton::clicked, this, [this]() { input_->nextSlide(); });
+	}
 	r1->addWidget(more);
 	root->addWidget(row1);
 
@@ -364,6 +380,13 @@ void InputTile::tick()
 	float l, r;
 	meter_.takePeaks(l, r);
 	level_->setLevels(l, r);
+	if (slidePos_) {
+		const int count = input_->slideCount();
+		const QString text = count > 0 ? QStringLiteral("%1 / %2").arg(input_->slideIndex() + 1).arg(count)
+					       : QStringLiteral("슬라이드 없음");
+		if (slidePos_->text() != text)
+			slidePos_->setText(text);
+	}
 	if (mediaBar_->isVisible())
 		mediaBar_->update(input_->mediaTimeMs(), input_->mediaDurationMs());
 }
@@ -458,6 +481,13 @@ void InputTile::startDrag()
 	drag->exec(Qt::MoveAction | Qt::CopyAction, Qt::MoveAction);
 }
 
+void InputTile::moveEvent(QMoveEvent *event)
+{
+	QFrame::moveEvent(event);
+	// 격자 배치가 모두 끝난 뒤 영상 창을 타일 자리로 맞춘다
+	QMetaObject::invokeMethod(display_, [d = display_]() { d->syncNativePosition(); }, Qt::QueuedConnection);
+}
+
 void InputTile::contextMenuEvent(QContextMenuEvent *event)
 {
 	showMenu(event->globalPos());
@@ -493,6 +523,21 @@ void InputTile::showMenu(const QPoint &globalPos)
 		connect(a, &QAction::triggered, this, [this, tag]() { studio_.setColorTag(input_, tag); });
 		if (i == 0)
 			colors->addSeparator();
+	}
+	if (input_->isSlideshow()) {
+		menu.addSeparator();
+		menu.addAction(QStringLiteral("슬라이드쇼 설정…"), this, [this]() { emit settingsRequested(input_); });
+		QAction *autoPlay = menu.addAction(QStringLiteral("자동 넘김"));
+		autoPlay->setCheckable(true);
+		autoPlay->setChecked(input_->isSlideAuto());
+		connect(autoPlay, &QAction::triggered, this, [this](bool on) { input_->setSlideAuto(on); });
+		menu.addAction(QStringLiteral("다음 슬라이드"), this, [this]() { input_->nextSlide(); });
+		menu.addAction(QStringLiteral("이전 슬라이드"), this, [this]() { input_->previousSlide(); });
+		if (input_->kind() == core::Input::Kind::PowerPoint)
+			menu.addAction(QStringLiteral("발표 파일 다시 불러오기"), this,
+				       [this]() { emit reloadSlidesRequested(input_); });
+		else
+			menu.addAction(QStringLiteral("사진 폴더 다시 읽기"), this, [this]() { input_->refreshSlides(); });
 	}
 	if (input_->isMedia()) {
 		menu.addSeparator();

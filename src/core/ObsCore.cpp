@@ -3,6 +3,7 @@
 
 #include "core/Logging.h"
 #include "core/NdiOutput.h"
+#include "core/SlideshowSource.h"
 #include "core/SyncTestSource.h"
 #include "core/TitleTemplate.h"
 
@@ -141,6 +142,7 @@ StartupResult ObsCore::startup(const VideoSettings &video, const AudioSettings &
 	blog(LOG_INFO, "---------------------------------");
 	obs_post_load_modules();
 	registerSyncTestSource(); // 우리 코드의 소스 (6단계 싱크 테스트)
+	slideshow::registerSource(); // PowerPoint·사진 슬라이드 (D-061)
 	titles::registerSources(); // 자막 템플릿·도형 소스 (8단계)
 	ndi::registerOutput();    // 우리 코드의 NDI 출력 (7단계, 런타임은 시작할 때 찾음)
 

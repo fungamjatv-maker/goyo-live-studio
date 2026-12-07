@@ -21,6 +21,7 @@ namespace goyo::ui {
 
 class DisplayWidget;
 class LevelMeter;
+class PositionSlider;
 
 class MonitorPanel : public QFrame {
 	Q_OBJECT
@@ -59,6 +60,7 @@ private:
 	void setDropActive(bool on);
 	void updateTitle();
 	void updateTransport();
+	void seekToSlider();
 	// 웹 브라우저 입력 조작 (vMix: 프리뷰·프로그램 화면에서 직접 클릭, D-051)
 	bool handleInteraction(QEvent *event);
 	void showBrowserMenu(const QPoint &globalPos);
@@ -73,7 +75,10 @@ private:
 	DisplayWidget *display_ = nullptr;
 	QToolButton *playPause_ = nullptr;
 	QToolButton *restart_ = nullptr;
-	QSlider *position_ = nullptr; // 미디어 위치 (누르거나 끌어서 이동)
+	QToolButton *previous_ = nullptr; // 슬라이드쇼 입력만
+	QToolButton *next_ = nullptr;
+	PositionSlider *position_ = nullptr; // 미디어·슬라이드 위치 (누르거나 끌어서 이동)
+	int transportLook_ = -1;
 	QLabel *timecode_ = nullptr;
 	LevelMeter *levels_ = nullptr;
 	QToolButton *mute_ = nullptr;

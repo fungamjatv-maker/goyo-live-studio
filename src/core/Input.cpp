@@ -3,6 +3,8 @@
 
 #include "core/BrowserPlayer.h"
 #include "core/InputAudio.h"
+#include "core/Slides.h"
+#include "core/SlideshowSource.h"
 #include "core/SyncTestSource.h"
 #include "core/TitleTemplate.h"
 
@@ -38,6 +40,9 @@ constexpr KindInfo kKinds[] = {
 	{Input::Kind::Template, "template", titles::kSourceId},
 	// 웹페이지 (obs-browser 플러그인의 CEF, D-050)
 	{Input::Kind::Browser, "browser", "browser_source"},
+	// 슬라이드: 우리 소스 (D-061)
+	{Input::Kind::PowerPoint, "powerpoint", slideshow::kSourceId},
+	{Input::Kind::Photos, "photos", slideshow::kSourceId},
 };
 
 const KindInfo &infoOf(Input::Kind kind)
@@ -157,6 +162,23 @@ obs_data_t *Input::defaultSettings(Kind kind)
 		obs_data_set_bool(s, "restart_when_active", false);
 		break;
 	}
+	case Kind::PowerPoint:
+	case Kind::Photos: {
+		// vMix SlideShow 기본값: 손으로 넘김, 간격 2초, Fade 500밀리초, 검은 여백.
+		// 반복은 사진만 켠다. 발표는 마지막 장에서 한 번 더 눌러도 첫 장으로 돌아가지 않게
+		const bool ppt = kind == Kind::PowerPoint;
+		obs_data_set_string(s, "folder", "");
+		if (ppt)
+			obs_data_set_string(s, "presentation", "");
+		obs_data_set_bool(s, "auto", false);
+		obs_data_set_int(s, "interval_ms", 2000);
+		obs_data_set_string(s, "effect", "fade");
+		obs_data_set_int(s, "effect_ms", 500);
+		obs_data_set_string(s, "fit", "inside");
+		obs_data_set_bool(s, "black_borders", true);
+		obs_data_set_bool(s, "loop", !ppt);
+		break;
+	}
 	case Kind::Template:
 		obs_data_release(s);
 		return titles::defaultSettings(std::string());
@@ -271,6 +293,17 @@ obs_data_t *Input::toEngine(Kind kind, obs_data_t *user)
 {
 	obs_data_t *engine = obs_data_create();
 	obs_data_apply(engine, user);
+	if (kind == Kind::PowerPoint || kind == Kind::Photos) {
+		// 소스에는 이름 순으로 정리한 파일 목록을 넘긴다
+		OBSDataArrayAutoRelease files = obs_data_array_create();
+		for (const std::string &path : slides::imagesInFolder(obs_data_get_string(user, "folder"))) {
+			OBSDataAutoRelease item = obs_data_create();
+			obs_data_set_string(item, "value", path.c_str());
+			obs_data_array_push_back(files, item);
+		}
+		obs_data_set_array(engine, "files", files);
+		return engine;
+	}
 	if (kind != Kind::Browser)
 		return engine;
 	const std::string url = obs_data_get_string(user, "url");
@@ -289,6 +322,10 @@ obs_data_t *Input::fromEngine(obs_data_t *engine) const
 {
 	obs_data_t *user = obs_data_create();
 	obs_data_apply(user, engine);
+	if (isSlideshow()) {
+		obs_data_erase(user, "files"); // "folder"에서 다시 만든다
+		obs_data_set_bool(user, "auto", isSlideAuto()); // 마지막 장에서 저절로 멈췄을 수 있다
+	}
 	if (kind_ == Kind::Browser) {
 		const char *original = obs_data_get_string(engine, kUserUrlKey);
 		if (original && *original)
@@ -402,6 +439,8 @@ void Input::restart()
 
 bool Input::canLoop() const
 {
+	if (isSlideshow())
+		return true;
 	if (kind_ != Kind::Media)
 		return false;
 	OBSDataAutoRelease s = obs_source_get_settings(content_);
@@ -411,7 +450,7 @@ bool Input::canLoop() const
 bool Input::isLooping() const
 {
 	OBSDataAutoRelease s = obs_source_get_settings(content_);
-	return canLoop() && obs_data_get_bool(s, "looping");
+	return canLoop() && obs_data_get_bool(s, isSlideshow() ? "loop" : "looping");
 }
 
 void Input::setLooping(bool loop)
@@ -419,7 +458,7 @@ void Input::setLooping(bool loop)
 	if (!canLoop())
 		return;
 	OBSDataAutoRelease s = obs_data_create();
-	obs_data_set_bool(s, "looping", loop);
+	obs_data_set_bool(s, isSlideshow() ? "loop" : "looping", loop);
 	obs_source_update(content_, s);
 }
 
@@ -486,6 +525,69 @@ bool Input::isMuted() const
 void Input::setMuted(bool muted)
 {
 	obs_source_set_muted(content_, muted);
+}
+
+slideshow::Show *Input::show() const
+{
+	return isSlideshow() ? slideshow::showOf(content_) : nullptr;
+}
+
+void Input::nextSlide()
+{
+	if (auto *s = show())
+		s->step(1);
+}
+
+void Input::previousSlide()
+{
+	if (auto *s = show())
+		s->step(-1);
+}
+
+void Input::goToSlide(int index)
+{
+	if (auto *s = show())
+		s->goTo(index);
+}
+
+int Input::slideIndex() const
+{
+	auto *s = show();
+	return s ? s->index() : 0;
+}
+
+int Input::slideCount() const
+{
+	auto *s = show();
+	return s ? s->count() : 0;
+}
+
+std::vector<std::string> Input::slideFiles() const
+{
+	auto *s = show();
+	return s ? s->files() : std::vector<std::string>();
+}
+
+bool Input::isSlideAuto() const
+{
+	auto *s = show();
+	return s && s->isAuto();
+}
+
+void Input::setSlideAuto(bool on)
+{
+	if (auto *s = show())
+		s->setAuto(on);
+}
+
+void Input::refreshSlides()
+{
+	auto *s = show();
+	if (!s)
+		return;
+	s->invalidate(); // 파일 이름이 같아도 그림을 다시 읽는다
+	OBSDataAutoRelease user = settings();
+	updateSettings(user);
 }
 
 bool Input::hasAudio() const

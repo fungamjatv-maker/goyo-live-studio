@@ -17,6 +17,9 @@ public:
 	~DisplayWidget() override;
 
 	core::VideoMonitor &monitor() { return monitor_; }
+	// 부모(타일)만 움직였을 때 네이티브 창을 위젯 자리로 맞춘다. 부모가 네이티브가 아니면 이 위젯에는 이동 이벤트가
+	// 오지 않아, 타일 순서를 바꾼 뒤 영상만 옛 자리에 남을 수 있다 (D-061)
+	void syncNativePosition();
 	QPaintEngine *paintEngine() const override { return nullptr; }
 
 protected:

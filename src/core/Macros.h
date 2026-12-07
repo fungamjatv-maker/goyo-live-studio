@@ -40,6 +40,8 @@ public:
 		MediaPlay,
 		MediaPause,
 		MediaRestart,
+		SlideNext,     // PowerPoint · 사진 입력: 다음 장 (D-061)
+		SlidePrevious, // 이전 장
 		Mute,
 		Unmute,
 		Volume, // 입력 볼륨 % (0~100)

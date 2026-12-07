@@ -70,6 +70,12 @@ add_library(goyo-core STATIC
   src/core/BusOutput.h
   src/core/Updater.cpp
   src/core/Updater.h
+  src/core/Slides.cpp
+  src/core/Devices.cpp
+  src/core/Devices.h
+  src/core/Slides.h
+  src/core/SlideshowSource.cpp
+  src/core/SlideshowSource.h
 )
 target_include_directories(goyo-core PUBLIC src)
 # NDI SDK 헤더 (MIT, 런타임은 실행 중에 찾아 연다: D-029)
@@ -85,10 +91,10 @@ set(GOYO_UPDATE_FEED "https://github.com/fungamjatv-maker/goyo-live-studio/relea
 target_compile_definitions(goyo-core PRIVATE GOYO_VERSION="${PROJECT_VERSION}" GOYO_UPDATE_FEED="${GOYO_UPDATE_FEED}")
 # 스트림 키 보관: macOS 키체인 / Windows 자격 증명 관리자 (D-025)
 if(APPLE)
-  target_sources(goyo-core PRIVATE src/core/SecretStore_mac.cpp src/core/Performance_mac.cpp)
-  target_link_libraries(goyo-core PRIVATE "-framework Security" "-framework CoreFoundation" "-framework IOKit")
+  target_sources(goyo-core PRIVATE src/core/SecretStore_mac.cpp src/core/Performance_mac.cpp src/core/Slides_mac.cpp)
+  target_link_libraries(goyo-core PRIVATE "-framework Security" "-framework CoreFoundation" "-framework IOKit" "-framework ApplicationServices" "-framework ImageIO")
 elseif(WIN32)
-  target_sources(goyo-core PRIVATE src/core/SecretStore_win.cpp src/core/Performance_win.cpp)
+  target_sources(goyo-core PRIVATE src/core/SecretStore_win.cpp src/core/Performance_win.cpp src/core/Slides_win.cpp)
   target_link_libraries(goyo-core PRIVATE Advapi32 pdh)
 endif()
 set_target_properties(goyo-core PROPERTIES AUTOMOC OFF)
@@ -99,6 +105,12 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/main.cpp
   src/ui/AudioMixerPanel.cpp
   src/ui/AudioSettingsDialog.cpp
+  src/ui/AddInputDialog.cpp
+  src/ui/AddInputDialog.h
+  src/ui/SlideImporter.cpp
+  src/ui/SlideImporter.h
+  src/ui/SlideshowDialog.cpp
+  src/ui/SlideshowDialog.h
   src/ui/StreamDialogs.cpp
   src/ui/StreamDialogs.h
   src/ui/AudioSettingsDialog.h

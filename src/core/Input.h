@@ -12,14 +12,20 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace goyo::core {
+
+namespace slideshow {
+class Show;
+}
 
 class Input {
 public:
 	// 입력 종류 (프로젝트 파일에 문자열로 저장됨: kindKey)
 	// Template = 자막 템플릿 (8단계, core/TitleTemplate). Title = 글자 하나만 있는 간단한 텍스트
-	enum class Kind { Camera, Screen, Media, Image, Title, Srt, Color, Audio, SyncTest, Template, Browser };
+	// PowerPoint · Photos: 슬라이드쇼 (D-061). 설정 "folder" = 그림 폴더, PowerPoint는 "presentation" = 발표 파일
+	enum class Kind { Camera, Screen, Media, Image, Title, Srt, Color, Audio, SyncTest, Template, Browser, PowerPoint, Photos };
 	// vMix식 입력 분류 색 (입력 창 왼쪽 위 색 탭). None = 분류 없음 (회색 "전체" 탭에서만 보임)
 	enum class ColorTag { None, Red, Green, Orange, Purple, Aqua, Blue };
 	static constexpr int kColorTagCount = 7;
@@ -84,6 +90,21 @@ public:
 	int64_t mediaDurationMs() const;
 	// 미디어가 끝까지 재생되어 멈춘 상태인지 (반복 재생이면 끝나지 않음)
 	bool isMediaEnded() const;
+
+	// ---- 슬라이드 (PowerPoint · Photos 입력, D-061) ----
+	bool isSlideshow() const { return kind_ == Kind::PowerPoint || kind_ == Kind::Photos; }
+	void nextSlide();
+	void previousSlide();
+	void goToSlide(int index);
+	// 지금 슬라이드 (0부터), 전체 장 수. 슬라이드쇼가 아니면 0
+	int slideIndex() const;
+	int slideCount() const;
+	std::vector<std::string> slideFiles() const;
+	// 자동 넘김 (간격은 설정 "interval_ms"). 반복이 꺼져 있으면 마지막 장에서 저절로 꺼진다
+	bool isSlideAuto() const;
+	void setSlideAuto(bool on);
+	// 폴더를 다시 읽는다 (vMix "Refresh Photos")
+	void refreshSlides();
 
 	// ---- 오디오 (UI는 Studio의 setInput… 함수를 쓴다. 믹서·화면 갱신 알림이 함께 간다) ----
 	// 오디오 버스 = libobs 오디오 트랙(믹서) 번호: MASTER = 트랙 1, BUS A = 트랙 2, BUS B = 트랙 3
@@ -158,6 +179,7 @@ public:
 private:
 	Input(int number, std::string name, Kind kind, obs_source_t *content);
 	void placeContent();
+	slideshow::Show *show() const; // 슬라이드쇼가 아니면 nullptr
 	// 사용자 설정 ↔ 엔진(obs-browser) 설정. 유튜브 주소는 엔진 쪽에서 재생 페이지 주소로 바뀐다 (D-052).
 	// 둘 다 새 obs_data를 돌려준다 (호출자가 해제)
 	static obs_data_t *toEngine(Kind kind, obs_data_t *user);
