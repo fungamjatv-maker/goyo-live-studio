@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 cmake_minimum_required(VERSION 3.28)
 
-project(GoyoLiveStudio VERSION 0.3.0 LANGUAGES C CXX)
+project(GoyoLiveStudio VERSION 0.4.0 LANGUAGES C CXX)
 if(APPLE)
   enable_language(OBJCXX) # 카메라 형식 목록 (D-062)
 endif()
