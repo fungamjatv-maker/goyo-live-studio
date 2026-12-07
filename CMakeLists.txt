@@ -78,6 +78,12 @@ add_library(goyo-core STATIC
   src/core/Devices.h
   src/core/LiveInput.cpp
   src/core/LiveInput.h
+  src/core/Picture.cpp
+  src/core/Picture.h
+  src/core/Triggers.cpp
+  src/core/Triggers.h
+  src/core/Transitions.cpp
+  src/core/Transitions.h
   src/core/Slides.h
   src/core/SlideshowSource.cpp
   src/core/SlideshowSource.h
@@ -163,6 +169,12 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/TopBar.h
   src/ui/TransitionPanel.cpp
   src/ui/TransitionPanel.h
+  src/ui/PictureTest.cpp
+  src/ui/PictureTest.h
+  src/ui/VmixWidgets.cpp
+  src/ui/VmixWidgets.h
+  src/ui/InputSettingsDialog.cpp
+  src/ui/InputSettingsDialog.h
 )
 target_link_libraries(GoyoLiveStudio PRIVATE goyo-core Qt6::Widgets Qt6::Svg Qt6::GuiPrivate)
 

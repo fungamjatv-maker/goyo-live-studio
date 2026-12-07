@@ -189,6 +189,7 @@ void InputPanel::syncInputs()
 			continue;
 		auto *tile = new InputTile(studio_, in.get(), grid_);
 		connect(tile, &InputTile::settingsRequested, this, &InputPanel::settingsRequested);
+		connect(tile, &InputTile::changeRequested, this, &InputPanel::changeRequested);
 		connect(tile, &InputTile::renameRequested, this, &InputPanel::renameRequested);
 		connect(tile, &InputTile::reloadSlidesRequested, this, &InputPanel::reloadSlidesRequested);
 		// 타일 자신의 메뉴·버튼 처리 중에 타일이 지워지지 않도록 다음 이벤트 루프에서 처리

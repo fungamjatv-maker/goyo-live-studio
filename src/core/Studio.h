@@ -13,6 +13,7 @@
 #include "core/Overlays.h"
 #include "core/Playlist.h"
 #include "core/Switcher.h"
+#include "core/Triggers.h"
 
 #include <array>
 #include <functional>
@@ -51,6 +52,28 @@ public:
 	// vMix "Input Categories": 분류 색마다 사용자가 붙이는 이름 (빈 문자열 = 이름 없음, 색만 표시)
 	const std::string &categoryLabel(Input::ColorTag tag) const;
 	void setCategoryLabels(const std::array<std::string, Input::kColorTagCount> &labels);
+	// ---- 화면 처리 (vMix Input Settings, D-064) ----
+	void setInputLook(Input *input, const Look &look);
+	void setInputKey(Input *input, Input *key);
+	void setInputPosition(Input *input, const Placement &p);
+	bool setInputLayer(Input *input, int i, const Layer &layer);
+	void setInputOptions(Input *input, const InputOptions &options);
+	// 타일 누르기 · GO 단추의 동작 ("preview" · "transition" · "cut" · "quickplay" · "none")
+	void runInputAction(Input *input, const std::string &action);
+	void setInputTriggers(Input *input, std::vector<Triggers::Trigger> triggers);
+	// vMix Copy From: 고른 설정만 복사
+	void copyInputSettings(const Input *from, Input *to, bool triggers, bool layers, bool colour, bool effects);
+	// vMix Create Virtual Input: 같은 화면을 쓰는 새 입력 (설정도 복사)
+	Input *createVirtual(Input *of);
+	// 화면 처리·트리거가 바뀐 뒤 (저장 안 됨 표시용)
+	std::function<void()> onInputEdited;
+	// 메인 스레드 타이머 (50 ms): 매크로·트리거·자동 재생
+	void tick();
+	Triggers &triggers() { return *triggers_; }
+	// vMix Stinger 1~8: 영상 입력의 파일과 화면이 바뀌는 때 (Overlay Settings, D-065)
+	Input *stingerInput(int i) const { return stingerInputs_[size_t(i)]; }
+	void setStinger(int i, Input *input, int cutPointMs);
+	void syncStingers();
 	// ---- 오디오 (vMix식 믹서, D-024) ----
 	void setInputVolume(Input *input, float mul);
 	void setInputMuted(Input *input, bool muted);
@@ -102,10 +125,13 @@ public:
 private:
 	void notifyInputs();
 	void notifyAudio();
+	void notifyEdited();
+	void unlinkInputs();
 	void renumber();
 
 	// 선언 순서 주의: overlays_, switcher_, audio_가 inputs_보다 먼저 파괴되어야 한다
 	std::vector<std::unique_ptr<Input>> inputs_;
+	std::array<Input *, transitions::kStingerCount> stingerInputs_{};
 	std::array<std::string, Input::kColorTagCount> categoryLabels_; // [0](None)은 쓰지 않음
 	std::unique_ptr<Switcher> switcher_;
 	std::unique_ptr<Overlays> overlays_;
@@ -113,6 +139,7 @@ private:
 	std::unique_ptr<AudioMixer> audio_; // 입력보다 먼저 파괴 (장면 항목·모니터링 정리)
 	std::unique_ptr<Outputs> outputs_;  // 가장 먼저 파괴 (출력이 멈춘 뒤 장면을 정리)
 	std::unique_ptr<ExternalOutputs> external_; // outputs_와 함께 먼저 파괴
+	std::unique_ptr<Triggers> triggers_;
 	std::unique_ptr<Macros> macros_; // 위의 모든 것을 쓰므로 가장 먼저 파괴
 };
 

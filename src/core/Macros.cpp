@@ -164,6 +164,16 @@ bool Macros::run(int id)
 	return true;
 }
 
+void Macros::runSteps(const std::string &name, std::vector<Step> steps)
+{
+	Run r;
+	r.id = -(nextId_++); // 매크로 번호와 겹치지 않게
+	r.name = name;
+	r.steps = std::move(steps);
+	if (!advance(r))
+		runs_.push_back(std::move(r));
+}
+
 void Macros::stop(int id)
 {
 	const size_t before = runs_.size();
@@ -234,9 +244,8 @@ void Macros::execute(const Run &run, const Step &step)
 		return;
 	}
 	const auto effect = [&]() {
-		const int v = step.value;
-		const auto e = Switcher::Effect(std::clamp(v, 0, int(Switcher::Effect::Wipe)));
-		return Switcher::isEffectAvailable(e) ? e : Switcher::Effect::Fade;
+		const auto e = transitions::fromInt(step.value);
+		return studio_.switcher().isEffectAvailable(e) ? e : Switcher::Effect::Fade;
 	};
 	const int channel = std::clamp(step.value, 0, Overlays::kCount - 1);
 	Switcher &sw = studio_.switcher();

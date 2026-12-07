@@ -3,6 +3,9 @@
 
 #include "core/Input.h"
 
+#include <util/platform.h>
+
+#include <algorithm>
 #include <string>
 
 namespace goyo::core {
@@ -11,7 +14,7 @@ Overlays::Overlays()
 {
 	for (int i = 0; i < kCount; ++i) {
 		const std::string name = "goyo-overlay-" + std::to_string(i + 1);
-		transitions_[i] = obs_source_create_private("fade_transition", name.c_str(), nullptr);
+		transitions_[i] = transitions::create(name.c_str());
 		if (transitions_[i])
 			obs_set_output_source(uint32_t(kFirstChannel + i), transitions_[i]);
 	}
@@ -26,6 +29,107 @@ Overlays::~Overlays()
 			obs_transition_clear(transitions_[i]);
 		}
 	}
+}
+
+obs_data_t *Overlays::Settings::save() const
+{
+	obs_data_t *d = obs_data_create();
+	obs_data_set_bool(d, "pip", pip);
+	obs_data_set_int(d, "effect", int(effect));
+	obs_data_set_int(d, "effect_ms", effectMs);
+	obs_data_set_int(d, "duration_ms", durationMs);
+	obs_data_set_int(d, "alpha", alpha);
+	place.save(d);
+	obs_data_set_int(d, "border_colour", border.colour);
+	obs_data_set_double(d, "border_thickness", border.thickness);
+	obs_data_set_double(d, "border_radius", border.radius);
+	return d;
+}
+
+Overlays::Settings Overlays::Settings::load(obs_data_t *d)
+{
+	Settings s;
+	if (!d || !obs_data_has_user_value(d, "effect"))
+		return s;
+	s.pip = obs_data_get_bool(d, "pip");
+	s.effect = transitions::fromInt(obs_data_get_int(d, "effect"));
+	if (transitions::isStinger(s.effect))
+		s.effect = TransitionEffect::Fade;
+	s.effectMs = std::clamp(int(obs_data_get_int(d, "effect_ms")), 0, 60000);
+	s.durationMs = std::max(0, int(obs_data_get_int(d, "duration_ms")));
+	s.alpha = std::clamp(int(obs_data_get_int(d, "alpha")), 0, 255);
+	s.place = Placement::load(d);
+	s.border.colour = uint32_t(obs_data_get_int(d, "border_colour"));
+	s.border.thickness = float(obs_data_get_double(d, "border_thickness"));
+	s.border.radius = float(obs_data_get_double(d, "border_radius"));
+	return s;
+}
+
+OBSSource Overlays::wrap(int channel, Input *input)
+{
+	const Settings &st = settings_[size_t(channel)];
+	Wrapper &w = wrappers_[size_t(channel)];
+	w = Wrapper();
+	if (!st.pip && st.alpha >= 255)
+		return input->source();
+	OBSSceneAutoRelease scene = obs_scene_create_private("goyo-overlay-scene");
+	OBSSourceAutoRelease view = picture::createView("goyo-overlay-view", picture::ViewMode::Source);
+	if (!scene || !view || !picture::setViewTarget(view, input->source()))
+		return input->source();
+	w.scene = obs_scene_get_source(scene);
+	w.view = view.Get();
+	w.item = obs_scene_add(scene, view);
+	OBSSourceAutoRelease look = picture::createLook();
+	if (look)
+		obs_source_filter_add(w.scene, look);
+	w.look = look.Get();
+	applyStyle(channel);
+	return w.scene;
+}
+
+void Overlays::applyStyle(int channel)
+{
+	const Settings &st = settings_[size_t(channel)];
+	Wrapper &w = wrappers_[size_t(channel)];
+	if (!w.scene)
+		return;
+	const Placement place = st.pip ? st.place : Placement();
+	picture::setViewStyle(w.view, place.crop, st.pip ? st.border : Border());
+	place.apply(w.item, false);
+	Look look;
+	look.alpha = float(st.alpha);
+	picture::setLook(w.look, look);
+}
+
+void Overlays::setSettings(int channel, const Settings &settings)
+{
+	Settings &cur = settings_[size_t(channel)];
+	if (cur == settings)
+		return;
+	cur = settings;
+	Input *in = inputs_[size_t(channel)];
+	if (!in)
+		return;
+	// 떠 있는 오버레이에 바로 보이게
+	const bool needed = cur.pip || cur.alpha < 255;
+	if (needed && wrappers_[size_t(channel)].scene)
+		applyStyle(channel);
+	else if (needed || wrappers_[size_t(channel)].scene)
+		obs_transition_set(transitions_[size_t(channel)], wrap(channel, in));
+}
+
+void Overlays::setDurationMs(int ms)
+{
+	for (Settings &s : settings_)
+		s.effectMs = ms;
+}
+
+void Overlays::tick()
+{
+	for (int i = 0; i < kCount; ++i)
+		if (inputs_[i] && settings_[size_t(i)].durationMs > 0 &&
+		    os_gettime_ns() - startedNs_[size_t(i)] >= uint64_t(settings_[size_t(i)].durationMs) * 1000000)
+			hide(i);
 }
 
 void Overlays::toggle(int channel, Input *input)
@@ -43,11 +147,15 @@ void Overlays::show(int channel, Input *input, bool animate)
 	if (channel < 0 || channel >= kCount || !transitions_[channel] || !input)
 		return;
 	obs_source_t *tr = transitions_[channel];
-	if (animate)
-		obs_transition_start(tr, OBS_TRANSITION_MODE_AUTO, uint32_t(durationMs_), input->source());
+	const Settings &st = settings_[size_t(channel)];
+	OBSSource target = wrap(channel, input);
+	transitions::setEffect(tr, st.effect);
+	if (animate && st.effect != TransitionEffect::Cut && st.effectMs > 0)
+		obs_transition_start(tr, OBS_TRANSITION_MODE_AUTO, uint32_t(st.effectMs), target);
 	else
-		obs_transition_set(tr, input->source());
+		obs_transition_set(tr, target);
 	inputs_[channel] = input;
+	startedNs_[size_t(channel)] = os_gettime_ns();
 	blog(LOG_INFO, "[overlay] %d번 ← '%s'", channel + 1, input->name().c_str());
 	notify();
 }
@@ -57,11 +165,14 @@ void Overlays::hide(int channel, bool animate)
 	if (channel < 0 || channel >= kCount || !transitions_[channel] || !inputs_[channel])
 		return;
 	obs_source_t *tr = transitions_[channel];
-	if (animate)
-		obs_transition_start(tr, OBS_TRANSITION_MODE_AUTO, uint32_t(durationMs_), nullptr);
+	const Settings &st = settings_[size_t(channel)];
+	transitions::setEffect(tr, st.effect);
+	if (animate && st.effect != TransitionEffect::Cut && st.effectMs > 0)
+		obs_transition_start(tr, OBS_TRANSITION_MODE_AUTO, uint32_t(st.effectMs), nullptr);
 	else
 		obs_transition_set(tr, nullptr);
 	inputs_[channel] = nullptr;
+	wrappers_[size_t(channel)] = Wrapper(); // 화면은 전환이 끝날 때까지 전환이 잡고 있다
 	blog(LOG_INFO, "[overlay] %d번 내림", channel + 1);
 	notify();
 }
@@ -86,6 +197,7 @@ void Overlays::forgetInput(Input *input)
 		if (inputs_[i] == input) {
 			// 페이드 중이어도 즉시 떼야 한다 (곧 소스가 해제됨)
 			obs_transition_set(transitions_[i], nullptr);
+			wrappers_[size_t(i)] = Wrapper();
 			inputs_[i] = nullptr;
 			changed = true;
 		}

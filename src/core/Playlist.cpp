@@ -197,7 +197,7 @@ void Playlist::tick()
 	const int64_t elapsed = int64_t((os_gettime_ns() - startedNs_) / 1000000);
 	// 다음 항목의 전환이 지금 항목 끝에 맞춰 끝나도록 전환 시간만큼 먼저 넘긴다 (CUT은 0)
 	const size_t nextIdx = size_t(current_ + 1) % entries_.size();
-	const int64_t lead = entries_[nextIdx].effect == Switcher::Effect::Cut ? 0 : switcher_.durationMs();
+	const int64_t lead = entries_[nextIdx].effect == Switcher::Effect::Cut || transitions::isStinger(entries_[nextIdx].effect) ? 0 : switcher_.durationMs();
 
 	if (!playsToEnd(e)) {
 		if (elapsed >= std::max<int64_t>(500, int64_t(e.durationMs) - lead))

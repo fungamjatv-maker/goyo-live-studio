@@ -6,9 +6,11 @@
 #pragma once
 
 #include "core/InputAudio.h"
+#include "core/Picture.h"
 
 #include <obs.hpp>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -23,12 +25,40 @@ namespace live {
 class AudioFeed;
 }
 
+class Input;
+
+// vMix Layers / Multi View: 이 입력 위에 겹쳐 보여 줄 다른 입력 (D-064)
+struct Layer {
+	Input *input = nullptr;
+	bool on = true;
+	Placement place;
+	Border border;
+	bool operator==(const Layer &) const = default;
+};
+
+// vMix Input Settings > General (D-064)
+struct InputOptions {
+	// 타일을 눌렀을 때 · GO 단추: "preview" · "transition" · "cut" · "quickplay" · "none"
+	std::string clickAction = "preview";
+	std::string goAction = "quickplay";
+	// 화면 비율: "" = 원본 · "16:9" · "4:3" · "1:1" · "stretch"
+	std::string aspect;
+	bool autoPlay = true;     // 출력에 올라갈 때 재생
+	bool autoRestart = false; // 출력에 올라갈 때 처음부터
+	bool autoPause = true;    // 출력에서 내려온 뒤 일시정지
+	int delayFrames = 0; // 화면 늦추기 (Advanced)
+	static constexpr int kMaxDelayFrames = 30; // 엔진 한도 500 ms
+	bool operator==(const InputOptions &) const = default;
+};
+
 class Input {
 public:
 	// 입력 종류 (프로젝트 파일에 문자열로 저장됨: kindKey)
 	// Template = 자막 템플릿 (8단계, core/TitleTemplate). Title = 글자 하나만 있는 간단한 텍스트
 	// PowerPoint · Photos: 슬라이드쇼 (D-061). 설정 "folder" = 그림 폴더, PowerPoint는 "presentation" = 발표 파일
-	enum class Kind { Camera, Screen, Media, Image, Title, Srt, Color, Audio, SyncTest, Template, Browser, PowerPoint, Photos };
+	enum class Kind { Camera, Screen, Media, Image, Title, Srt, Color, Audio, SyncTest, Template, Browser, PowerPoint, Photos,
+			  Virtual };
+	// Virtual: 다른 입력 · Output · Preview를 그대로 보여 주는 입력 (설정 "mode" = "" · "output" · "preview")
 	// vMix식 입력 분류 색 (입력 창 왼쪽 위 색 탭). None = 분류 없음 (회색 "전체" 탭에서만 보임)
 	enum class ColorTag { None, Red, Green, Orange, Purple, Aqua, Blue };
 	static constexpr int kColorTagCount = 7;
@@ -70,7 +100,11 @@ public:
 	// 장면 소스: 프리뷰·프로그램·오버레이·썸네일이 그리는 대상 (빌린 포인터)
 	obs_source_t *source() const { return obs_scene_get_source(scene_); }
 	// 개별 녹화가 그리는 대상: 실시간 입력은 화면을 멈춰도(Live Pause) 계속 움직이는 장면, 나머지는 source()와 같다
-	obs_source_t *isoSource() const { return liveScene_ ? obs_scene_get_source(liveScene_) : source(); }
+	obs_source_t *isoSource() const { return isLive() ? rawSource() : source(); }
+	// 색 · 효과까지 하고 위치 · 레이어는 빼고 (Merge 전환)
+	obs_source_t *pictureSource() const { return pictureScene_ ? obs_scene_get_source(pictureScene_) : nullptr; }
+	// 색 · 키 · 위치를 바꾸기 전의 화면 (색 고르기 · 자동 맞춤 · 가상 입력)
+	obs_source_t *rawSource() const { return rawScene_ ? obs_scene_get_source(rawScene_) : source(); }
 	// 내용 소스: 설정·오디오·미디어 제어 대상 (빌린 포인터)
 	obs_source_t *content() const { return content_.Get(); }
 
@@ -81,6 +115,25 @@ public:
 	void resetSettings(obs_data_t *settings);
 	// 내용 소스의 속성 목록 (호출자가 obs_properties_destroy). 속성 창이 사용
 	obs_properties_t *properties() const;
+
+	// ---- 화면 처리 (vMix Input Settings, D-064). UI는 Studio의 set… 함수를 쓴다 ----
+	const Look &look() const { return look_; }
+	void setLook(const Look &look);
+	// Key/Fill: 이 입력의 밝기를 알파로 (nullptr = 끔)
+	Input *keyInput() const { return keyInput_; }
+	void setKeyInput(Input *input);
+	const Placement &position() const { return position_; }
+	void setPosition(const Placement &p);
+	const Layer &layer(int i) const { return layers_[size_t(i)]; }
+	// 서로 물리는 입력이면 false (그 레이어는 비운다)
+	bool setLayer(int i, const Layer &layer);
+	const InputOptions &options() const { return options_; }
+	void setOptions(const InputOptions &options);
+	// 가상 입력의 원본 (Kind::Virtual)
+	Input *virtualOf() const { return virtualOf_; }
+	bool setVirtualOf(Input *input);
+	// 다른 입력이 지워질 때: 레이어 · 키 · 원본에서 뗀다. 바뀌었으면 true
+	bool forgetInput(const Input *other);
 
 	// ---- 카메라 설정 (vMix Camera, D-062) ----
 	// 엔진 설정과 함께 저장하는 우리 설정 이름
@@ -194,7 +247,8 @@ public:
 
 private:
 	Input(int number, std::string name, Kind kind, obs_source_t *content);
-	void placeContent(obs_sceneitem_t *item);
+	void placeContent();
+	void applyDeinterlace();
 	void applyCamera(); // 우리 카메라 설정(인터레이스·오디오 장치)을 적용
 	slideshow::Show *show() const; // 슬라이드쇼가 아니면 nullptr
 	// 사용자 설정 ↔ 엔진(obs-browser) 설정. 유튜브 주소는 엔진 쪽에서 재생 페이지 주소로 바뀐다 (D-052).
@@ -220,9 +274,25 @@ private:
 	OBSSourceAutoRelease postFilter_; // 내용 소스 맨 뒤 쪽 (소유)
 	OBSSourceAutoRelease content_; // 생성 시 받은 참조 1개를 소유
 	obs_scene_t *scene_ = nullptr;  // 소유 (소멸자에서 obs_scene_release)
-	obs_sceneitem_t *item_ = nullptr; // 장면이 소유 (빌린 포인터)
-	obs_scene_t *liveScene_ = nullptr;        // 실시간 입력만: 멈춤 필터가 없는 같은 장면 (소유)
-	OBSSourceAutoRelease freeze_;             // 실시간 입력만: scene_에 붙인 멈춤 필터 (소유)
+	// 화면이 있는 입력: 내용 → rawScene_(화면에 맞춤) → pictureScene_(멈춤·색·효과 필터) → scene_(위치 + 레이어)
+	obs_sceneitem_t *item_ = nullptr; // rawScene_ 안의 내용 (장면이 소유)
+	obs_scene_t *rawScene_ = nullptr;     // 소유
+	obs_scene_t *pictureScene_ = nullptr; // 소유
+	obs_sceneitem_t *pictureItem_ = nullptr; // scene_ 안의 pictureScene_ (장면이 소유)
+	OBSSourceAutoRelease freeze_;         // 실시간 입력만: pictureScene_에 붙인 멈춤 필터 (소유)
+	OBSSourceAutoRelease delayFilter_;    // 화면 늦추기 (쓸 때만, 소유)
+	OBSSourceAutoRelease lookFilter_;     // pictureScene_에 붙인 화면 처리 필터 (소유)
+	struct LayerView {
+		OBSSourceAutoRelease view;
+		obs_sceneitem_t *item = nullptr; // scene_이 소유
+	};
+	std::array<LayerView, picture::kLayerCount> layerViews_;
+	std::array<Layer, picture::kLayerCount> layers_;
+	Look look_;
+	Placement position_;
+	InputOptions options_;
+	Input *keyInput_ = nullptr;
+	Input *virtualOf_ = nullptr;
 	std::unique_ptr<live::AudioFeed> audioFeed_; // 카메라 소리를 다른 장치에서 받을 때
 };
 

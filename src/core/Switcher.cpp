@@ -14,56 +14,75 @@ namespace {
 
 constexpr const char *kVideoStopSignal = "transition_video_stop";
 
-obs_source_t *createTransition(const char *id, const char *name)
-{
-	return obs_source_create_private(id, name, nullptr);
-}
-
-const char *lumaImageFor(Switcher::WipeStyle style)
-{
-	switch (style) {
-	case Switcher::WipeStyle::TopToBottom:
-		return "linear-v.png";
-	case Switcher::WipeStyle::Diagonal:
-		return "linear-topleft.png";
-	case Switcher::WipeStyle::Iris:
-		return "iris.png";
-	case Switcher::WipeStyle::LeftToRight:
-	default:
-		return "linear-h.png";
-	}
-}
-
 } // namespace
 
 Switcher::Switcher(MainThreadPoster post) : post_(std::move(post)), alive_(std::make_shared<int>(0))
 {
-	cut_ = createTransition("cut_transition", "goyo-cut");
-	fade_ = createTransition("fade_transition", "goyo-fade");
-	fadeBlack_ = createTransition("fade_to_color_transition", "goyo-fade-black");
-	wipe_ = createTransition("wipe_transition", "goyo-wipe");
-	setWipeStyle(wipeStyle_);
-
-	for (obs_source_t *tr : {cut_.Get(), fade_.Get(), fadeBlack_.Get(), wipe_.Get()}) {
-		if (tr)
-			signal_handler_connect(obs_source_get_signal_handler(tr), kVideoStopSignal,
-					       &Switcher::videoStopSignal, this);
-	}
-
-	current_ = fade_;
+	main_ = transitions::create("goyo-main");
+	listen(main_, true);
+	current_ = main_;
 	obs_set_output_source(0, current_);
 }
 
 Switcher::~Switcher()
 {
-	for (obs_source_t *tr : {cut_.Get(), fade_.Get(), fadeBlack_.Get(), wipe_.Get()}) {
-		if (tr)
-			signal_handler_disconnect(obs_source_get_signal_handler(tr), kVideoStopSignal,
-						  &Switcher::videoStopSignal, this);
-	}
+	listen(main_, false);
+	for (auto &s : stingerSources_)
+		listen(s, false);
 	alive_.reset();
 	obs_set_output_source(0, nullptr);
+	if (current_)
+		obs_transition_clear(current_);
+	transitions::setEffect(main_, Effect::Fade); // Merge가 잡고 있던 소스를 놓는다
 	current_ = nullptr;
+}
+
+void Switcher::listen(obs_source_t *transition, bool on)
+{
+	if (!transition)
+		return;
+	signal_handler_t *sh = obs_source_get_signal_handler(transition);
+	if (on)
+		signal_handler_connect(sh, kVideoStopSignal, &Switcher::videoStopSignal, this);
+	else
+		signal_handler_disconnect(sh, kVideoStopSignal, &Switcher::videoStopSignal, this);
+}
+
+bool Switcher::isEffectAvailable(Effect effect) const
+{
+	return !transitions::isStinger(effect) || stingerSources_[size_t(transitions::stingerIndex(effect))].Get();
+}
+
+void Switcher::setSlot(int i, const Slot &slot)
+{
+	slots_[size_t(i)] = slot;
+	notify();
+}
+
+void Switcher::setStinger(int i, const Stinger &stinger)
+{
+	if (stingers_[size_t(i)] == stinger)
+		return;
+	stingers_[size_t(i)] = stinger;
+	OBSSourceAutoRelease &src = stingerSources_[size_t(i)];
+	if (src && src == current_) {
+		if (isTransitioning())
+			restore(program_, preview_);
+		activate(main_);
+	}
+	listen(src, false);
+	src = nullptr;
+	if (stinger.file.empty())
+		return;
+	OBSDataAutoRelease s = obs_data_create();
+	obs_data_set_string(s, "path", stinger.file.c_str());
+	obs_data_set_int(s, "tp_type", 0); // 밀리초
+	obs_data_set_int(s, "transition_point", stinger.cutPointMs);
+	obs_data_set_bool(s, "preload", true);
+	src = obs_source_create_private("obs_stinger_transition", ("goyo-stinger-" + std::to_string(i + 1)).c_str(), s);
+	if (!src)
+		blog(LOG_WARNING, "[switcher] Stinger %d을 만들지 못함: %s", i + 1, stinger.file.c_str());
+	listen(src, true);
 }
 
 // 전환 종료 시그널은 그래픽 스레드에서 오므로 메인 스레드로 넘긴다
@@ -77,19 +96,63 @@ void Switcher::videoStopSignal(void *param, calldata_t *)
 	});
 }
 
-obs_source_t *Switcher::transitionFor(Effect effect) const
+namespace {
+
+// Merge에 넣을 화면 조각: 입력 본 화면 + 켜진 레이어
+void collect(const Input *in, bool isB, std::vector<transitions::MergeElement> &out)
 {
-	switch (effect) {
-	case Effect::Cut:
-		return cut_;
-	case Effect::Fade:
-		return fadeStyle_ == FadeStyle::ThroughBlack ? fadeBlack_.Get() : fade_.Get();
-	case Effect::Wipe:
-		return wipe_;
-	case Effect::Merge:
-	default:
-		return nullptr;
+	std::vector<std::pair<obs_source_t *, std::pair<Placement, Border>>> parts;
+	parts.push_back({in->pictureSource(), {in->position(), Border()}});
+	// 레이어는 그 입력의 완성된 화면. 위치 · 레이어를 쓰지 않는 입력이면 본 화면과 같은 조각으로 본다
+	const auto whole = [](const Input *x) {
+		bool plain = x->position().isDefault();
+		for (int i = 0; plain && i < picture::kLayerCount; ++i)
+			plain = !x->layer(i).input || !x->layer(i).on;
+		return plain && x->pictureSource() ? x->pictureSource() : x->source();
+	};
+	for (int i = 0; i < picture::kLayerCount; ++i) {
+		const Layer &l = in->layer(i);
+		if (l.input && l.on)
+			parts.push_back({whole(l.input), {l.place, l.border}});
 	}
+	for (auto &[source, look] : parts) {
+		if (!source)
+			continue;
+		if (isB) {
+			auto it = std::find_if(out.begin(), out.end(), [s = source](const auto &m) { return m.source == s && !m.inB; });
+			if (it != out.end()) {
+				transitions::MergeElement m = *it;
+				out.erase(it);
+				m.inB = true;
+				m.b = look.first;
+				m.borderB = look.second;
+				out.push_back(m); // 새 화면의 순서를 따른다
+				continue;
+			}
+		}
+		transitions::MergeElement m;
+		m.source = source;
+		(isB ? m.inB : m.inA) = true;
+		(isB ? m.b : m.a) = look.first;
+		(isB ? m.borderB : m.borderA) = look.second;
+		out.push_back(m);
+	}
+}
+
+} // namespace
+
+obs_source_t *Switcher::prepare(Effect effect, Input *to)
+{
+	if (transitions::isStinger(effect))
+		return stingerSources_[size_t(transitions::stingerIndex(effect))];
+	transitions::setEffect(main_, effect);
+	if (effect == Effect::Merge && program_ && to && !black_) {
+		std::vector<transitions::MergeElement> elements;
+		collect(program_, false, elements);
+		collect(to, true, elements);
+		transitions::setMerge(main_, std::move(elements));
+	}
+	return main_;
 }
 
 bool Switcher::activate(obs_source_t *transition)
@@ -109,11 +172,11 @@ bool Switcher::activate(obs_source_t *transition)
 	return true;
 }
 
-bool Switcher::startTransition(obs_source_t *transition, obs_source_t *target)
+bool Switcher::startTransition(obs_source_t *transition, obs_source_t *target, int ms)
 {
 	if (!activate(transition))
 		return false;
-	return obs_transition_start(transition, OBS_TRANSITION_MODE_AUTO, (uint32_t)durationMs_, target);
+	return obs_transition_start(transition, OBS_TRANSITION_MODE_AUTO, uint32_t(std::max(1, ms < 0 ? durationMs_ : ms)), target);
 }
 
 void Switcher::setPreview(Input *input)
@@ -128,6 +191,8 @@ void Switcher::forgetInput(Input *input)
 {
 	if (!input)
 		return;
+	if (input == program_ || input == pending_)
+		transitions::setEffect(main_, Effect::Fade);
 	if (preview_ == input)
 		preview_ = nullptr;
 	if (pending_ == input)
@@ -171,7 +236,7 @@ void Switcher::cut()
 	finishSwitch();
 }
 
-void Switcher::autoTransition(Effect effect)
+void Switcher::autoTransition(Effect effect, int ms)
 {
 	if (effect == Effect::Cut) {
 		cut();
@@ -180,27 +245,17 @@ void Switcher::autoTransition(Effect effect)
 	if (!isEffectAvailable(effect) || isTransitioning() || !preview_)
 		return;
 
-	if (!startTransition(transitionFor(effect), preview_->source())) {
+	if (!startTransition(prepare(effect, preview_), preview_->source(), ms)) {
 		blog(LOG_WARNING, "[switcher] 전환 시작 실패");
 		return;
 	}
-	blog(LOG_INFO, "[switcher] %s 전환 → '%s' (%d ms)", obs_source_get_id(current_), preview_->name().c_str(),
-	     durationMs_);
+	blog(LOG_INFO, "[switcher] %s 전환 → '%s' (%d ms)", transitions::label(effect), preview_->name().c_str(),
+	     ms < 0 ? durationMs_ : ms);
 
 	lastEffect_ = effect;
 	pending_ = preview_;
 	transitioning_ = true;
 	notify();
-}
-
-void Switcher::setWipeStyle(WipeStyle style)
-{
-	wipeStyle_ = style;
-	if (!wipe_)
-		return;
-	OBSDataAutoRelease settings = obs_data_create();
-	obs_data_set_string(settings, "luma_image", lumaImageFor(style));
-	obs_source_update(wipe_, settings);
 }
 
 void Switcher::setManualPosition(float t)
@@ -211,8 +266,10 @@ void Switcher::setManualPosition(float t)
 		if (transitioning_ || !preview_ || t <= 0.0f)
 			return;
 
-		// T-bar에는 CUT이 의미가 없으므로 마지막으로 쓴 효과(기본 FADE)를 쓴다
-		obs_source_t *tr = transitionFor(lastEffect_ == Effect::Cut ? Effect::Fade : lastEffect_);
+		// vMix처럼 첫 전환 단추의 효과를 쓴다
+		// Stinger는 손으로 움직일 수 없다
+		const Effect first = slots_[0].effect;
+		obs_source_t *tr = prepare(transitions::isStinger(first) ? Effect::Fade : first, preview_);
 		if (!tr || !activate(tr))
 			return;
 
@@ -254,7 +311,7 @@ void Switcher::toggleFadeToBlack()
 
 	if (!black_) {
 		beforeBlack_ = program_;
-		if (!startTransition(fade_, nullptr)) {
+		if (!startTransition(prepare(Effect::Fade, nullptr), nullptr, ftbMs_)) {
 			blog(LOG_WARNING, "[switcher] FTB 시작 실패");
 			return;
 		}
@@ -262,7 +319,7 @@ void Switcher::toggleFadeToBlack()
 		black_ = true;
 	} else {
 		obs_source_t *target = program_ ? program_->source() : nullptr;
-		if (!startTransition(fade_, target)) {
+		if (!startTransition(prepare(Effect::Fade, nullptr), target, ftbMs_)) {
 			blog(LOG_WARNING, "[switcher] FTB 복귀 실패");
 			return;
 		}
@@ -277,6 +334,7 @@ void Switcher::toggleFadeToBlack()
 void Switcher::onTransitionVideoStopped()
 {
 	blog(LOG_INFO, "[switcher] 전환 영상 종료 (black=%d)", black_ ? 1 : 0);
+	transitions::setEffect(main_, Effect::Fade); // Merge가 잡고 있던 소스를 놓는다
 	if (goingBlack_) {
 		goingBlack_ = false;
 		transitioning_ = false;
@@ -292,12 +350,20 @@ void Switcher::onTransitionVideoStopped()
 	finishSwitch();
 }
 
-void Switcher::sendToProgram(Input *input, Effect effect)
+void Switcher::quickPlay(Input *input)
+{
+	if (!input || input == preview_)
+		autoTransition(quick_.effect, quick_.ms);
+	else
+		sendToProgram(input, quick_.effect, quick_.ms);
+}
+
+void Switcher::sendToProgram(Input *input, Effect effect, int ms)
 {
 	if (!input || input == program_ || isTransitioning() || !current_)
 		return;
 	if (input == preview_) {
-		autoTransition(effect);
+		autoTransition(effect, ms);
 		return;
 	}
 	if (effect == Effect::Cut) {
@@ -308,11 +374,12 @@ void Switcher::sendToProgram(Input *input, Effect effect)
 		finishSwitch();
 		return;
 	}
-	if (!isEffectAvailable(effect) || !startTransition(transitionFor(effect), input->source())) {
+	if (!isEffectAvailable(effect) || !startTransition(prepare(effect, input), input->source(), ms)) {
 		blog(LOG_WARNING, "[switcher] 전환 시작 실패");
 		return;
 	}
-	blog(LOG_INFO, "[switcher] 입력 QUICK PLAY → '%s' (%d ms)", input->name().c_str(), durationMs_);
+	blog(LOG_INFO, "[switcher] 입력 → '%s' (%s, %d ms)", input->name().c_str(), transitions::label(effect),
+	     ms < 0 ? durationMs_ : ms);
 	lastEffect_ = effect;
 	pending_ = input;
 	keepPreview_ = true;

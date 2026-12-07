@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 가운데 전환 패널: 현재 시간, QUICK PLAY, CUT, FADE▼, MERGE▼, WIPE▼, FTB, 전환 시간, 번호 1~8, T-bar, ON AIR 송출 시간 (D-053)
+// 가운데 전환 패널: 현재 시간, QUICK PLAY, CUT, 전환 단추 4개(효과·시간을 고르는 ▾), FTB, 번호 1~8, T-bar, ON AIR 송출 시간 (D-053)
 #pragma once
 
 #include "core/Switcher.h"
@@ -8,7 +8,6 @@
 
 #include <array>
 
-class QComboBox;
 class QFrame;
 class QLabel;
 class QPushButton;
@@ -34,6 +33,11 @@ public:
 
 private:
 	QToolButton *splitButton(const QString &text);
+	void showSlotMenu(int slot); // vMix 전환 단추의 ▾: 효과 목록 + 시간
+signals:
+	void edited(); // 전환 단추 설정이 바뀜
+
+private:
 	// 빨간 테두리 상자 + 둥근 이름표 + 큰 시간 (현재 시간, ON AIR 공통 모양)
 	QFrame *clockBox(const QString &objectName, QLabel *&pill, QLabel *&time, int height);
 	void tickClocks();
@@ -41,11 +45,8 @@ private:
 	core::Studio &studio_;
 	QPushButton *quickPlay_ = nullptr;
 	QPushButton *cut_ = nullptr;
-	QToolButton *fade_ = nullptr;
-	QToolButton *merge_ = nullptr;
-	QToolButton *wipe_ = nullptr;
+	std::array<QToolButton *, core::Switcher::kSlotCount> slots_{};
 	QPushButton *ftb_ = nullptr;
-	QComboBox *duration_ = nullptr;
 	std::array<QPushButton *, 8> numbers_{};
 	QSlider *tbar_ = nullptr;
 	QLabel *nowTime_ = nullptr;
@@ -54,7 +55,6 @@ private:
 	QLabel *onAirTime_ = nullptr;
 	bool onAir_ = false;
 	int64_t onAirSinceNs_ = 0;
-	core::Switcher::Effect quickEffect_ = core::Switcher::Effect::Fade; // QUICK PLAY가 쓸 효과
 };
 
 } // namespace goyo::ui

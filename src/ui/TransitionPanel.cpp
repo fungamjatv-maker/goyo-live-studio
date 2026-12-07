@@ -4,10 +4,8 @@
 #include "core/Input.h"
 #include "core/Studio.h"
 
-#include <QActionGroup>
 
 #include <algorithm>
-#include <QComboBox>
 #include <QDateTime>
 #include <QFrame>
 #include <QLabel>
@@ -15,9 +13,11 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QSlider>
+#include <QSpinBox>
 #include <QStyle>
 #include <QTimer>
 #include <QToolButton>
+#include <QWidgetAction>
 #include <QVBoxLayout>
 
 #include <util/platform.h>
@@ -27,7 +27,6 @@ namespace goyo::ui {
 namespace {
 
 constexpr int kTBarPrecision = 1024;
-constexpr int kDurations[] = {100, 200, 300, 500, 750, 1000, 1500, 2000, 3000};
 
 using Switcher = core::Switcher;
 
@@ -45,8 +44,6 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 	layout->setContentsMargins(0, 0, 0, 0);
 	layout->setSpacing(4);
 
-	Switcher &sw = studio_.switcher();
-
 	// ---- 현재 시간 (맨 위, 모니터 제목 줄 높이부터 시작) ----
 	{
 		QLabel *pill = nullptr;
@@ -55,10 +52,9 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 		nowTime_->setToolTip(QStringLiteral("Current time of this computer"));
 	}
 
-	// QUICK PLAY: 마지막으로 고른 효과(FADE/WIPE)로 자동 전환
 	quickPlay_ = new QPushButton(QStringLiteral("Quick Play"), this);
 	quickPlay_->setProperty("role", "transition");
-	quickPlay_->setToolTip(QStringLiteral("Transition with the last used effect"));
+	quickPlay_->setToolTip(QStringLiteral("Transition Preview to Output with the QuickPlay effect (Settings > Options)"));
 	layout->addWidget(quickPlay_);
 
 	cut_ = new QPushButton(QStringLiteral("Cut"), this);
@@ -66,69 +62,22 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 	cut_->setToolTip(QStringLiteral("Cut Preview to Output"));
 	layout->addWidget(cut_);
 
-	// FADE ▼
-	fade_ = splitButton(QStringLiteral("Fade"));
-	{
-		auto *menu = new QMenu(fade_);
-		auto *group = new QActionGroup(menu);
-		auto *cross = menu->addAction(QStringLiteral("Cross Fade"));
-		auto *black = menu->addAction(QStringLiteral("Fade through Black"));
-		for (QAction *a : {cross, black}) {
-			a->setCheckable(true);
-			group->addAction(a);
-		}
-		cross->setChecked(true);
-		connect(cross, &QAction::triggered, this, [this]() {
-			studio_.switcher().setFadeStyle(Switcher::FadeStyle::CrossFade);
-		});
-		connect(black, &QAction::triggered, this, [this]() {
-			studio_.switcher().setFadeStyle(Switcher::FadeStyle::ThroughBlack);
-		});
-		fade_->setMenu(menu);
+	for (int i = 0; i < Switcher::kSlotCount; ++i) {
+		QToolButton *b = splitButton(QString());
+		b->setToolTip(QStringLiteral("Transition %1. Click the arrow to change the effect and duration").arg(i + 1));
+		auto *menu = new QMenu(b);
+		b->setMenu(menu);
+		connect(menu, &QMenu::aboutToShow, this, [this, i]() { showSlotMenu(i); });
+		connect(b, &QToolButton::clicked, this, [this, i]() { studio_.switcher().runSlot(i); });
+		layout->addWidget(b);
+		slots_[size_t(i)] = b;
 	}
-	layout->addWidget(fade_);
-
-	// MERGE ▼ (이후 단계)
-	merge_ = splitButton(QStringLiteral("Merge"));
-	merge_->setEnabled(false);
-	merge_->setToolTip(QStringLiteral("Merge (not available yet)"));
-	layout->addWidget(merge_);
-
-	// WIPE ▼
-	wipe_ = splitButton(QStringLiteral("Wipe"));
-	{
-		auto *menu = new QMenu(wipe_);
-		auto *group = new QActionGroup(menu);
-		const std::pair<QString, Switcher::WipeStyle> styles[] = {
-			{QStringLiteral("Left to Right"), Switcher::WipeStyle::LeftToRight},
-			{QStringLiteral("Top to Bottom"), Switcher::WipeStyle::TopToBottom},
-			{QStringLiteral("Diagonal"), Switcher::WipeStyle::Diagonal},
-			{QStringLiteral("Iris"), Switcher::WipeStyle::Iris},
-		};
-		for (const auto &[label, style] : styles) {
-			QAction *a = menu->addAction(label);
-			a->setCheckable(true);
-			a->setChecked(style == sw.wipeStyle());
-			group->addAction(a);
-			const Switcher::WipeStyle s = style;
-			connect(a, &QAction::triggered, this, [this, s]() { studio_.switcher().setWipeStyle(s); });
-		}
-		wipe_->setMenu(menu);
-	}
-	layout->addWidget(wipe_);
 
 	ftb_ = new QPushButton(QStringLiteral("FTB"), this);
 	ftb_->setObjectName(QStringLiteral("FTB"));
 	ftb_->setProperty("role", "transition");
 	ftb_->setToolTip(QStringLiteral("Fade To Black. Click again to return"));
 	layout->addWidget(ftb_);
-
-	duration_ = new QComboBox(this);
-	for (int ms : kDurations)
-		duration_->addItem(QStringLiteral("%1 ms").arg(ms), ms);
-	duration_->setCurrentIndex(duration_->findData(sw.durationMs()));
-	duration_->setToolTip(QStringLiteral("Duration"));
-	layout->addWidget(duration_);
 
 	layout->addSpacing(4);
 
@@ -173,23 +122,12 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 
 	// ---- 동작 연결 ----
 	connect(quickPlay_, &QPushButton::clicked, this, [this]() {
-		studio_.switcher().autoTransition(quickEffect_);
+		studio_.switcher().quickPlay();
 	});
 	connect(cut_, &QPushButton::clicked, this, [this]() { studio_.switcher().cut(); });
-	connect(fade_, &QToolButton::clicked, this, [this]() {
-		quickEffect_ = Switcher::Effect::Fade;
-		studio_.switcher().autoTransition(Switcher::Effect::Fade);
-	});
-	connect(wipe_, &QToolButton::clicked, this, [this]() {
-		quickEffect_ = Switcher::Effect::Wipe;
-		studio_.switcher().autoTransition(Switcher::Effect::Wipe);
-	});
 	connect(ftb_, &QPushButton::clicked, this, [this]() {
 		studio_.switcher().toggleFadeToBlack();
 	});
-	connect(duration_, &QComboBox::currentIndexChanged, this,
-		[this](int) { studio_.switcher().setDurationMs(duration_->currentData().toInt()); });
-
 	connect(tbar_, &QSlider::valueChanged, this, [this](int v) {
 		studio_.switcher().setManualPosition(float(v) / float(kTBarPrecision));
 	});
@@ -217,6 +155,42 @@ QToolButton *TransitionPanel::splitButton(const QString &text)
 	return b;
 }
 
+void TransitionPanel::showSlotMenu(int slot)
+{
+	QMenu *menu = slots_[size_t(slot)]->menu();
+	menu->clear();
+	const Switcher::Slot now = studio_.switcher().slot(slot);
+	for (core::TransitionEffect e : core::transitions::menu(true, false)) {
+		QAction *a = menu->addAction(QString::fromUtf8(core::transitions::label(e)));
+		a->setCheckable(true);
+		a->setChecked(e == now.effect);
+		connect(a, &QAction::triggered, this, [this, slot, e]() {
+			studio_.switcher().setSlot(slot, {e, studio_.switcher().slot(slot).ms});
+			emit edited();
+		});
+	}
+	menu->addSeparator();
+	auto *box = new QWidget(menu);
+	auto *v = new QVBoxLayout(box);
+	v->setContentsMargins(10, 4, 10, 6);
+	v->setSpacing(4);
+	auto *label = new QLabel(QStringLiteral("<b>Duration Milliseconds</b>"), box);
+	v->addWidget(label);
+	auto *ms = new QSpinBox(box);
+	ms->setRange(1, 60000);
+	ms->setSingleStep(100);
+	ms->setValue(now.ms);
+	ms->setObjectName(QStringLiteral("SlotDuration"));
+	v->addWidget(ms);
+	connect(ms, &QSpinBox::valueChanged, this, [this, slot](int value) {
+		studio_.switcher().setSlot(slot, {studio_.switcher().slot(slot).effect, value});
+		emit edited();
+	});
+	auto *wa = new QWidgetAction(menu);
+	wa->setDefaultWidget(box);
+	menu->addAction(wa);
+}
+
 void TransitionPanel::refresh()
 {
 	Switcher &s = studio_.switcher();
@@ -225,8 +199,12 @@ void TransitionPanel::refresh()
 
 	quickPlay_->setEnabled(!busy && hasPreview);
 	cut_->setEnabled(!busy && hasPreview);
-	fade_->setEnabled(!busy && hasPreview);
-	wipe_->setEnabled(!busy && hasPreview);
+	for (int i = 0; i < Switcher::kSlotCount; ++i) {
+		const auto effect = s.slot(i).effect;
+		slots_[size_t(i)]->setText(QString::fromUtf8(core::transitions::label(effect)));
+		// 효과를 못 쓰는 Stinger여도 ▾는 열 수 있어야 하므로 단추는 끄지 않는다
+		slots_[size_t(i)]->setProperty("dim", busy || !hasPreview || !s.isEffectAvailable(effect));
+	}
 	ftb_->setEnabled(!busy || s.isBlack());
 	// 체크 버튼 대신 속성으로 상태 표시 (상태의 원본은 Switcher)
 	const bool black = s.isBlack();

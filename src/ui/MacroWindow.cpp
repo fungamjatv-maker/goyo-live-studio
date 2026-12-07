@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ui/MacroWindow.h"
 
+#include "ui/VmixWidgets.h"
+
 #include "core/Input.h"
 #include "core/Studio.h"
 #include "ui/Theme.h"
@@ -435,10 +437,7 @@ void MacroWindow::rebuildSteps()
 			break;
 		case Macros::Value::Effect: {
 			auto *effect = new QComboBox(steps_);
-			effect->addItem(QStringLiteral("CUT"), int(Effect::Cut));
-			effect->addItem(QStringLiteral("FADE"), int(Effect::Fade));
-			effect->addItem(QStringLiteral("WIPE"), int(Effect::Wipe));
-			effect->setCurrentIndex(std::max(0, effect->findData(s.value)));
+			fillEffects(effect, core::transitions::fromInt(s.value), true, true);
 			connect(effect, &QComboBox::currentIndexChanged, this, [edit, r, effect](int) {
 				const int v = effect->currentData().toInt();
 				edit(r, [v](Macros::Step &st) { st.value = v; }, false);

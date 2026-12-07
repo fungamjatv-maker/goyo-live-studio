@@ -542,7 +542,7 @@ void MonitorPanel::showBrowserMenu(const QPoint &globalPos)
 	});
 	menu.addAction(QStringLiteral("Reload"), this, [in]() { in->reloadPage(); });
 	menu.addSeparator();
-	menu.addAction(QStringLiteral("Properties (change URL)"), this, [this, in]() { emit settingsRequested(in); });
+	menu.addAction(QStringLiteral("Properties (change URL)"), this, [this, in]() { emit changeRequested(in); });
 	menu.exec(globalPos);
 }
 

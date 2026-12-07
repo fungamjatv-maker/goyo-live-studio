@@ -122,7 +122,10 @@ void VideoMonitor::draw(void *param, uint32_t cx, uint32_t cy)
 	gs_viewport_push();
 	gs_projection_push();
 
-	gs_ortho(0.0f, float(ovi.base_width), 0.0f, float(ovi.base_height), -100.0f, 100.0f);
+	const float zoom = self->viewZoom_;
+	const float W = float(ovi.base_width), H = float(ovi.base_height);
+	const float mx = (W / zoom - W) / 2.0f, my = (H / zoom - H) / 2.0f;
+	gs_ortho(-mx, W + mx, -my, H + my, -100.0f, 100.0f);
 	gs_set_viewport(x, y, vcx, vcy);
 
 	if (self->mode_ == Mode::ProgramOutput) {
@@ -139,7 +142,16 @@ void VideoMonitor::draw(void *param, uint32_t cx, uint32_t cy)
 	gs_load_vertexbuffer(nullptr);
 
 	if (self->safeAreas_)
-		self->drawSafeAreas(float(ovi.base_width), float(ovi.base_height));
+		self->drawSafeAreas(W, H);
+	std::optional<Placement> outline;
+	{
+		std::lock_guard lock(self->sourceMutex_);
+		outline = self->outline_;
+	}
+	if (outline)
+		self->drawOutline(*outline, W, H, zoom);
+	if (zoom < 1.0f)
+		self->drawOutline(Placement(), W, H, zoom); // 화면 경계
 
 	gs_projection_pop();
 	gs_viewport_pop();
@@ -169,6 +181,51 @@ void VideoMonitor::drawSafeAreas(float baseCX, float baseCY)
 		rect(kActionSafe);
 		rect(kGraphicsSafe);
 	}
+}
+
+void VideoMonitor::setOutline(const Placement *place)
+{
+	std::lock_guard lock(sourceMutex_);
+	outline_ = place ? std::optional<Placement>(*place) : std::nullopt;
+}
+
+bool VideoMonitor::toCanvas(double px, double py, uint32_t cx, uint32_t cy, double &x, double &y) const
+{
+	obs_video_info ovi;
+	mapToCanvas(px, py, cx, cy, x, y);
+	if (!obs_get_video_info(&ovi))
+		return false;
+	const double w = ovi.base_width, h = ovi.base_height, zoom = viewZoom_;
+	x = (x - w / 2) / zoom + w / 2;
+	y = (y - h / 2) / zoom + h / 2;
+	return x >= 0 && y >= 0 && x <= w && y <= h;
+}
+
+void VideoMonitor::drawOutline(const Placement &p, float W, float H, float zoom)
+{
+	gs_effect_t *solid = obs_get_base_effect(OBS_EFFECT_SOLID);
+	struct vec4 color;
+	vec4_set(&color, 0.1f, 1.0f, 0.2f, 1.0f);
+	gs_effect_set_vec4(gs_effect_get_param_by_name(solid, "color"), &color);
+	const float zx = p.zoom * p.zoomX, zy = p.zoom * p.zoomY;
+	const float l = (p.crop[0] - 0.5f) * W * zx, t = (p.crop[1] - 0.5f) * H * zy;
+	const float r = (p.crop[2] - 0.5f) * W * zx, b = (p.crop[3] - 0.5f) * H * zy;
+	const float th = 5.0f / zoom;
+	gs_matrix_push();
+	gs_matrix_translate3f(W / 2 * (1 + p.panX), H / 2 * (1 - p.panY), 0);
+	gs_matrix_rotaa4f(0, 0, 1, p.rotate * 3.14159265f / 180.0f);
+	while (gs_effect_loop(solid, "Solid")) {
+		const float boxes[4][4] = {{l, t, r - l, th}, {l, b - th, r - l, th}, {l, t, th, b - t}, {r - th, t, th, b - t}};
+		for (const auto &q : boxes) {
+			if (q[2] < 1 || q[3] < 1)
+				continue;
+			gs_matrix_push();
+			gs_matrix_translate3f(q[0], q[1], 0);
+			gs_draw_sprite(nullptr, 0, uint32_t(q[2]), uint32_t(q[3]));
+			gs_matrix_pop();
+		}
+	}
+	gs_matrix_pop();
 }
 
 } // namespace goyo::core

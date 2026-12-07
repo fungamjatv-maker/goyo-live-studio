@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "core/Triggers.h"
+
+#include "core/Input.h"
+#include "core/Studio.h"
+
+#include <algorithm>
+
+namespace goyo::core {
+
+namespace {
+constexpr const char *kLabels[Triggers::kEventCount] = {"OnTransitionIn", "OnTransitionOut", "OnOverlayIn",
+							"OnOverlayOut",	  "OnCompletion",    "OnPlaybackTime",
+							"OnPlaybackRemaining"};
+
+// 자동 재생 · 일시정지 대상: 영상 · 오디오 파일 (스트림과 슬라이드는 아님)
+bool isFile(const Input *in)
+{
+	return in->kind() == Input::Kind::Media && in->canLoop();
+}
+} // namespace
+
+const char *Triggers::eventLabel(Event e)
+{
+	return kLabels[int(e)];
+}
+
+bool Triggers::eventFromLabel(const std::string &label, Event &e)
+{
+	for (int i = 0; i < kEventCount; ++i)
+		if (label == kLabels[i]) {
+			e = Event(i);
+			return true;
+		}
+	return false;
+}
+
+const std::vector<Triggers::Trigger> &Triggers::of(const Input *input) const
+{
+	static const std::vector<Trigger> none;
+	auto it = triggers_.find(input);
+	return it == triggers_.end() ? none : it->second;
+}
+
+void Triggers::set(const Input *input, std::vector<Trigger> triggers)
+{
+	if (triggers.empty())
+		triggers_.erase(input);
+	else
+		triggers_[input] = std::move(triggers);
+}
+
+void Triggers::forgetInput(const Input *input)
+{
+	triggers_.erase(input);
+	states_.erase(input);
+	for (auto &[in, list] : triggers_)
+		for (Trigger &t : list)
+			if (t.step.input == input)
+				t.step.input = nullptr;
+	if (active_ == input)
+		active_ = nullptr;
+	if (started_ == input)
+		started_ = nullptr;
+	std::erase(overlays_, input);
+}
+
+void Triggers::clear()
+{
+	triggers_.clear();
+	states_.clear();
+	active_ = started_ = nullptr;
+	overlays_.clear();
+}
+
+void Triggers::fire(Input *input, Event event)
+{
+	auto it = triggers_.find(input);
+	if (it == triggers_.end())
+		return;
+	for (const Trigger &t : std::vector<Trigger>(it->second)) {
+		if (t.event != event)
+			continue;
+		std::vector<Macros::Step> steps;
+		if (t.delayMs > 0)
+			steps.push_back({Macros::Action::Wait, nullptr, t.delayMs});
+		steps.push_back(t.step);
+		studio_.macros().runSteps(std::to_string(input->number()) + " " + eventLabel(event), std::move(steps));
+	}
+}
+
+void Triggers::activated(Input *in)
+{
+	if (!isFile(in))
+		return;
+	State &s = states_[in];
+	const InputOptions &o = in->options();
+	if (o.autoRestart || (o.autoPlay && (s.primed || in->isMediaEnded()))) {
+		in->setPaused(false);
+		in->restart();
+		if (!o.autoPlay)
+			in->setPaused(true);
+	} else if (o.autoPlay && in->isPaused()) {
+		in->setPaused(false);
+	}
+	s.primed = false;
+	s.ended = false;
+}
+
+void Triggers::deactivated(Input *in)
+{
+	if (isFile(in) && in->options().autoPause && !in->isMediaEnded())
+		in->setPaused(true);
+}
+
+void Triggers::tick()
+{
+	Switcher &sw = studio_.switcher();
+	// 전환이 시작되면 바로 새 입력이 올라간 것으로 본다. 내려가는 것은 전환이 끝난 뒤
+	Input *now = sw.incoming() ? sw.incoming() : sw.program();
+	std::vector<Input *> overlays;
+	for (int i = 0; i < Overlays::kCount; ++i)
+		if (Input *in = studio_.overlays().input(i))
+			if (std::find(overlays.begin(), overlays.end(), in) == overlays.end())
+				overlays.push_back(in);
+	const auto onAir = [&](Input *in) {
+		return in == now || in == sw.program() || std::find(overlays.begin(), overlays.end(), in) != overlays.end();
+	};
+
+	// 처음 추가한 영상은 첫 화면에서 멈춰 기다린다 (vMix)
+	for (const auto &p : studio_.inputs()) {
+		Input *in = p.get();
+		if (!isFile(in))
+			continue;
+		const bool fresh = !states_.count(in);
+		State &s = states_[in];
+		if (fresh)
+			s.time = -1;
+		if (s.time == -1 && !s.primed) {
+			if (onAir(in) || !in->options().autoPlay) {
+				s.time = 0;
+			} else if (in->mediaTimeMs() > 0 && !in->isPaused()) {
+				in->setPaused(true);
+				s.primed = true;
+				s.time = 0;
+			}
+			continue;
+		}
+		const int64_t time = in->mediaTimeMs(), duration = in->mediaDurationMs();
+		const bool ended = in->isMediaEnded();
+		if (!triggers_.empty()) {
+			for (const Trigger &t : std::vector<Trigger>(of(in))) {
+				const int64_t at = t.event == Event::PlaybackTime ? t.timeMs : duration - t.timeMs;
+				if (!needsTime(t.event) || duration <= 0 || !(s.time < at && time >= at) || in->isPaused())
+					continue;
+				std::vector<Macros::Step> steps;
+				if (t.delayMs > 0)
+					steps.push_back({Macros::Action::Wait, nullptr, t.delayMs});
+				steps.push_back(t.step);
+				studio_.macros().runSteps(std::to_string(in->number()) + " " + eventLabel(t.event), std::move(steps));
+			}
+		}
+		if (ended && !s.ended)
+			fire(in, Event::Completion);
+		s.ended = ended;
+		s.time = time;
+	}
+
+	const auto wasOn = [&](Input *in) {
+		return in == active_ || std::find(overlays_.begin(), overlays_.end(), in) != overlays_.end();
+	};
+	if (now != active_) {
+		Input *old = active_;
+		// 내려가는 입력은 전환이 끝날 때까지 기다린다
+		if (!old || !sw.isTransitioning() || sw.program() != old) {
+			active_ = now;
+			if (now) {
+				if (started_ != now) {
+					activated(now);
+					fire(now, Event::TransitionIn);
+				}
+			}
+			started_ = nullptr;
+			if (old) {
+				if (!onAir(old))
+					deactivated(old);
+				fire(old, Event::TransitionOut);
+			}
+		} else if (now && started_ != now) {
+			started_ = now;
+			activated(now);
+			fire(now, Event::TransitionIn);
+		}
+	}
+	if (overlays != overlays_) {
+		const std::vector<Input *> before = overlays_;
+		for (Input *in : overlays)
+			if (std::find(before.begin(), before.end(), in) == before.end()) {
+				if (!wasOn(in))
+					activated(in);
+				fire(in, Event::OverlayIn);
+			}
+		overlays_ = overlays;
+		for (Input *in : before)
+			if (std::find(overlays.begin(), overlays.end(), in) == overlays.end()) {
+				if (!onAir(in))
+					deactivated(in);
+				fire(in, Event::OverlayOut);
+			}
+	}
+}
+
+} // namespace goyo::core

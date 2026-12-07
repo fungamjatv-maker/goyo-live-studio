@@ -60,6 +60,7 @@ signals:
 	void addRequested(const QPoint &globalPos);
 	void filesDropped(const QStringList &paths);
 	void settingsRequested(core::Input *input);
+	void changeRequested(core::Input *input); // 종류별 설정 창 (제목 편집 · 슬라이드쇼 · 주소)
 	void removeRequested(core::Input *input);
 	void renameRequested(core::Input *input);
 	void reloadSlidesRequested(core::Input *input);

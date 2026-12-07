@@ -3,6 +3,7 @@
 #include "core/Logging.h"
 #include "core/ObsCore.h"
 #include "ui/MainWindow.h"
+#include "ui/PictureTest.h"
 #include "ui/Theme.h"
 
 #include <QApplication>
@@ -64,7 +65,7 @@ int main(int argc, char *argv[])
 		for (int i = 1; i < args.size(); ++i) {
 			if (args[i].startsWith(QLatin1String("--soak-")) || args[i] == QLatin1String("--record-for") ||
 			    args[i] == QLatin1String("--external-test") || args[i] == QLatin1String("--title-editor-test") ||
-			    args[i] == QLatin1String("--playlist-test") || args[i] == QLatin1String("--add-input-test") || args[i] == QLatin1String("--macro-test") ||
+			    args[i] == QLatin1String("--playlist-test") || args[i] == QLatin1String("--add-input-test") || args[i] == QLatin1String("--picture-test") || args[i] == QLatin1String("--show") || args[i] == QLatin1String("--macro-test") ||
 			    args[i] == QLatin1String("--bus-test") || args[i] == QLatin1String("--bus-out-test") ||
 			    args[i] == QLatin1String("--bus-fade-test") || args[i] == QLatin1String("--headphone-test") ||
 			    args[i] == QLatin1String("--window-rect") || args[i] == QLatin1String("--update-test") ||
@@ -129,6 +130,12 @@ int main(int argc, char *argv[])
 		// --camera-test: 가짜 카메라로 카메라 설정 칸·오디오 장치·화면 일시정지를 시험한다. 결과는 로그와 임시 폴더 goyo-camera-test
 		if (args.contains(QStringLiteral("--camera-test")))
 			QTimer::singleShot(2000, &window, [&window]() { window.runCameraTest(); });
+		// --picture-test <폴더>: 색·키·효과·위치·레이어·전환·오버레이를 픽셀로 시험하고 종료 (실패하면 종료 코드 1)
+		if (const int idx = args.indexOf(QStringLiteral("--picture-test")); idx > 0 && idx + 1 < args.size())
+			QTimer::singleShot(2000, &window, [&window, path = args[idx + 1]]() { goyo::ui::runPictureTest(window.studioForTest(), path); });
+		// --show <창>: 화면 확인용으로 창을 연다 (예: input:1:3 = 1번 입력 설정의 네 번째 탭)
+		if (const int idx = args.indexOf(QStringLiteral("--show")); idx > 0 && idx + 1 < args.size())
+			QTimer::singleShot(2500, &window, [&window, what = args[idx + 1]]() { window.showForTest(what); });
 		// --add-input-test <발표 파일>: 입력 선택 창의 모든 항목을 그림으로 저장(임시 폴더 goyo-add-input-test)하고, PowerPoint·사진 입력을
 		// 만들어 슬라이드를 넘겨 본다. 결과는 로그에 남기고 앱은 켜 둔다
 		if (const int idx = args.indexOf(QStringLiteral("--add-input-test")); idx > 0 && idx + 1 < args.size())

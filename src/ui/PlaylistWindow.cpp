@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ui/PlaylistWindow.h"
 
+#include "ui/VmixWidgets.h"
+
 #include "core/Input.h"
 #include "core/Studio.h"
 #include "ui/Theme.h"
@@ -254,12 +256,7 @@ void PlaylistWindow::rebuildTable()
 		table_->setCellWidget(r, ColUntilEnd, cell);
 
 		auto *effect = new QComboBox(table_);
-		effect->addItem(QStringLiteral("CUT"), int(Effect::Cut));
-		effect->addItem(QStringLiteral("FADE"), int(Effect::Fade));
-		if (core::Switcher::isEffectAvailable(Effect::Merge))
-			effect->addItem(QStringLiteral("MERGE"), int(Effect::Merge));
-		effect->addItem(QStringLiteral("WIPE"), int(Effect::Wipe));
-		effect->setCurrentIndex(std::max(0, effect->findData(int(e.effect))));
+		fillEffects(effect, e.effect, true, true);
 		connect(effect, &QComboBox::currentIndexChanged, this, [this, r, effect](int) {
 			if (building_)
 				return;

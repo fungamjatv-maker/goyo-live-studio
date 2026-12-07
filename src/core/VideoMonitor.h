@@ -3,11 +3,14 @@
 // UI는 네이티브 창 핸들(macOS: NSView*, Windows: HWND)만 넘기고 libobs는 직접 다루지 않는다.
 #pragma once
 
+#include "core/Picture.h"
+
 #include <obs.hpp>
 
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 
 namespace goyo::core {
 
@@ -40,10 +43,16 @@ public:
 	// 화면 안의 픽셀 위치(px,py; 화면 크기 cx×cy)를 캔버스 좌표로 바꾼다.
 	// 그림이 그려진 영역 밖이면 false (웹 브라우저 입력 조작용, D-051)
 	static bool mapToCanvas(double px, double py, uint32_t cx, uint32_t cy, double &x, double &y);
+	// 입력 설정 창: 고른 레이어의 테두리 (nullptr = 없음)와 보기 배율 (1 = 화면 전체, 작으면 화면 밖도 보임)
+	void setOutline(const Placement *place);
+	void setViewZoom(float zoom) { viewZoom_ = zoom; }
+	// mapToCanvas와 같지만 보기 배율을 따르고, 화면 밖이어도 좌표를 준다 (돌려주는 값 = 화면 안인지)
+	bool toCanvas(double px, double py, uint32_t cx, uint32_t cy, double &x, double &y) const;
 
 private:
 	static void draw(void *param, uint32_t cx, uint32_t cy);
 	void drawSafeAreas(float baseCX, float baseCY);
+	void drawOutline(const Placement &p, float baseCX, float baseCY, float zoom);
 
 	Mode mode_;
 	obs_display_t *display_ = nullptr;
@@ -51,6 +60,8 @@ private:
 	std::mutex sourceMutex_; // 렌더 스레드와 메인 스레드가 함께 접근
 	OBSSource source_;
 	std::atomic<bool> safeAreas_{false};
+	std::atomic<float> viewZoom_{1.0f};
+	std::optional<Placement> outline_; // sourceMutex_
 };
 
 } // namespace goyo::core

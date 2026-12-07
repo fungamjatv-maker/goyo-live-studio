@@ -5,11 +5,14 @@
 #pragma once
 
 #include "core/MainThread.h"
+#include "core/Transitions.h"
 
 #include <obs.hpp>
 
+#include <array>
 #include <functional>
 #include <memory>
+#include <string>
 
 namespace goyo::core {
 
@@ -17,9 +20,19 @@ class Input;
 
 class Switcher {
 public:
-	enum class Effect { Cut, Fade, Merge, Wipe };
-	enum class FadeStyle { CrossFade, ThroughBlack };
-	enum class WipeStyle { LeftToRight, TopToBottom, Diagonal, Iris };
+	using Effect = TransitionEffect;
+	// vMix 전환 단추 4개: 효과와 시간
+	struct Slot {
+		Effect effect = Effect::Fade;
+		int ms = 500;
+	};
+	static constexpr int kSlotCount = 4;
+	// vMix Stinger: 영상 파일과, 화면이 바뀌는 때 (밀리초)
+	struct Stinger {
+		std::string file;
+		int cutPointMs = 0;
+		bool operator==(const Stinger &) const = default;
+	};
 
 	explicit Switcher(MainThreadPoster post);
 	~Switcher();
@@ -27,8 +40,8 @@ public:
 	Switcher(const Switcher &) = delete;
 	Switcher &operator=(const Switcher &) = delete;
 
-	// 효과 사용 가능 여부 (MERGE는 아직 미구현)
-	static bool isEffectAvailable(Effect effect) { return effect != Effect::Merge; }
+	// 효과 사용 가능 여부 (Stinger는 파일을 정해야 쓸 수 있다)
+	bool isEffectAvailable(Effect effect) const;
 
 	void setPreview(Input *input);
 	Input *preview() const { return preview_; }
@@ -39,20 +52,31 @@ public:
 	void restore(Input *program, Input *preview);
 
 	void cut();
-	void autoTransition(Effect effect);
+	// ms: 전환 시간 (음수 = durationMs)
+	void autoTransition(Effect effect, int ms = -1);
+	// 전환 단추 1~4
+	const Slot &slot(int i) const { return slots_[size_t(i)]; }
+	void setSlot(int i, const Slot &slot);
+	void runSlot(int i) { autoTransition(slot(i).effect, slot(i).ms); }
+	const Stinger &stinger(int i) const { return stingers_[size_t(i)]; }
+	void setStinger(int i, const Stinger &stinger);
 	// vMix 입력 버튼의 Cut / Quick Play: 프리뷰를 거치지 않고 이 입력을 바로 프로그램으로 보낸다.
 	// 프리뷰는 그대로 둔다 (이 입력이 프리뷰였다면 일반 전환과 같이 프리뷰·프로그램을 바꾼다)
-	void sendToProgram(Input *input, Effect effect);
+	void sendToProgram(Input *input, Effect effect, int ms = -1);
+	// Quick Play: 프리뷰(또는 이 입력)를 정해 둔 효과와 시간으로 보낸다 (vMix Options > QuickPlay Transition)
+	void quickPlay(Input *input = nullptr);
+	const Slot &quickSlot() const { return quick_; }
+	void setQuickSlot(const Slot &slot) { quick_ = slot; }
+	void setFadeToBlackMs(int ms) { ftbMs_ = ms; }
+	int fadeToBlackMs() const { return ftbMs_; }
 	// 마지막으로 쓴 자동 전환 효과 (QUICK PLAY·입력별 AUTO가 사용)
 	Effect lastEffect() const { return lastEffect_; }
+	// 전환이 끝나면 프로그램이 될 입력 (전환 중이 아니면 nullptr)
+	Input *incoming() const { return isTransitioning() ? pending_ : nullptr; }
 	bool isTransitioning() const { return transitioning_ || manualActive_; }
 
 	void setDurationMs(int ms) { durationMs_ = ms; }
 	int durationMs() const { return durationMs_; }
-	void setFadeStyle(FadeStyle style) { fadeStyle_ = style; }
-	FadeStyle fadeStyle() const { return fadeStyle_; }
-	void setWipeStyle(WipeStyle style);
-	WipeStyle wipeStyle() const { return wipeStyle_; }
 
 	// T-bar: 0.0(현재 프로그램) ~ 1.0(프리뷰로 전환 완료)
 	void setManualPosition(float t);
@@ -67,9 +91,11 @@ public:
 	std::function<void()> onChanged;
 
 private:
-	obs_source_t *transitionFor(Effect effect) const;
+	// 효과에 맞게 준비한 전환 소스 (쓸 수 없으면 nullptr)
+	obs_source_t *prepare(Effect effect, Input *to);
 	bool activate(obs_source_t *transition);
-	bool startTransition(obs_source_t *transition, obs_source_t *target);
+	bool startTransition(obs_source_t *transition, obs_source_t *target, int ms);
+	void listen(obs_source_t *transition, bool on);
 	static void videoStopSignal(void *param, calldata_t *data);
 	void onTransitionVideoStopped();
 	void finishSwitch();
@@ -78,11 +104,14 @@ private:
 	MainThreadPoster post_;
 	std::shared_ptr<int> alive_; // 비동기 콜백이 파괴된 Switcher를 건드리지 않게 하는 토큰
 
-	OBSSourceAutoRelease cut_;
-	OBSSourceAutoRelease fade_;
-	OBSSourceAutoRelease fadeBlack_;
-	OBSSourceAutoRelease wipe_;
-	obs_source_t *current_ = nullptr; // 출력 채널 0에 연결된 전환 (위 넷 중 하나, 빌린 포인터)
+	OBSSourceAutoRelease main_; // goyo_transition: Stinger가 아닌 모든 효과
+	std::array<OBSSourceAutoRelease, transitions::kStingerCount> stingerSources_;
+	std::array<Stinger, transitions::kStingerCount> stingers_;
+	obs_source_t *current_ = nullptr; // 출력 채널 0에 연결된 전환 (위의 것 중 하나, 빌린 포인터)
+	std::array<Slot, kSlotCount> slots_ = {Slot{Effect::Fade, 500}, Slot{Effect::Merge, 1000}, Slot{Effect::Wipe, 1000},
+					       Slot{Effect::CubeZoom, 1000}};
+	Slot quick_;
+	int ftbMs_ = 500;
 
 	Input *preview_ = nullptr;
 	Input *program_ = nullptr;
@@ -95,9 +124,7 @@ private:
 	bool goingBlack_ = false;
 	bool keepPreview_ = false; // sendToProgram: 전환이 끝나도 프리뷰를 바꾸지 않음
 	float manualPos_ = 0.0f;
-	int durationMs_ = 300;
-	FadeStyle fadeStyle_ = FadeStyle::CrossFade;
-	WipeStyle wipeStyle_ = WipeStyle::LeftToRight;
+	int durationMs_ = 500;
 	Effect lastEffect_ = Effect::Fade;
 };
 

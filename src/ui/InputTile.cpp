@@ -99,6 +99,8 @@ private:
 QString kindIconName(int kind)
 {
 	switch (core::Input::Kind(kind)) {
+	case core::Input::Kind::Virtual:
+		return QStringLiteral("monitor");
 	case core::Input::Kind::Camera:
 		return QStringLiteral("camera");
 	case core::Input::Kind::Screen:
@@ -315,10 +317,7 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 		studio_.setInputMuted(input_, !on);
 	});
 	connect(go_, &QPushButton::clicked, this, [this]() {
-		core::Switcher &sw = studio_.switcher();
-		const auto effect = sw.lastEffect() == core::Switcher::Effect::Cut ? core::Switcher::Effect::Fade
-										   : sw.lastEffect();
-		sw.sendToProgram(input_, effect);
+		studio_.runInputAction(input_, input_->options().goAction);
 	});
 	connect(cut_, &QPushButton::clicked, this,
 		[this]() { studio_.switcher().sendToProgram(input_, core::Switcher::Effect::Cut); });
@@ -413,7 +412,7 @@ void InputTile::setDropHighlight(bool on)
 
 void InputTile::select()
 {
-	studio_.switcher().setPreview(input_);
+	studio_.runInputAction(input_, input_->options().clickAction);
 }
 
 bool InputTile::eventFilter(QObject *watched, QEvent *event)
@@ -511,7 +510,7 @@ void InputTile::contextMenuEvent(QContextMenuEvent *event)
 void InputTile::showMenu(const QPoint &globalPos)
 {
 	QMenu menu(this);
-	menu.addAction(QStringLiteral("Preview"), this, [this]() { select(); });
+	menu.addAction(QStringLiteral("Preview"), this, [this]() { studio_.switcher().setPreview(input_); });
 	menu.addAction(QStringLiteral("Cut"), this,
 		       [this]() { studio_.switcher().sendToProgram(input_, core::Switcher::Effect::Cut); });
 	menu.addSeparator();
@@ -525,6 +524,8 @@ void InputTile::showMenu(const QPoint &globalPos)
 	}
 	menu.addSeparator();
 	menu.addAction(QStringLiteral("Input Settings"), this, [this]() { emit settingsRequested(input_); });
+	if (input_->kind() == core::Input::Kind::Template)
+		menu.addAction(QStringLiteral("Title Editor"), this, [this]() { emit changeRequested(input_); });
 	menu.addAction(QStringLiteral("Rename"), this, [this]() { emit renameRequested(input_); });
 	// vMix: 입력 분류 색 (입력 창 왼쪽 위 색 탭과 같은 색)
 	QMenu *colors = menu.addMenu(QStringLiteral("Category"));
@@ -541,7 +542,7 @@ void InputTile::showMenu(const QPoint &globalPos)
 	}
 	if (input_->isSlideshow()) {
 		menu.addSeparator();
-		menu.addAction(QStringLiteral("SlideShow Settings"), this, [this]() { emit settingsRequested(input_); });
+		menu.addAction(QStringLiteral("SlideShow Settings"), this, [this]() { emit changeRequested(input_); });
 		QAction *autoPlay = menu.addAction(QStringLiteral("Auto Advance"));
 		autoPlay->setCheckable(true);
 		autoPlay->setChecked(input_->isSlideAuto());

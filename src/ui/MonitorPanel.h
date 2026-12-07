@@ -49,6 +49,7 @@ signals:
 	void projectorRequested(const QPoint &globalPos);
 	// 웹 브라우저 입력의 오른쪽 메뉴 "속성…"
 	void settingsRequested(core::Input *input);
+	void changeRequested(core::Input *input); // 종류별 설정 창 (제목 편집 · 슬라이드쇼 · 주소)
 
 protected:
 	void dragEnterEvent(QDragEnterEvent *event) override;

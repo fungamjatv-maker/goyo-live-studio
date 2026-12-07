@@ -45,6 +45,7 @@ constexpr KindInfo kKinds[] = {
 	// 슬라이드: 우리 소스 (D-061)
 	{Input::Kind::PowerPoint, "powerpoint", slideshow::kSourceId},
 	{Input::Kind::Photos, "photos", slideshow::kSourceId},
+	{Input::Kind::Virtual, "virtual", picture::kViewId},
 };
 
 const KindInfo &infoOf(Input::Kind kind)
@@ -189,6 +190,7 @@ obs_data_t *Input::defaultSettings(Kind kind)
 	case Kind::Image:
 	case Kind::Audio:
 	case Kind::SyncTest:
+	case Kind::Virtual:
 		break;
 	}
 	return s;
@@ -204,8 +206,15 @@ std::unique_ptr<Input> Input::create(int number, const std::string &name, Kind k
 	OBSDataAutoRelease engine = toEngine(kind, settings);
 	const bool deckLink = kind == Kind::Camera &&
 			      std::strcmp(obs_data_get_string(settings, kCameraEngine), "decklink") == 0;
-	obs_source_t *content = obs_source_create_private(deckLink ? devices::kDeckLinkInputId : sourceIdFor(kind),
-							  name.c_str(), engine);
+	obs_source_t *content;
+	if (kind == Kind::Virtual) {
+		const std::string mode = obs_data_get_string(settings, "mode");
+		content = picture::createView(name.c_str(), mode == "output"    ? picture::ViewMode::Output
+							    : mode == "preview" ? picture::ViewMode::Preview
+										: picture::ViewMode::Source);
+	} else {
+		content = obs_source_create_private(deckLink ? devices::kDeckLinkInputId : sourceIdFor(kind), name.c_str(), engine);
+	}
 	if (!content)
 		return nullptr;
 	return std::unique_ptr<Input>(new Input(number, name, kind, content));
@@ -236,14 +245,23 @@ Input::Input(int number, std::string name, Kind kind, obs_source_t *content)
 		}
 	}
 	scene_ = obs_scene_create_private(name_.c_str());
-	item_ = obs_scene_add(scene_, content_);
-	placeContent(item_);
-	if (isLive()) {
-		liveScene_ = obs_scene_create_private((name_ + " (개별 녹화)").c_str());
-		placeContent(obs_scene_add(liveScene_, content_));
-		freeze_ = live::createFreeze();
-		if (freeze_)
-			obs_source_filter_add(source(), freeze_);
+	if (hasVideo()) {
+		rawScene_ = obs_scene_create_private((name_ + " (raw)").c_str());
+		item_ = obs_scene_add(rawScene_, content_);
+		placeContent();
+		pictureScene_ = obs_scene_create_private((name_ + " (picture)").c_str());
+		obs_scene_add(pictureScene_, obs_scene_get_source(rawScene_));
+		obs_source_t *pic = obs_scene_get_source(pictureScene_);
+		// 나중에 붙인 필터가 바깥쪽: 멈춘 화면에도 색 조절이 걸린다
+		if (isLive() && (freeze_ = live::createFreeze()))
+			obs_source_filter_add(pic, freeze_);
+		lookFilter_ = picture::createLook();
+		if (lookFilter_)
+			obs_source_filter_add(pic, lookFilter_);
+		pictureItem_ = obs_scene_add(scene_, pic);
+		position_.apply(pictureItem_, true);
+	} else {
+		obs_scene_add(scene_, content_);
 	}
 	applyCamera();
 	// vMix처럼 모든 입력은 항상 "보이는" 상태로 두어 프리뷰·썸네일에서 바로 재생되게 한다.
@@ -254,23 +272,34 @@ Input::Input(int number, std::string name, Kind kind, obs_source_t *content)
 Input::~Input()
 {
 	audioFeed_.reset(); // 내용 소스에 소리를 넣는 일을 먼저 멈춘다
-	if (freeze_)
-		obs_source_filter_remove(source(), freeze_);
+	if (pictureScene_)
+		for (obs_source_t *f : {freeze_.Get(), lookFilter_.Get(), delayFilter_.Get()})
+			if (f)
+				obs_source_filter_remove(obs_scene_get_source(pictureScene_), f);
+	for (LayerView &v : layerViews_)
+		if (v.view)
+			picture::setViewTarget(v.view, nullptr);
+	if (kind_ == Kind::Virtual)
+		picture::setViewTarget(content_, nullptr);
 	for (obs_source_t *f : {preFilter_.Get(), postFilter_.Get()})
 		if (f)
 			obs_source_filter_remove(content_, f);
 	obs_source_dec_showing(source());
 	// 장면이 해제되면 장면 항목이 가진 내용 소스 참조도 해제된다. 내 참조는 content_가 해제
 	obs_scene_release(scene_);
-	if (liveScene_)
-		obs_scene_release(liveScene_);
-	liveScene_ = nullptr;
+	if (pictureScene_)
+		obs_scene_release(pictureScene_);
+	if (rawScene_)
+		obs_scene_release(rawScene_);
+	pictureScene_ = rawScene_ = nullptr;
+	pictureItem_ = nullptr;
 	scene_ = nullptr;
 	item_ = nullptr;
 }
 
-void Input::placeContent(obs_sceneitem_t *item)
+void Input::placeContent()
 {
+	obs_sceneitem_t *item = item_;
 	if (!item)
 		return;
 	uint32_t cx, cy;
@@ -291,10 +320,19 @@ void Input::placeContent(obs_sceneitem_t *item)
 	vec2_set(&pos, 0.0f, 0.0f);
 	obs_sceneitem_set_pos(item, &pos);
 	obs_sceneitem_set_alignment(item, OBS_ALIGN_LEFT | OBS_ALIGN_TOP);
-	obs_sceneitem_set_bounds_type(item, OBS_BOUNDS_SCALE_INNER);
 	obs_sceneitem_set_bounds_alignment(item, OBS_ALIGN_CENTER);
 	vec2 bounds;
 	vec2_set(&bounds, float(cx), float(cy));
+	// vMix Aspect Ratio: 원본이 아니면 그림을 그 비율로 늘려 화면 안에 맞춘다
+	const std::string &aspect = options_.aspect;
+	const float ratio = aspect == "16:9" ? 16.0f / 9.0f : aspect == "4:3" ? 4.0f / 3.0f : aspect == "1:1" ? 1.0f : 0.0f;
+	if (ratio > 0.0f) {
+		const float w = std::min(float(cx), float(cy) * ratio);
+		vec2_set(&bounds, w, w / ratio);
+		vec2_set(&pos, (float(cx) - bounds.x) / 2.0f, (float(cy) - bounds.y) / 2.0f);
+		obs_sceneitem_set_pos(item, &pos);
+	}
+	obs_sceneitem_set_bounds_type(item, aspect.empty() ? OBS_BOUNDS_SCALE_INNER : OBS_BOUNDS_STRETCH);
 	obs_sceneitem_set_bounds(item, &bounds);
 }
 
@@ -374,17 +412,148 @@ void Input::resetSettings(obs_data_t *settings)
 	applyCamera();
 }
 
-void Input::applyCamera()
+void Input::applyDeinterlace()
 {
-	if (kind_ != Kind::Camera)
+	if (!(obs_source_get_output_flags(content_) & OBS_SOURCE_ASYNC))
 		return;
 	OBSDataAutoRelease s = obs_source_get_settings(content_);
-	const obs_deinterlace_mode mode = obs_data_get_bool(s, kCameraInterlaced) ? OBS_DEINTERLACE_MODE_YADIF
-										  : OBS_DEINTERLACE_MODE_DISABLE;
+	const obs_deinterlace_mode mode = look_.deinterlaceBlend ? OBS_DEINTERLACE_MODE_BLEND
+					  : obs_data_get_bool(s, kCameraInterlaced) ? OBS_DEINTERLACE_MODE_YADIF
+										    : OBS_DEINTERLACE_MODE_DISABLE;
 	if (obs_source_get_deinterlace_mode(content_) != mode) {
 		obs_source_set_deinterlace_field_order(content_, OBS_DEINTERLACE_FIELD_ORDER_TOP);
 		obs_source_set_deinterlace_mode(content_, mode);
 	}
+}
+
+// ---------------------------------------------------------------- 화면 처리 (D-064)
+
+void Input::setLook(const Look &look)
+{
+	look_ = look;
+	picture::setLook(lookFilter_, look_);
+	applyDeinterlace();
+}
+
+void Input::setKeyInput(Input *input)
+{
+	keyInput_ = input == this ? nullptr : input;
+	picture::setKeySource(lookFilter_, keyInput_ ? keyInput_->source() : nullptr);
+}
+
+void Input::setPosition(const Placement &p)
+{
+	position_ = p;
+	position_.apply(pictureItem_, true);
+}
+
+void Input::setOptions(const InputOptions &options)
+{
+	const bool place = options.aspect != options_.aspect;
+	options_ = options;
+	if (place)
+		placeContent();
+	if (!pictureScene_)
+		return;
+	obs_source_t *pic = obs_scene_get_source(pictureScene_);
+	if (options_.delayFrames <= 0) {
+		if (delayFilter_)
+			obs_source_filter_remove(pic, delayFilter_);
+		delayFilter_ = nullptr;
+		return;
+	}
+	obs_video_info ovi;
+	const double fps = obs_get_video_info(&ovi) && ovi.fps_den ? double(ovi.fps_num) / ovi.fps_den : 60.0;
+	OBSDataAutoRelease s = obs_data_create();
+	obs_data_set_int(s, "delay_ms", std::min(500LL, std::llround(options_.delayFrames * 1000.0 / fps)));
+	if (delayFilter_) {
+		obs_source_update(delayFilter_, s);
+	} else {
+		delayFilter_ = obs_source_create_private("gpu_delay", "goyo-delay", s);
+		if (delayFilter_)
+			obs_source_filter_add(pic, delayFilter_);
+	}
+}
+
+bool Input::setLayer(int i, const Layer &layer)
+{
+	if (i < 0 || i >= picture::kLayerCount || !hasVideo())
+		return false;
+	Layer &cur = layers_[size_t(i)];
+	LayerView &v = layerViews_[size_t(i)];
+	const bool sourceChanged = cur.input != layer.input;
+	cur = layer;
+	bool ok = layer.input != this;
+	if (!ok)
+		cur.input = nullptr;
+	if (!cur.input) {
+		if (v.item)
+			obs_sceneitem_remove(v.item);
+		v.item = nullptr;
+		if (v.view)
+			picture::setViewTarget(v.view, nullptr);
+		v.view = nullptr;
+		return ok;
+	}
+	if (!v.view) {
+		v.view = picture::createView((name_ + " layer " + std::to_string(i + 1)).c_str(), picture::ViewMode::Source);
+		v.item = v.view ? obs_scene_add(scene_, v.view) : nullptr;
+		// 번호가 큰 레이어가 위 (vMix와 같음). 소리 보내기 항목은 그림이 없어 순서와 상관없다
+		for (int k = i + 1; v.item && k < picture::kLayerCount; ++k)
+			if (layerViews_[size_t(k)].item)
+				obs_sceneitem_set_order(layerViews_[size_t(k)].item, OBS_ORDER_MOVE_TOP);
+	}
+	if (sourceChanged && !picture::setViewTarget(v.view, cur.input->source())) {
+		Layer none = cur;
+		none.input = nullptr;
+		setLayer(i, none);
+		return false;
+	}
+	picture::setViewStyle(v.view, cur.place.crop, cur.border);
+	cur.place.apply(v.item, false);
+	obs_sceneitem_set_visible(v.item, cur.on);
+	return true;
+}
+
+bool Input::setVirtualOf(Input *input)
+{
+	if (kind_ != Kind::Virtual || input == this)
+		return false;
+	virtualOf_ = input;
+	if (picture::setViewTarget(content_, input ? input->rawSource() : nullptr))
+		return true;
+	virtualOf_ = nullptr;
+	return false;
+}
+
+bool Input::forgetInput(const Input *other)
+{
+	bool changed = false;
+	for (int i = 0; i < picture::kLayerCount; ++i) {
+		if (layers_[size_t(i)].input != other)
+			continue;
+		Layer l = layers_[size_t(i)];
+		l.input = nullptr;
+		setLayer(i, l);
+		changed = true;
+	}
+	if (keyInput_ == other) {
+		setKeyInput(nullptr);
+		changed = true;
+	}
+	if (virtualOf_ == other) {
+		setVirtualOf(nullptr);
+		changed = true;
+	}
+	return changed;
+}
+
+void Input::applyCamera()
+{
+	applyDeinterlace();
+	if (kind_ != Kind::Camera)
+		return;
+	OBSDataAutoRelease s = obs_source_get_settings(content_);
 	std::string audio = obs_data_get_string(s, kCameraAudio);
 	const bool deckLink = std::strcmp(obs_data_get_string(s, kCameraEngine), "decklink") == 0;
 	if (audio == "none")
@@ -684,6 +853,7 @@ bool Input::canvasToPage(double x, double y, int &pageX, int &pageY) const
 	const uint32_t h = obs_source_get_height(content_);
 	if (!w || !h)
 		return false;
+	position_.unmap(x, y); // 위치 탭에서 옮긴 만큼 되돌린다
 	uint32_t cx, cy;
 	canvasSize(cx, cy);
 	// placeContent()의 "비율 유지, 가운데" 배치를 거꾸로 계산

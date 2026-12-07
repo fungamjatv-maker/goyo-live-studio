@@ -60,6 +60,7 @@ public:
 
 signals:
 	void settingsRequested(core::Input *input);
+	void changeRequested(core::Input *input); // 종류별 설정 창 (제목 편집 · 슬라이드쇼 · 주소)
 	void removeRequested(core::Input *input);
 	void renameRequested(core::Input *input);
 	// PowerPoint 발표 파일을 다시 읽어 슬라이드를 새로 만든다

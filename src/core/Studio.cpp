@@ -25,6 +25,7 @@ Studio::Studio(MainThreadPoster post)
 	  audio_(std::make_unique<AudioMixer>()),
 	  outputs_(std::make_unique<Outputs>(post)),
 	  external_(std::make_unique<ExternalOutputs>(std::move(post))),
+	  triggers_(std::make_unique<Triggers>(*this)),
 	  macros_(std::make_unique<Macros>(*this))
 {
 	// 송출 품질의 영상 소스 (vMix Source: 프로그램 또는 입력 하나)
@@ -47,12 +48,15 @@ Studio::~Studio()
 {
 	// 녹화·송출을 먼저 멈추고, 출력 채널에서 오버레이와 전환을 뗀 뒤 입력을 해제한다
 	macros_.reset();
+	triggers_.reset();
+	picture::setPreviewSource(nullptr);
 	external_.reset();
 	outputs_.reset();
 	audio_.reset();
 	playlist_.reset();
 	overlays_.reset();
 	switcher_.reset();
+	unlinkInputs();
 	inputs_.clear();
 }
 
@@ -86,6 +90,12 @@ void Studio::removeInput(Input *input)
 	outputs_->stopIsoFor(input->isoSource()); // 이 입력의 개별 녹화를 멈추고 뷰를 정리 (D-048)
 	playlist_->forgetInput(input);
 	macros_->forgetInput(input);
+	triggers_->forgetInput(input);
+	for (const auto &in : inputs_)
+		in->forgetInput(input);
+	for (int i = 0; i < transitions::kStingerCount; ++i)
+		if (stingerInputs_[size_t(i)] == input)
+			setStinger(i, nullptr, 0);
 	overlays_->forgetInput(input);
 	switcher_->forgetInput(input);
 	audio_->forgetInput(input);
@@ -183,11 +193,16 @@ void Studio::clear()
 	if (onInputRemoving)
 		for (const auto &in : inputs_)
 			onInputRemoving(in.get());
-	for (int i = 0; i < Overlays::kCount; ++i)
+	for (int i = 0; i < Overlays::kCount; ++i) {
 		overlays_->hide(i, false);
+		overlays_->setSettings(i, {});
+	}
+	for (int i = 0; i < transitions::kStingerCount; ++i)
+		setStinger(i, nullptr, 0);
 	playlist_->setEntries({});
 	playlist_->setLoop(false);
 	macros_->setMacros({});
+	triggers_->clear();
 	switcher_->restore(nullptr, nullptr);
 	for (const auto &in : inputs_)
 		audio_->forgetInput(in.get());
@@ -195,10 +210,153 @@ void Studio::clear()
 	audio_->setMasterMuted(false);
 	audio_->setBusVolume(1, 1.0f);
 	audio_->setBusVolume(2, 1.0f);
+	unlinkInputs();
 	inputs_.clear();
 	for (auto &label : categoryLabels_)
 		label.clear();
 	notifyInputs();
+}
+
+// 입력끼리 서로 보여 주는 관계(레이어·가상 입력)를 먼저 끊는다
+void Studio::unlinkInputs()
+{
+	for (const auto &in : inputs_)
+		for (const auto &other : inputs_)
+			in->forgetInput(other.get());
+}
+
+void Studio::tick()
+{
+	macros_->tick();
+	triggers_->tick();
+	overlays_->tick();
+	picture::setPreviewSource(switcher_->preview() ? switcher_->preview()->source() : nullptr);
+}
+
+void Studio::runInputAction(Input *input, const std::string &action)
+{
+	if (!input)
+		return;
+	if (action == "preview")
+		switcher_->setPreview(input);
+	else if (action == "cut")
+		switcher_->sendToProgram(input, Switcher::Effect::Cut);
+	else if (action == "transition") // 첫 전환 단추
+		switcher_->sendToProgram(input, switcher_->slot(0).effect, switcher_->slot(0).ms);
+	else if (action == "quickplay")
+		switcher_->quickPlay(input);
+}
+
+void Studio::setStinger(int i, Input *input, int cutPointMs)
+{
+	stingerInputs_[size_t(i)] = input;
+	Switcher::Stinger s;
+	s.cutPointMs = cutPointMs;
+	if (input) {
+		OBSDataAutoRelease settings = input->settings();
+		s.file = obs_data_get_string(settings, "local_file");
+	}
+	switcher_->setStinger(i, s);
+	notifyEdited();
+}
+
+// 영상 입력의 파일이 바뀌었거나 입력이 지워졌을 때
+void Studio::syncStingers()
+{
+	for (int i = 0; i < transitions::kStingerCount; ++i)
+		setStinger(i, stingerInputs_[size_t(i)], switcher_->stinger(i).cutPointMs);
+}
+
+void Studio::notifyEdited()
+{
+	if (onInputEdited)
+		onInputEdited();
+}
+
+void Studio::setInputLook(Input *input, const Look &look)
+{
+	if (!input || input->look() == look)
+		return;
+	input->setLook(look);
+	notifyEdited();
+}
+
+void Studio::setInputKey(Input *input, Input *key)
+{
+	if (!input || input->keyInput() == key)
+		return;
+	input->setKeyInput(key);
+	notifyEdited();
+}
+
+void Studio::setInputPosition(Input *input, const Placement &p)
+{
+	if (!input || input->position() == p)
+		return;
+	input->setPosition(p);
+	notifyEdited();
+}
+
+bool Studio::setInputLayer(Input *input, int i, const Layer &layer)
+{
+	if (!input || input->layer(i) == layer)
+		return true;
+	const bool ok = input->setLayer(i, layer);
+	notifyEdited();
+	return ok;
+}
+
+void Studio::setInputOptions(Input *input, const InputOptions &options)
+{
+	if (!input || input->options() == options)
+		return;
+	input->setOptions(options);
+	notifyEdited();
+}
+
+void Studio::setInputTriggers(Input *input, std::vector<Triggers::Trigger> triggers)
+{
+	if (!input)
+		return;
+	triggers_->set(input, std::move(triggers));
+	notifyEdited();
+}
+
+void Studio::copyInputSettings(const Input *from, Input *to, bool triggers, bool layers, bool colour, bool effects)
+{
+	if (!from || !to || from == to)
+		return;
+	if (triggers)
+		triggers_->set(to, triggers_->of(from));
+	if (layers)
+		for (int i = 0; i < picture::kLayerCount; ++i)
+			to->setLayer(i, from->layer(i));
+	Look look = to->look();
+	if (colour) {
+		const auto keep = look.effects;
+		look = from->look();
+		look.effects = keep;
+		to->setKeyInput(from->keyInput());
+	}
+	if (effects)
+		look.effects = from->look().effects;
+	to->setLook(look);
+	notifyEdited();
+}
+
+Input *Studio::createVirtual(Input *of)
+{
+	if (!of || !of->hasVideo())
+		return nullptr;
+	Input *in = createInput(Input::Kind::Virtual, of->name() + " - Virtual");
+	if (!in)
+		return nullptr;
+	in->setVirtualOf(of);
+	in->setPosition(of->position());
+	in->setColorTag(of->colorTag());
+	copyInputSettings(of, in, true, true, true, true);
+	notifyInputs();
+	return in;
 }
 
 Input *Studio::inputByNumber(int number) const
@@ -369,6 +527,49 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 			obs_data_set_bool(item, "mixer_visible", a.visibleInMixer);
 			obs_data_set_bool(item, "solo_pfl", a.soloPfl);
 		}
+		{
+			// 화면 처리 · 트리거 (D-064)
+			OBSDataAutoRelease look = in->look().save();
+			obs_data_set_obj(item, "look", look);
+			obs_data_set_int(item, "key_input", numberOf(in->keyInput()));
+			obs_data_set_int(item, "virtual_of", numberOf(in->virtualOf()));
+			OBSDataAutoRelease pos = obs_data_create();
+			in->position().save(pos);
+			obs_data_set_obj(item, "position", pos);
+			OBSDataArrayAutoRelease layers = obs_data_array_create();
+			for (int i = 0; i < picture::kLayerCount; ++i) {
+				const Layer &l = in->layer(i);
+				OBSDataAutoRelease d = obs_data_create();
+				obs_data_set_int(d, "input", numberOf(l.input));
+				obs_data_set_bool(d, "on", l.on);
+				l.place.save(d);
+				obs_data_set_int(d, "border_colour", l.border.colour);
+				obs_data_set_double(d, "border_thickness", l.border.thickness);
+				obs_data_set_double(d, "border_radius", l.border.radius);
+				obs_data_array_push_back(layers, d);
+			}
+			obs_data_set_array(item, "layers", layers);
+			const InputOptions &o = in->options();
+			obs_data_set_string(item, "click_action", o.clickAction.c_str());
+			obs_data_set_string(item, "go_action", o.goAction.c_str());
+			obs_data_set_string(item, "aspect_ratio", o.aspect.c_str());
+			obs_data_set_bool(item, "auto_play", o.autoPlay);
+			obs_data_set_bool(item, "auto_restart", o.autoRestart);
+			obs_data_set_bool(item, "auto_pause", o.autoPause);
+			obs_data_set_int(item, "delay_frames", o.delayFrames);
+			OBSDataArrayAutoRelease triggers = obs_data_array_create();
+			for (const Triggers::Trigger &t : triggers_->of(in.get())) {
+				OBSDataAutoRelease d = obs_data_create();
+				obs_data_set_string(d, "event", Triggers::eventLabel(t.event));
+				obs_data_set_int(d, "time_ms", t.timeMs);
+				obs_data_set_int(d, "delay_ms", t.delayMs);
+				obs_data_set_string(d, "action", Macros::info(t.step.action).id);
+				obs_data_set_int(d, "input", numberOf(t.step.input));
+				obs_data_set_int(d, "value", t.step.value);
+				obs_data_array_push_back(triggers, d);
+			}
+			obs_data_set_array(item, "triggers", triggers);
+		}
 		obs_data_set_bool(item, "afv", in->isAfv());
 		obs_data_set_int(item, "buses", in->buses());
 		OBSDataAutoRelease settings = in->settings();
@@ -394,6 +595,8 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	for (int i = 0; i < Overlays::kCount; ++i) {
 		OBSDataAutoRelease item = obs_data_create();
 		obs_data_set_int(item, "input", numberOf(overlays_->input(i)));
+		OBSDataAutoRelease settings = overlays_->settings(i).save();
+		obs_data_set_obj(item, "settings", settings);
 		obs_data_array_push_back(overlays, item);
 	}
 	obs_data_set_array(root, "overlays", overlays);
@@ -436,8 +639,25 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 
 	OBSDataAutoRelease transition = obs_data_create();
 	obs_data_set_int(transition, "duration_ms", switcher_->durationMs());
-	obs_data_set_int(transition, "fade_style", int(switcher_->fadeStyle()));
-	obs_data_set_int(transition, "wipe_style", int(switcher_->wipeStyle()));
+	OBSDataArrayAutoRelease slotList = obs_data_array_create();
+	for (int i = 0; i < Switcher::kSlotCount; ++i) {
+		OBSDataAutoRelease d = obs_data_create();
+		obs_data_set_int(d, "effect", int(switcher_->slot(i).effect));
+		obs_data_set_int(d, "ms", switcher_->slot(i).ms);
+		obs_data_array_push_back(slotList, d);
+	}
+	obs_data_set_array(transition, "buttons", slotList);
+	obs_data_set_int(transition, "quick_effect", int(switcher_->quickSlot().effect));
+	obs_data_set_int(transition, "quick_ms", switcher_->quickSlot().ms);
+	obs_data_set_int(transition, "ftb_ms", switcher_->fadeToBlackMs());
+	OBSDataArrayAutoRelease stingers = obs_data_array_create();
+	for (int i = 0; i < transitions::kStingerCount; ++i) {
+		OBSDataAutoRelease d = obs_data_create();
+		obs_data_set_int(d, "input", numberOf(stingerInputs_[size_t(i)]));
+		obs_data_set_int(d, "cut_ms", switcher_->stinger(i).cutPointMs);
+		obs_data_array_push_back(stingers, d);
+	}
+	obs_data_set_array(transition, "stingers", stingers);
 	obs_data_set_obj(root, "transition", transition);
 
 	OBSDataAutoRelease audio = obs_data_create();
@@ -592,6 +812,25 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 			a.soloPfl = obs_data_get_bool(item, "solo_pfl");
 			input->setAudioOptions(a);
 		}
+		{
+			InputOptions o;
+			obs_data_set_default_string(item, "click_action", o.clickAction.c_str());
+			obs_data_set_default_string(item, "go_action", o.goAction.c_str());
+			obs_data_set_default_bool(item, "auto_play", o.autoPlay);
+			obs_data_set_default_bool(item, "auto_pause", o.autoPause);
+			o.clickAction = obs_data_get_string(item, "click_action");
+			o.goAction = obs_data_get_string(item, "go_action");
+			o.aspect = obs_data_get_string(item, "aspect_ratio");
+			o.autoPlay = obs_data_get_bool(item, "auto_play");
+			o.autoRestart = obs_data_get_bool(item, "auto_restart");
+			o.autoPause = obs_data_get_bool(item, "auto_pause");
+			o.delayFrames = std::clamp(int(obs_data_get_int(item, "delay_frames")), 0, InputOptions::kMaxDelayFrames);
+			input->setOptions(o);
+			OBSDataAutoRelease look = obs_data_get_obj(item, "look");
+			input->setLook(Look::load(look));
+			OBSDataAutoRelease pos = obs_data_get_obj(item, "position");
+			input->setPosition(Placement::load(pos));
+		}
 		obs_data_set_default_bool(item, "afv", Input::defaultAfv(kind));
 		input->setAfv(obs_data_get_bool(item, "afv"));
 		obs_data_set_default_int(item, "buses", Input::BusMaster);
@@ -599,6 +838,45 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		audio_->addInput(input.get());
 		inputs_.push_back(std::move(input));
 	}
+	// 다른 입력을 가리키는 설정은 입력을 모두 만든 뒤에 (파일의 번호로 찾는다)
+	for (size_t i = 0; i < count; ++i) {
+		OBSDataAutoRelease item = obs_data_array_item(inputs, i);
+		Input *in = inputByNumber(int(obs_data_get_int(item, "number")));
+		if (!in)
+			continue;
+		if (Input *of = inputByNumber(int(obs_data_get_int(item, "virtual_of"))))
+			in->setVirtualOf(of);
+		in->setKeyInput(inputByNumber(int(obs_data_get_int(item, "key_input"))));
+		OBSDataArrayAutoRelease layers = obs_data_get_array(item, "layers");
+		for (size_t k = 0; layers && k < obs_data_array_count(layers) && k < size_t(picture::kLayerCount); ++k) {
+			OBSDataAutoRelease d = obs_data_array_item(layers, k);
+			Layer l;
+			l.input = inputByNumber(int(obs_data_get_int(d, "input")));
+			l.on = obs_data_get_bool(d, "on");
+			l.place = Placement::load(d);
+			l.border.colour = uint32_t(obs_data_get_int(d, "border_colour"));
+			l.border.thickness = float(obs_data_get_double(d, "border_thickness"));
+			l.border.radius = float(obs_data_get_double(d, "border_radius"));
+			in->setLayer(int(k), l);
+		}
+		std::vector<Triggers::Trigger> list;
+		OBSDataArrayAutoRelease triggers = obs_data_get_array(item, "triggers");
+		for (size_t k = 0; triggers && k < obs_data_array_count(triggers); ++k) {
+			OBSDataAutoRelease d = obs_data_array_item(triggers, k);
+			Triggers::Trigger t;
+			const Macros::ActionInfo *info = Macros::find(obs_data_get_string(d, "action"));
+			if (!info || !Triggers::eventFromLabel(obs_data_get_string(d, "event"), t.event))
+				continue;
+			t.timeMs = int(obs_data_get_int(d, "time_ms"));
+			t.delayMs = std::clamp(int(obs_data_get_int(d, "delay_ms")), 0, Triggers::kMaxDelayMs);
+			t.step.action = info->action;
+			t.step.input = inputByNumber(int(obs_data_get_int(d, "input")));
+			t.step.value = int(obs_data_get_int(d, "value"));
+			list.push_back(t);
+		}
+		triggers_->set(in, std::move(list));
+	}
+
 	OBSDataArrayAutoRelease categories = obs_data_get_array(root, "categories");
 	for (size_t i = 0; categories && i < obs_data_array_count(categories); ++i) {
 		OBSDataAutoRelease item = obs_data_array_item(categories, i);
@@ -734,10 +1012,29 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 	if (transition) {
 		obs_data_set_default_int(transition, "duration_ms", switcher_->durationMs());
 		switcher_->setDurationMs(int(obs_data_get_int(transition, "duration_ms")));
-		switcher_->setFadeStyle(Switcher::FadeStyle(obs_data_get_int(transition, "fade_style") & 1));
-		const long long wipe = obs_data_get_int(transition, "wipe_style");
-		if (wipe >= 0 && wipe <= int(Switcher::WipeStyle::Iris))
-			switcher_->setWipeStyle(Switcher::WipeStyle(wipe));
+		obs_data_set_default_int(transition, "quick_effect", int(Switcher::Effect::Fade));
+		obs_data_set_default_int(transition, "quick_ms", 500);
+		obs_data_set_default_int(transition, "ftb_ms", 500);
+		switcher_->setQuickSlot({transitions::fromInt(obs_data_get_int(transition, "quick_effect")),
+					 std::clamp(int(obs_data_get_int(transition, "quick_ms")), 1, 60000)});
+		switcher_->setFadeToBlackMs(std::clamp(int(obs_data_get_int(transition, "ftb_ms")), 1, 60000));
+		OBSDataArrayAutoRelease stingers = obs_data_get_array(transition, "stingers");
+		for (size_t i = 0; stingers && i < obs_data_array_count(stingers) && i < size_t(transitions::kStingerCount); ++i) {
+			OBSDataAutoRelease d = obs_data_array_item(stingers, i);
+			setStinger(int(i), inputByNumber(int(obs_data_get_int(d, "input"))), int(obs_data_get_int(d, "cut_ms")));
+		}
+	}
+	// 전환 단추 4개. 예전 파일에는 없으므로 기본값으로
+	const Switcher::Slot defaults[] = {{Switcher::Effect::Fade, 500}, {Switcher::Effect::Merge, 1000},
+					   {Switcher::Effect::Wipe, 1000}, {Switcher::Effect::CubeZoom, 1000}};
+	OBSDataArrayAutoRelease slotList = transition ? obs_data_get_array(transition, "buttons") : nullptr;
+	for (int i = 0; i < Switcher::kSlotCount; ++i) {
+		Switcher::Slot slot = defaults[i];
+		if (slotList && size_t(i) < obs_data_array_count(slotList)) {
+			OBSDataAutoRelease d = obs_data_array_item(slotList, size_t(i));
+			slot = {transitions::fromInt(obs_data_get_int(d, "effect")), std::clamp(int(obs_data_get_int(d, "ms")), 1, 60000)};
+		}
+		switcher_->setSlot(i, slot);
 	}
 
 	switcher_->restore(inputByNumber(int(obs_data_get_int(root, "program"))),
@@ -746,6 +1043,8 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 	OBSDataArrayAutoRelease overlays = obs_data_get_array(root, "overlays");
 	for (size_t i = 0; overlays && i < obs_data_array_count(overlays) && i < size_t(Overlays::kCount); ++i) {
 		OBSDataAutoRelease item = obs_data_array_item(overlays, i);
+		OBSDataAutoRelease settings = obs_data_get_obj(item, "settings");
+		overlays_->setSettings(int(i), Overlays::Settings::load(settings));
 		if (Input *in = inputByNumber(int(obs_data_get_int(item, "input"))))
 			overlays_->show(int(i), in, false);
 	}
@@ -765,10 +1064,7 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 			continue;
 		e.untilEnd = obs_data_get_bool(item, "until_end");
 		e.durationMs = std::max(500, int(obs_data_get_int(item, "duration_ms")));
-		const long long effect = obs_data_get_int(item, "effect");
-		e.effect = effect >= 0 && effect <= int(Switcher::Effect::Wipe) && Switcher::isEffectAvailable(Switcher::Effect(effect))
-				   ? Switcher::Effect(effect)
-				   : Switcher::Effect::Fade;
+		e.effect = transitions::fromInt(obs_data_get_int(item, "effect"));
 		entries.push_back(e);
 	}
 	playlist_->setEntries(std::move(entries));

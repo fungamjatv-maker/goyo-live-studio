@@ -32,6 +32,7 @@ class Studio;
 namespace goyo::ui {
 
 class SlideImporter;
+class InputSettingsDialog;
 class SlideshowDialog;
 
 class AudioMixerPanel;
@@ -88,6 +89,8 @@ public:
 	// 시험용 (--headphone-test): 헤드폰 믹스를 기본 출력으로 -50 dB 이하로 내보내며 단계마다 seconds초씩
 	// 카메라 설정·오디오 장치·화면 일시정지 시험 (D-062, --camera-test)
 	void runCameraTest();
+	void showForTest(const QString &what);
+	core::Studio &studioForTest() { return *studio_; }
 	// 입력 선택 창·PowerPoint·사진 입력 시험 (D-061, --add-input-test)
 	void runAddInputTest(const QString &presentation);
 	// MASTER 트랙과 헤드폰으로 나간 소리의 최고 레벨을 잰다 (앱 설정은 바꾸지 않음)
@@ -121,6 +124,7 @@ private:
 	// 프로젝트를 연 뒤: 슬라이드 그림이 없는 PowerPoint 입력은 발표 파일에서 다시 만든다
 	void restoreMissingSlides();
 	void editInput(core::Input *input);
+	void changeInput(core::Input *input); // 종류별 설정 창 (Input Settings > Change)
 	// 송출 창 (vMix Streaming, 모달 아님, 한 번에 하나). channelId: 채널 ID / "new" / 빈 문자열(1번)
 	void openStreamDialog(const QString &channelId);
 	void openStreamStatus();
@@ -234,6 +238,7 @@ private:
 	int lastIsoState_ = 0;
 	QPointer<AudioSettingsDialog> audioDialog_;
 	QPointer<SlideshowDialog> slideshowDialog_;
+	QPointer<InputSettingsDialog> inputDialog_;
 	QPointer<StreamDialog> streamDialog_;
 	QPointer<StreamStatusDialog> streamStatus_;
 	QPointer<ProjectorWindow> externalProjector_; // 외부 출력 버튼이 띄운 프로그램 창

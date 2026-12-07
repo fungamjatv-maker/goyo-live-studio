@@ -1,0 +1,327 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "ui/PictureTest.h"
+
+#include "core/Input.h"
+#include "core/Overlays.h"
+#include "core/Studio.h"
+#include "core/Transitions.h"
+
+#include <QApplication>
+#include <QDir>
+#include <QEventLoop>
+#include <QImage>
+#include <QPainter>
+#include <QTimer>
+
+#include <cstdlib>
+
+namespace goyo::ui {
+
+namespace {
+
+using core::Input;
+using core::Look;
+using core::Placement;
+
+constexpr int W = 320, H = 180;
+
+void wait(int ms)
+{
+	QEventLoop loop;
+	QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+	loop.exec();
+}
+
+QImage shot(obs_source_t *source)
+{
+	const auto px = core::picture::grab(source, W, H);
+	return px.empty() ? QImage() : QImage(px.data(), W, H, W * 4, QImage::Format_RGBA8888).copy();
+}
+
+QImage output()
+{
+	// 출력 전체 (오버레이 포함): 채널을 아래에서 위로 겹친다
+	QImage out(W, H, QImage::Format_RGBA8888);
+	out.fill(Qt::black);
+	QPainter p(&out);
+	for (uint32_t ch = 0; ch <= core::Overlays::kCount; ++ch) {
+		OBSSourceAutoRelease s = obs_get_output_source(ch);
+		if (s)
+			p.drawImage(0, 0, shot(s));
+	}
+	return out;
+}
+
+QImage picture(int n, const QColor &bg)
+{
+	QImage im(1920, 1080, QImage::Format_ARGB32);
+	im.fill(bg);
+	QPainter p(&im);
+	p.setPen(Qt::white);
+	QFont f = p.font();
+	f.setPixelSize(500);
+	f.setBold(true);
+	p.setFont(f);
+	p.drawText(im.rect(), Qt::AlignCenter, QString::number(n));
+	p.setPen(QPen(Qt::yellow, 30));
+	p.drawRect(im.rect().adjusted(15, 15, -15, -15));
+	return im;
+}
+
+} // namespace
+
+void runPictureTest(core::Studio &studio, const QString &folder)
+{
+	QDir().mkpath(folder);
+	int failed = 0;
+	const auto check = [&](const char *name, const QColor &got, const QColor &want, int tolerance = 6) {
+		const bool ok = std::abs(got.red() - want.red()) <= tolerance && std::abs(got.green() - want.green()) <= tolerance &&
+				std::abs(got.blue() - want.blue()) <= tolerance && std::abs(got.alpha() - want.alpha()) <= tolerance;
+		failed += !ok;
+		blog(LOG_INFO, "[test] %s %s: %d,%d,%d,%d (기대 %d,%d,%d,%d)", ok ? "통과" : "실패", name, got.red(), got.green(),
+		     got.blue(), got.alpha(), want.red(), want.green(), want.blue(), want.alpha());
+	};
+	const auto truth = [&](const char *name, bool ok) {
+		failed += !ok;
+		blog(LOG_INFO, "[test] %s %s", ok ? "통과" : "실패", name);
+	};
+	const auto image = [&](const char *name, const QImage &im) {
+		const QString file = QDir(folder).filePath(QStringLiteral("%1.png").arg(QString::fromUtf8(name)));
+		im.save(file);
+		OBSDataAutoRelease s = obs_data_create();
+		obs_data_set_string(s, "file", file.toUtf8().constData());
+		return studio.createInput(Input::Kind::Image, name, s);
+	};
+	studio.clear();
+	QImage flat(1920, 1080, QImage::Format_ARGB32);
+	flat.fill(QColor(100, 150, 200));
+	Input *colour = image("flat", flat);
+	QImage green(1920, 1080, QImage::Format_ARGB32);
+	green.fill(QColor(20, 200, 40));
+	{
+		QPainter p(&green);
+		p.fillRect(660, 240, 600, 600, QColor(200, 120, 90));
+	}
+	Input *screen = image("green", green);
+	Input *one = image("one", picture(1, QColor(170, 30, 30)));
+	Input *two = image("two", picture(2, QColor(30, 60, 170)));
+	wait(700);
+
+	const QPoint mid(W / 2, H / 2), corner(10, 10);
+	const auto at = [&](Input *in, QPoint p) { return shot(in->source()).pixelColor(p); };
+	const auto look = [&](Input *in, const std::function<void(Look &)> &f) {
+		Look l;
+		f(l);
+		studio.setInputLook(in, l);
+		wait(80);
+	};
+	// ---- 색
+	check("원본 그대로", at(colour, mid), QColor(100, 150, 200), 2);
+	look(colour, [](Look &l) { l.red = 50; l.blue = -50; });
+	check("Red +50 · Blue -50", at(colour, mid), QColor(150, 150, 150));
+	look(colour, [](Look &l) { l.saturation = 0; });
+	{
+		const QColor g = at(colour, mid);
+		truth("Saturation 0 = 회색", std::abs(g.red() - g.green()) < 3 && std::abs(g.green() - g.blue()) < 3 && g.red() > 120 && g.red() < 170);
+	}
+	look(colour, [](Look &l) { l.blackStretch = 50; l.whiteStretch = 205; });
+	check("Black 50 · White 205", at(colour, mid), QColor(82, 165, 247));
+	look(colour, [](Look &l) { l.alpha = 128; });
+	truth("Alpha 128", std::abs(at(colour, mid).alpha() - 128) < 4);
+	look(colour, [](Look &l) { l.gain[3] = 0.5f; });
+	check("Gain 0.5", at(colour, mid), QColor(50, 75, 100));
+	look(colour, [](Look &l) { l.hue = 120; });
+	truth("Hue 120이면 색이 돌아감", at(colour, mid).blue() < at(colour, mid).red() || at(colour, mid).blue() < at(colour, mid).green());
+	look(colour, [](Look &) {});
+	check("되돌리면 원본", at(colour, mid), QColor(100, 150, 200), 2);
+
+	// ---- 키
+	look(screen, [](Look &l) {
+		l.keyOn = true;
+		l.keyColour = 0x14C828;
+		std::fill(std::begin(l.keyTolerance), std::end(l.keyTolerance), 40.0f);
+	});
+	shot(screen->source()).save(QDir(folder).filePath(QStringLiteral("out-key.png")));
+	truth("초록 배경은 투명", at(screen, corner).alpha() < 5);
+	check("앞 물체는 그대로", at(screen, mid), QColor(200, 120, 90));
+	{
+		const uint32_t c = core::picture::pickColour(screen->rawSource(), 0.02, 0.02);
+		check("스포이트", QColor::fromRgb(c), QColor(20, 200, 40), 3);
+	}
+
+	// ---- 효과
+	look(one, [](Look &l) {
+		core::Effect e;
+		e.type = core::Effect::Type::Blur;
+		e.strength = 0.8f;
+		e.crop[2] = 0.5f;
+		l.effects.push_back(e);
+	});
+	shot(one->source()).save(QDir(folder).filePath(QStringLiteral("out-blur-left.png")));
+	QImage mask(1920, 1080, QImage::Format_ARGB32);
+	mask.fill(Qt::transparent);
+	{
+		QPainter p(&mask);
+		p.setBrush(Qt::red);
+		p.drawEllipse(QPoint(960, 540), 500, 500);
+		p.end();
+		mask.save(QDir(folder).filePath(QStringLiteral("mask.png")));
+	}
+	look(one, [&](Look &l) {
+		core::Effect e;
+		e.type = core::Effect::Type::Mask;
+		e.strength = 1;
+		e.file = QDir(folder).filePath(QStringLiteral("mask.png")).toStdString();
+		l.effects.push_back(e);
+	});
+	wait(300);
+	truth("마스크 밖은 투명", at(one, corner).alpha() < 5);
+	truth("마스크 안은 보임", at(one, mid).alpha() > 250);
+	{
+		QFile f(QDir(folder).filePath(QStringLiteral("swap.cube"))); // 빨강과 파랑을 바꾸는 LUT
+		if (f.open(QIODevice::WriteOnly)) {
+			f.write("LUT_3D_SIZE 2\n");
+			for (int b = 0; b < 2; ++b)
+				for (int g = 0; g < 2; ++g)
+					for (int r = 0; r < 2; ++r)
+						f.write(QStringLiteral("%1 %2 %3\n").arg(b).arg(g).arg(r).toUtf8());
+		}
+	}
+	look(colour, [&](Look &l) {
+		core::Effect e;
+		e.type = core::Effect::Type::Lut;
+		e.strength = 1;
+		e.file = QDir(folder).filePath(QStringLiteral("swap.cube")).toStdString();
+		l.effects.push_back(e);
+	});
+	wait(300);
+	check("LUT (빨강 ↔ 파랑)", at(colour, mid), QColor(200, 150, 100));
+	look(colour, [](Look &) {});
+	look(one, [](Look &) {});
+	look(screen, [](Look &) {});
+
+	// ---- 위치 · 레이어
+	Placement p;
+	p.zoom = 0.5f;
+	p.panX = 0.5f;
+	p.panY = 0.5f;
+	studio.setInputPosition(colour, p);
+	wait(100);
+	truth("오른쪽 위로 옮김: 왼쪽 아래는 빔", at(colour, QPoint(40, 140)).alpha() < 5);
+	check("오른쪽 위에 보임", at(colour, QPoint(240, 45)), QColor(100, 150, 200), 3);
+	studio.setInputPosition(colour, Placement());
+	core::Layer l;
+	l.input = one;
+	l.place.zoom = 0.4f;
+	l.place.panX = -0.5f;
+	l.border.thickness = 20;
+	l.border.colour = 0xFFFFFF;
+	l.border.radius = 0.2f;
+	truth("레이어 1에 넣기", studio.setInputLayer(colour, 0, l));
+	l.input = two;
+	l.place.panX = 0.5f;
+	l.place.rotate = 20;
+	studio.setInputLayer(colour, 1, l);
+	core::Layer loop;
+	loop.input = colour;
+	truth("서로 물리는 레이어는 거절", !studio.setInputLayer(one, 0, loop));
+	wait(150);
+	shot(colour->source()).save(QDir(folder).filePath(QStringLiteral("out-layers.png")));
+
+	// ---- 전환: 효과마다 30% · 70%
+	core::Switcher &sw = studio.switcher();
+	const auto menu = core::transitions::menu(false, false);
+	QImage sheet(5 * (W + 4), int((menu.size() * 2 + 4) / 5) * (H + 24), QImage::Format_RGB32);
+	sheet.fill(QColor(40, 40, 40));
+	QPainter sp(&sheet);
+	sp.setPen(Qt::white);
+	int cell = 0;
+	const auto add = [&](const QString &name, const QImage &im) {
+		const QPoint o((cell % 5) * (W + 4), (cell / 5) * (H + 24));
+		sp.drawImage(o, im);
+		sp.drawText(o + QPoint(6, H + 17), name);
+		++cell;
+	};
+	for (core::TransitionEffect e : menu) {
+		const bool merge = e == core::TransitionEffect::Merge;
+		sw.restore(one, merge ? colour : two);
+		sw.setSlot(0, {e, 500});
+		for (float t : {0.3f, 0.7f}) {
+			sw.setManualPosition(t);
+			wait(350); // T-bar는 부드럽게 따라온다
+			add(QStringLiteral("%1 %2").arg(QString::fromUtf8(core::transitions::label(e))).arg(double(t)), output());
+		}
+		sw.setManualPosition(1.0f);
+		sw.releaseManual();
+		for (int i = 0; i < 40 && sw.isTransitioning(); ++i)
+			wait(50);
+		truth(core::transitions::label(e), !sw.isTransitioning() && sw.program() == (merge ? colour : two));
+	}
+	sp.end();
+	sheet.save(QDir(folder).filePath(QStringLiteral("out-transitions.png")));
+
+	// 단추로 (시간만큼 걸려 끝나는지)
+	sw.restore(one, two);
+	sw.setSlot(1, {core::TransitionEffect::CubeZoom, 600});
+	sw.runSlot(1);
+	wait(300);
+	truth("단추 전환: 중간에는 진행 중", sw.isTransitioning());
+	wait(600);
+	truth("단추 전환: 끝나면 출력", !sw.isTransitioning() && sw.program() == two && sw.preview() == one);
+	check("출력 화면 = 2", output().pixelColor(30, 90), QColor(30, 60, 170));
+
+	// ---- 오버레이
+	core::Overlays &ov = studio.overlays();
+	core::Overlays::Settings os;
+	os.pip = true;
+	os.place.zoom = 0.3f;
+	os.place.panX = 0.6f;
+	os.place.panY = 0.6f;
+	os.border.thickness = 12;
+	os.effect = core::TransitionEffect::Zoom;
+	os.effectMs = 300;
+	os.durationMs = 1200;
+	ov.setSettings(0, os);
+	ov.show(0, one);
+	wait(600);
+	{
+		const QImage im = output();
+		im.save(QDir(folder).filePath(QStringLiteral("out-overlay.png")));
+		check("PiP 안쪽 = 1번 입력", im.pixelColor(225, 50), QColor(170, 30, 30), 10);
+		check("PiP 바깥 = 출력", im.pixelColor(30, 150), QColor(30, 60, 170));
+	}
+	wait(1300);
+	truth("1.2초 뒤 저절로 내림", ov.input(0) == nullptr);
+	os.pip = false;
+	os.alpha = 128;
+	os.durationMs = 0;
+	os.effect = core::TransitionEffect::Cut;
+	ov.setSettings(1, os);
+	ov.show(1, one);
+	wait(150);
+	{
+		const QColor c = output().pixelColor(30, 90);
+		truth("Alpha 128 오버레이는 반쯤 비침", c.red() > 70 && c.red() < 140 && c.blue() > 70 && c.blue() < 140);
+	}
+	ov.hide(1);
+
+	// ---- 가상 입력 · 저장하고 다시 열기
+	Input *v = studio.createVirtual(colour);
+	wait(150);
+	truth("가상 입력", v && shot(v->source()).pixelColor(5, 5).alpha() > 250);
+	const std::string file = QDir(folder).filePath(QStringLiteral("test.goyo")).toStdString();
+	std::string error;
+	const core::Layer before = colour->layer(1);
+	truth("저장", studio.saveProject(file, error));
+	truth("다시 열기", studio.loadProject(file, error));
+	wait(500);
+	Input *again = studio.inputByNumber(1);
+	truth("레이어가 그대로", again && again->layer(1).place == before.place && again->layer(1).border == before.border &&
+					   again->layer(1).input == studio.inputByNumber(4));
+	truth("전환 단추가 그대로", sw.slot(1).effect == core::TransitionEffect::CubeZoom && sw.slot(1).ms == 600);
+	truth("오버레이 설정이 그대로", ov.settings(0).pip && ov.settings(0).durationMs == 1200);
+	blog(LOG_INFO, "[test] 화면 시험 끝: 실패 %d", failed);
+	QApplication::exit(failed ? 1 : 0);
+}
+
+} // namespace goyo::ui

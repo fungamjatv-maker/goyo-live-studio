@@ -23,6 +23,7 @@
 #include "ui/ChannelList.h"
 #include "ui/OutputDialogs.h"
 #include "ui/InputPanel.h"
+#include "ui/InputSettingsDialog.h"
 #include "ui/MonitorPanel.h"
 #include "ui/PropertiesDialog.h"
 #include "ui/MacroWindow.h"
@@ -183,6 +184,8 @@ const QStringList kMediaSuffixes = {QStringLiteral("mp4"),  QStringLiteral("m4v"
 QString defaultName(Kind kind)
 {
 	switch (kind) {
+	case Kind::Virtual:
+		return QStringLiteral("Virtual");
 	case Kind::Camera:
 		return QStringLiteral("Camera");
 	case Kind::Screen:
@@ -251,6 +254,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	program_ = new MonitorPanel(*studio_, MonitorPanel::Kind::Program, monitorRow);
 	transitions_ = new TransitionPanel(*studio_, monitorRow);
 	transitions_->setFixedWidth(124);
+	connect(transitions_, &TransitionPanel::edited, this, [this]() { setModified(true); });
 	monitors->addWidget(preview_, 1);
 	monitors->addWidget(transitions_);
 	monitors->addWidget(program_, 1);
@@ -302,7 +306,10 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 			delete audioDialog_.data();
 		if (slideshowDialog_ && slideshowDialog_->input() == in)
 			delete slideshowDialog_.data();
+		if (inputDialog_ && inputDialog_->input() == in)
+			delete inputDialog_.data();
 	};
+	studio_->onInputEdited = [this]() { setModified(true); };
 	studio_->onAudioChanged = [this]() {
 		mixer_->refresh();
 		if (audioDialog_)
@@ -323,6 +330,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 			playlistWindow_->refresh(); // 입력 이름·번호
 		if (macroWindow_)
 			macroWindow_->refreshInputs();
+		if (inputDialog_)
+			inputDialog_->refresh();
 		if (!loading_)
 			setModified(true);
 	};
@@ -387,6 +396,9 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(inputs_, &InputPanel::settingsRequested, this, &MainWindow::editInput);
 	connect(preview_, &MonitorPanel::settingsRequested, this, &MainWindow::editInput);
 	connect(program_, &MonitorPanel::settingsRequested, this, &MainWindow::editInput);
+	connect(inputs_, &InputPanel::changeRequested, this, &MainWindow::changeInput);
+	connect(preview_, &MonitorPanel::changeRequested, this, &MainWindow::changeInput);
+	connect(program_, &MonitorPanel::changeRequested, this, &MainWindow::changeInput);
 	connect(mixer_, &AudioMixerPanel::inputSettingsRequested, this, &MainWindow::editInput);
 	connect(mixer_, &AudioMixerPanel::inputAudioRequested, this, &MainWindow::editInputAudio);
 	connect(mixer_, &AudioMixerPanel::detachRequested, this, [this](bool on) { setMixerDetached(on); });
@@ -554,7 +566,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	playlistTimer_->setInterval(50);
 	connect(playlistTimer_, &QTimer::timeout, this, [this]() {
 		studio_->playlist().tick();
-		studio_->macros().tick();
+		studio_->tick();
 		if (playlistWindow_ && playlistWindow_->isVisible())
 			playlistWindow_->tickProgress();
 	});
@@ -854,7 +866,9 @@ MainWindow::~MainWindow()
 	studio_->external().onStateChanged = nullptr;
 	studio_->switcher().onChanged = nullptr;
 	studio_->overlays().onChanged = nullptr;
+	delete inputDialog_.data();
 	studio_->onInputRemoving = nullptr;
+	studio_->onInputEdited = nullptr;
 	studio_->onInputsChanged = nullptr;
 	studio_->onAudioChanged = nullptr;
 	closeAllProjectors(); // 외부 모니터 창의 obs_display와 입력 참조를 먼저 해제
@@ -1371,6 +1385,33 @@ void MainWindow::editInput(core::Input *input)
 {
 	if (!input)
 		return;
+	if (inputDialog_ && inputDialog_->input() != input)
+		delete inputDialog_.data();
+	if (!inputDialog_) {
+		inputDialog_ = new InputSettingsDialog(*studio_, input, this);
+		connect(inputDialog_, &InputSettingsDialog::changeRequested, this, &MainWindow::changeInput);
+		connect(inputDialog_, &InputSettingsDialog::audioRequested, this, &MainWindow::editInputAudio);
+	}
+	inputDialog_->show();
+	inputDialog_->raise();
+	inputDialog_->activateWindow();
+}
+
+void MainWindow::showForTest(const QString &what)
+{
+	const QStringList p = what.split(QLatin1Char(':'));
+	const auto number = [&](int i) { return i < p.size() ? p[i].toInt() : 0; };
+	if (p[0] == QLatin1String("input")) {
+		editInput(studio_->inputByNumber(number(1)));
+		if (inputDialog_)
+			inputDialog_->showTab(number(2));
+	}
+}
+
+void MainWindow::changeInput(core::Input *input)
+{
+	if (!input)
+		return;
 	if (input->kind() == core::Input::Kind::Template) {
 		editTitle(input);
 		return;
@@ -1386,8 +1427,10 @@ void MainWindow::editInput(core::Input *input)
 		return;
 	}
 	PropertiesDialog dlg(*studio_, input, this);
-	if (dlg.exec() == QDialog::Accepted)
+	if (dlg.exec() == QDialog::Accepted) {
+		studio_->syncStingers(); // 영상 파일이 바뀌었을 수 있다
 		setModified(true);
+	}
 }
 
 void MainWindow::openSlideshowDialog(core::Input *input)
@@ -2835,6 +2878,7 @@ void MainWindow::runBusFadeTest(int durationMs)
 	core::Switcher &sw = studio_->switcher();
 	sw.restore(other, target);
 	sw.setDurationMs(durationMs);
+	sw.setFadeToBlackMs(durationMs);
 	studio_->overlays().setDurationMs(durationMs);
 	blog(LOG_INFO, "[test] 페이드 시험: 입력 %d '%s' (AFV 켬), 전환 %d ms", target->number(), target->name().c_str(), durationMs);
 

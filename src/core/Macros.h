@@ -88,6 +88,8 @@ public:
 
 	// 실행. 이미 실행 중이면 false
 	bool run(int id);
+	// 매크로 없이 단계만 실행 (트리거). 기다리기가 있으면 이어서 실행한다
+	void runSteps(const std::string &name, std::vector<Step> steps);
 	void stop(int id);
 	void stopAll();
 	bool isRunning(int id) const;
