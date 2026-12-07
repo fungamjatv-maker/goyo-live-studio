@@ -17,6 +17,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -249,7 +250,11 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 	go_ = tileButton(QStringLiteral("Quick Play"), "tileAction",
 			 QStringLiteral("이 입력을 지금 선택된 전환 효과로 프로그램에 보내기 (프리뷰는 그대로)"), row1);
 	cut_ = tileButton(QStringLiteral("Cut"), "tileAction", QStringLiteral("이 입력을 프로그램으로 즉시 전환"), row1);
-	loop_ = tileButton(QStringLiteral("Loop"), "tileAction", QStringLiteral("반복 재생 켜기/끄기"), row1);
+	// vMix: 실시간 입력은 Loop 자리에 일시정지 단추 (Live Pause, D-062)
+	loop_ = input->isLive()
+			? tileButton(QStringLiteral("❚❚"), "tileAction",
+				     QStringLiteral("화면 일시정지 / 다시 시작 (소리와 개별 녹화는 계속)"), row1)
+			: tileButton(QStringLiteral("Loop"), "tileAction", QStringLiteral("반복 재생 켜기/끄기"), row1);
 	loop_->setCheckable(true);
 	auto *more = new QToolButton(row1);
 	more->setObjectName(QStringLiteral("TileMore"));
@@ -317,7 +322,12 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 	});
 	connect(cut_, &QPushButton::clicked, this,
 		[this]() { studio_.switcher().sendToProgram(input_, core::Switcher::Effect::Cut); });
-	connect(loop_, &QPushButton::toggled, this, [this](bool on) { input_->setLooping(on); });
+	connect(loop_, &QPushButton::toggled, this, [this](bool on) {
+		if (input_->isLive())
+			input_->setPaused(on);
+		else
+			input_->setLooping(on);
+	});
 
 	meter_.attach(input);
 	refresh();
@@ -368,9 +378,9 @@ void InputTile::refresh()
 	cut_->setEnabled(!busy && sw.program() != input_);
 
 	const bool canLoop = input_->canLoop();
-	loop_->setEnabled(canLoop);
+	loop_->setEnabled(canLoop || input_->isLive());
 	loop_->blockSignals(true);
-	loop_->setChecked(canLoop && input_->isLooping());
+	loop_->setChecked(input_->isLive() ? input_->isPaused() : canLoop && input_->isLooping());
 	loop_->blockSignals(false);
 	mediaBar_->setVisible(input_->isMedia());
 }
@@ -380,6 +390,11 @@ void InputTile::tick()
 	float l, r;
 	meter_.takePeaks(l, r);
 	level_->setLevels(l, r);
+	// 모니터 아래 단추·매크로로도 멈출 수 있으므로 여기서 맞춘다
+	if (input_->isLive() && loop_->isChecked() != input_->isPaused()) {
+		const QSignalBlocker block(loop_);
+		loop_->setChecked(input_->isPaused());
+	}
 	if (slidePos_) {
 		const int count = input_->slideCount();
 		const QString text = count > 0 ? QStringLiteral("%1 / %2").arg(input_->slideIndex() + 1).arg(count)

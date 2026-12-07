@@ -235,7 +235,7 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 	connect(playPause_, &QToolButton::clicked, this, [this]() {
 		if (input_ && input_->isSlideshow())
 			input_->setSlideAuto(!input_->isSlideAuto());
-		else if (input_ && input_->isMedia())
+		else if (input_ && input_->canPause())
 			input_->setPaused(!input_->isPaused());
 		updateTransport();
 	});
@@ -364,18 +364,20 @@ void MonitorPanel::updateTransport()
 {
 	const bool slides = input_ && input_->isSlideshow();
 	const bool media = input_ && input_->isMedia();
-	const bool running = slides ? input_->isSlideAuto() : !(media && input_->isPaused());
+	const bool running = slides ? input_->isSlideAuto() : !(input_ && input_->canPause() && input_->isPaused());
 	previous_->setVisible(slides);
 	next_->setVisible(slides);
-	playPause_->setEnabled(media || slides);
+	const bool live = input_ && input_->isLive();
+	playPause_->setEnabled(media || slides || live);
 	restart_->setEnabled(media || slides);
 	position_->setEnabled(media || slides);
 	// 33ms마다 불리므로 아이콘·도움말은 바뀔 때만
-	const int look = int(slides) * 2 + int(running);
+	const int look = int(live) * 4 + int(slides) * 2 + int(running);
 	if (look != transportLook_) {
 		transportLook_ = look;
 		playPause_->setIcon(theme::icon(running ? QStringLiteral("pause") : QStringLiteral("play"), Qt::white));
-		playPause_->setToolTip(!slides   ? QStringLiteral("일시정지 / 재생")
+		playPause_->setToolTip(live      ? QStringLiteral("화면 일시정지 / 다시 시작 (소리와 개별 녹화는 계속)")
+				       : !slides ? QStringLiteral("일시정지 / 재생")
 				       : running ? QStringLiteral("자동 넘김 멈추기")
 						 : QStringLiteral("자동 넘김 시작 (간격은 입력 설정에서)"));
 		position_->setToolTip(slides ? QStringLiteral("슬라이드 위치 (누르거나 끌어서 이동)")
@@ -415,7 +417,7 @@ void MonitorPanel::tick()
 	float l, r;
 	meter_.takePeaks(l, r);
 	levels_->setLevels(l, r);
-	if (input_ && (input_->isMedia() || input_->isSlideshow()))
+	if (input_ && (input_->canPause() || input_->isSlideshow()))
 		updateTransport();
 }
 

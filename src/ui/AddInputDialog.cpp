@@ -3,6 +3,7 @@
 
 #include "core/Devices.h"
 #include "core/TitleTemplate.h"
+#include "ui/CameraForm.h"
 #include "ui/Theme.h"
 
 #include <QButtonGroup>
@@ -283,38 +284,17 @@ void AddInputDialog::addCameraPage()
 {
 	auto *page = new QWidget(pages_);
 	auto *l = pageLayout(page);
-	auto *form = formLayout();
-	auto *device = new QComboBox(page);
-	for (const core::devices::Device &d : core::devices::cameras())
-		device->addItem(QString::fromStdString(d.name), QString::fromStdString(d.id));
-	if (device->count() == 0) {
-		device->addItem(QStringLiteral("연결된 카메라가 없습니다"));
-		device->setEnabled(false);
-	}
-	auto *size = new QComboBox(page);
-	// macos-avcapture "preset" 값 (AVCaptureSessionPreset…)
-	size->addItem(QStringLiteral("자동 (카메라의 높은 화질)"), QStringLiteral("AVCaptureSessionPresetHigh"));
-	size->addItem(QStringLiteral("1920 x 1080"), QStringLiteral("AVCaptureSessionPreset1920x1080"));
-	size->addItem(QStringLiteral("1280 x 720"), QStringLiteral("AVCaptureSessionPreset1280x720"));
-	size->addItem(QStringLiteral("640 x 480"), QStringLiteral("AVCaptureSessionPreset640x480"));
-	form->addRow(QStringLiteral("카메라"), device);
-	form->addRow(QStringLiteral("해상도"), size);
-	l->addLayout(form);
-	auto *audio = new QCheckBox(QStringLiteral("카메라(캡처 장치)의 소리도 받기"), page);
-	audio->setChecked(true);
-	l->addWidget(audio);
+	auto *form = new CameraForm(nullptr, page);
+	l->addWidget(form);
 	l->addStretch(1);
-	addPage(QStringLiteral("camera"), QStringLiteral("카메라"), page, [device, size, audio](Request &r) -> QString {
-		if (!device->isEnabled())
-			return QStringLiteral("연결된 카메라가 없습니다. 카메라를 연결하고 이 창을 다시 여세요.");
+	addPage(QStringLiteral("camera"), QStringLiteral("카메라"), page, [form](Request &r) -> QString {
 		r.kind = Kind::Camera;
 		OBSDataAutoRelease s = core::Input::defaultSettings(r.kind);
-		obs_data_set_string(s, "device", device->currentData().toString().toUtf8().constData());
-		obs_data_set_bool(s, "use_preset", true);
-		obs_data_set_string(s, "preset", size->currentData().toString().toUtf8().constData());
-		obs_data_set_bool(s, "enable_audio", audio->isChecked());
+		const QString problem = form->collect(s);
+		if (!problem.isEmpty())
+			return problem;
 		r.settings = s.Get();
-		r.name = device->currentText();
+		r.name = form->cameraName();
 		return {};
 	});
 }

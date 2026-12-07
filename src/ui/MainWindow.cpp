@@ -3,6 +3,9 @@
 
 #include "core/Studio.h"
 #include "ui/AudioMixerPanel.h"
+#include "core/Devices.h"
+#include "core/LiveInput.h"
+#include "ui/CameraForm.h"
 #include "ui/AudioSettingsDialog.h"
 #include "ui/DisplayWidget.h"
 #include "ui/SlideImporter.h"
@@ -41,6 +44,7 @@
 #include <QResizeEvent>
 #include <QCloseEvent>
 #include <QDir>
+#include <QEventLoop>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
@@ -63,6 +67,7 @@
 #include <QTextEdit>
 #include <QPlainTextEdit>
 #include <QKeyEvent>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QAbstractSpinBox>
 #include <QStackedWidget>
@@ -992,6 +997,130 @@ void MainWindow::runAddInputTest(const QString &presentation)
 	timer->start(300);
 }
 
+void MainWindow::runCameraTest()
+{
+	using core::Input;
+	auto check = [](const char *what, bool ok, const QString &detail = QString()) {
+		blog(ok ? LOG_INFO : LOG_WARNING, "[camera-test] %s: %s %s", what, ok ? "통과" : "틀림", detail.toUtf8().constData());
+	};
+	auto wait = [](int ms) {
+		QEventLoop loop;
+		QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+		loop.exec();
+	};
+	const QString dir = QDir::tempPath() + QStringLiteral("/goyo-camera-test");
+	QDir().mkpath(dir);
+	core::devices::enableTestCamera();
+
+	// ---- 입력 선택 창의 카메라 ----
+	AddInputDialog::Request request;
+	{
+		AddInputDialog dlg(studio_->nextInputNumber(), this);
+		dlg.show();
+		dlg.findChild<QListWidget *>(QStringLiteral("InputSelectList"))->setCurrentRow(1);
+		auto combo = [&dlg](const char *name) { return dlg.findChild<QComboBox *>(QString::fromLatin1(name)); };
+		combo("Camera")->setCurrentIndex(combo("Camera")->count() - 1);
+		check("처음 해상도", combo("CameraSize")->currentText() == QLatin1String("1920x1080"), combo("CameraSize")->currentText());
+		check("처음 프레임 수", combo("CameraRate")->currentText().contains(QLatin1String("30")) ||
+						combo("CameraRate")->currentText().contains(QLatin1String("29.97")) ||
+						combo("CameraRate")->currentText().contains(QLatin1String("60")),
+		      combo("CameraRate")->currentText());
+		combo("CameraSize")->setCurrentText(QStringLiteral("3840x2160"));
+		check("4K에서는 30p만", combo("CameraRate")->count() == 1 && combo("CameraRate")->currentText() == QLatin1String("NTSC 30p"),
+		      combo("CameraRate")->currentText());
+		check("4K에서는 NV12만", combo("CameraPixel")->count() == 2);
+		combo("CameraSize")->setCurrentText(QStringLiteral("1280x720"));
+		combo("CameraRate")->setCurrentText(QStringLiteral("NTSC 59.94p"));
+		combo("CameraPixel")->setCurrentText(QStringLiteral("YUY2"));
+		QApplication::processEvents();
+		dlg.grab().save(dir + QStringLiteral("/select.png"));
+		dlg.findChild<QPushButton *>(QStringLiteral("InputSelectOk"))->click();
+		check("입력 선택 창 닫힘", dlg.result() == QDialog::Accepted);
+		request = dlg.request();
+	}
+	createFromDialog(request);
+	Input *cam = studio_->inputs().back().get();
+	{
+		OBSDataAutoRelease s = cam->settings();
+		media_frames_per_second fps = {};
+		obs_data_get_frames_per_second(s, "frame_rate", &fps, nullptr);
+		check("설정 저장", !obs_data_get_bool(s, "use_preset") && fps.numerator == 60000 && fps.denominator == 1001 &&
+					   !strcmp(obs_data_get_string(s, "supported_format"), "test-YUY21280"),
+		      QStringLiteral("%1/%2 %3").arg(fps.numerator).arg(fps.denominator).arg(QString::fromUtf8(obs_data_get_string(s, "supported_format"))));
+	}
+
+	// ---- 오디오 장치 ----
+	auto peak = [cam, wait]() {
+		float l, r;
+		cam->takeInputPeaks(l, r);
+		wait(2500); // 시험 신호의 삑 소리는 가끔 난다
+		cam->takeInputPeaks(l, r);
+		return std::max(l, r);
+	};
+	float db = peak();
+	check("내장 오디오", db > -60.0f, QStringLiteral("%1 dB").arg(db));
+	{
+		// 카메라 설정 창이 저장한 값을 그대로 보여 주는지, 오디오를 없음으로 바꾸면 조용해지는지
+		CameraDialog dlg(*studio_, cam, this);
+		dlg.show();
+		auto combo = [&dlg](const char *name) { return dlg.findChild<QComboBox *>(QString::fromLatin1(name)); };
+		check("설정 창이 저장한 값을 보여 줌", combo("CameraSize")->currentText() == QLatin1String("1280x720") &&
+							     combo("CameraRate")->currentText() == QLatin1String("NTSC 59.94p") &&
+							     combo("CameraPixel")->currentText() == QLatin1String("YUY2"));
+		combo("CameraAudio")->setCurrentText(QStringLiteral("없음"));
+		dlg.findChild<QCheckBox *>()->setChecked(true);
+		QApplication::processEvents();
+		dlg.grab().save(dir + QStringLiteral("/settings.png"));
+		for (QPushButton *b : dlg.findChildren<QPushButton *>())
+			if (b->isDefault())
+				b->click();
+	}
+	check("인터레이스", obs_source_get_deinterlace_mode(cam->content()) == OBS_DEINTERLACE_MODE_YADIF);
+	wait(300);
+	db = peak();
+	check("오디오 없음", db <= -99.0f, QStringLiteral("%1 dB").arg(db));
+
+	// ---- 화면 일시정지 (움직이는 시험 신호로) ----
+	addInput(int(Kind::SyncTest));
+	Input *sync = studio_->inputs().back().get();
+	studio_->switcher().sendToProgram(sync, core::Switcher::Effect::Cut);
+	wait(500);
+	// 2초 동안 화면이 몇 번 바뀌는지
+	auto changes = [wait](obs_source_t *source) {
+		int n = 0;
+		uint64_t last = core::live::frameHash(source);
+		for (int i = 0; i < 20; ++i) {
+			wait(100);
+			const uint64_t now = core::live::frameHash(source);
+			n += now != last;
+			last = now;
+		}
+		return last ? n : -1;
+	};
+	int n = changes(sync->source());
+	check("평소에는 움직임", n > 0, QString::number(n));
+	sync->setPaused(true);
+	wait(200);
+	n = changes(sync->source());
+	check("일시정지하면 멈춤", n == 0 && sync->isPaused(), QString::number(n));
+	n = changes(sync->isoSource());
+	check("개별 녹화 화면은 계속", n > 0, QString::number(n));
+	float l, r;
+	sync->takeInputPeaks(l, r);
+	wait(2500);
+	sync->takeInputPeaks(l, r);
+	check("소리는 계속", l > -60.0f, QStringLiteral("%1 dB").arg(l));
+	sync->setPaused(false);
+	wait(200);
+	n = changes(sync->source());
+	check("다시 시작", n > 0 && !sync->isPaused(), QString::number(n));
+	sync->setPaused(true);
+	std::string error;
+	studio_->saveProject((dir + QStringLiteral("/test.goyo")).toStdString(), error);
+	check("프로젝트 저장", error.empty());
+	blog(LOG_INFO, "[camera-test] 끝");
+}
+
 void MainWindow::runSlideshowTest(core::Input *in)
 {
 	auto check = [](const char *what, bool ok, core::Input *i) {
@@ -1248,6 +1377,12 @@ void MainWindow::editInput(core::Input *input)
 	}
 	if (input->isSlideshow()) {
 		openSlideshowDialog(input);
+		return;
+	}
+	if (input->kind() == core::Input::Kind::Camera) {
+		CameraDialog dlg(*studio_, input, this);
+		if (dlg.exec() == QDialog::Accepted)
+			setModified(true);
 		return;
 	}
 	PropertiesDialog dlg(*studio_, input, this);

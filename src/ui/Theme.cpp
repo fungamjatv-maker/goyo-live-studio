@@ -191,6 +191,7 @@ QComboBox {
 	padding: 2px 6px;
 	font-size: 12px;
 }
+QComboBox:disabled { background-color: #1f1f1f; border-color: #303030; color: #6a6a6a; }
 QComboBox::drop-down { border: none; width: 18px; }
 QComboBox::down-arrow {
 	image: url(:/icons/chevron-down-light.svg);

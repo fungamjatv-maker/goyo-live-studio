@@ -126,6 +126,9 @@ int main(int argc, char *argv[])
 			const int seconds = std::max(2, args[idx + 1].toInt());
 			QTimer::singleShot(1500, &window, [&window, seconds]() { window.openTitleEditorForTest(seconds); });
 		}
+		// --camera-test: 가짜 카메라로 카메라 설정 칸·오디오 장치·화면 일시정지를 시험한다. 결과는 로그와 임시 폴더 goyo-camera-test
+		if (args.contains(QStringLiteral("--camera-test")))
+			QTimer::singleShot(2000, &window, [&window]() { window.runCameraTest(); });
 		// --add-input-test <발표 파일>: 입력 선택 창의 모든 항목을 그림으로 저장(임시 폴더 goyo-add-input-test)하고, PowerPoint·사진 입력을
 		// 만들어 슬라이드를 넘겨 본다. 결과는 로그에 남기고 앱은 켜 둔다
 		if (const int idx = args.indexOf(QStringLiteral("--add-input-test")); idx > 0 && idx + 1 < args.size())

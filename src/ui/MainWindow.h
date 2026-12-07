@@ -86,6 +86,8 @@ public:
 	// MASTER·BUS A 레벨을 0.1초마다 잰다 (둘이 같은 곡선으로 페이드되는지)
 	void runBusFadeTest(int durationMs);
 	// 시험용 (--headphone-test): 헤드폰 믹스를 기본 출력으로 -50 dB 이하로 내보내며 단계마다 seconds초씩
+	// 카메라 설정·오디오 장치·화면 일시정지 시험 (D-062, --camera-test)
+	void runCameraTest();
 	// 입력 선택 창·PowerPoint·사진 입력 시험 (D-061, --add-input-test)
 	void runAddInputTest(const QString &presentation);
 	// MASTER 트랙과 헤드폰으로 나간 소리의 최고 레벨을 잰다 (앱 설정은 바꾸지 않음)

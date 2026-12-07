@@ -83,7 +83,7 @@ void Studio::removeInput(Input *input)
 		return;
 	if (onInputRemoving)
 		onInputRemoving(input);
-	outputs_->stopIsoFor(input->source()); // 이 입력의 개별 녹화를 멈추고 뷰를 정리 (D-048)
+	outputs_->stopIsoFor(input->isoSource()); // 이 입력의 개별 녹화를 멈추고 뷰를 정리 (D-048)
 	playlist_->forgetInput(input);
 	macros_->forgetInput(input);
 	overlays_->forgetInput(input);
@@ -100,7 +100,7 @@ bool Studio::startIsoRecording(std::string &error)
 	std::vector<Outputs::IsoTarget> targets;
 	for (const auto &in : inputs_)
 		if (in->isIso())
-			targets.push_back({in->number(), in->name(), in->source()});
+			targets.push_back({in->number(), in->name(), in->isoSource()});
 	return outputs_->startIso(targets, error);
 }
 

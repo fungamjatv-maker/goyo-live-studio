@@ -19,6 +19,9 @@ namespace goyo::core {
 namespace slideshow {
 class Show;
 }
+namespace live {
+class AudioFeed;
+}
 
 class Input {
 public:
@@ -66,6 +69,8 @@ public:
 
 	// 장면 소스: 프리뷰·프로그램·오버레이·썸네일이 그리는 대상 (빌린 포인터)
 	obs_source_t *source() const { return obs_scene_get_source(scene_); }
+	// 개별 녹화가 그리는 대상: 실시간 입력은 화면을 멈춰도(Live Pause) 계속 움직이는 장면, 나머지는 source()와 같다
+	obs_source_t *isoSource() const { return liveScene_ ? obs_scene_get_source(liveScene_) : source(); }
 	// 내용 소스: 설정·오디오·미디어 제어 대상 (빌린 포인터)
 	obs_source_t *content() const { return content_.Get(); }
 
@@ -76,6 +81,17 @@ public:
 	void resetSettings(obs_data_t *settings);
 	// 내용 소스의 속성 목록 (호출자가 obs_properties_destroy). 속성 창이 사용
 	obs_properties_t *properties() const;
+
+	// ---- 카메라 설정 (vMix Camera, D-062) ----
+	// 엔진 설정과 함께 저장하는 우리 설정 이름
+	static constexpr const char *kCameraEngine = "goyo_engine";         // "" = 컴퓨터 카메라, "decklink" = Blackmagic DeckLink
+	static constexpr const char *kCameraInterlaced = "goyo_interlaced"; // 인터레이스 신호 (줄무늬 제거)
+	// 오디오 장치: "builtin" = 내장 오디오, "none" 또는 없음 = 소리 없음, 그 밖에는 오디오 장치 ID
+	static constexpr const char *kCameraAudio = "goyo_audio";
+
+	// 실시간 입력 (카메라·화면·시험 신호). 일시정지하면 화면만 멈추고 신호와 소리는 계속 들어온다 (vMix Live Pause)
+	bool isLive() const { return kind_ == Kind::Camera || kind_ == Kind::Screen || kind_ == Kind::SyncTest; }
+	bool canPause() const { return isMedia() || isLive(); }
 
 	bool isMedia() const;
 	void setPaused(bool paused);
@@ -178,7 +194,8 @@ public:
 
 private:
 	Input(int number, std::string name, Kind kind, obs_source_t *content);
-	void placeContent();
+	void placeContent(obs_sceneitem_t *item);
+	void applyCamera(); // 우리 카메라 설정(인터레이스·오디오 장치)을 적용
 	slideshow::Show *show() const; // 슬라이드쇼가 아니면 nullptr
 	// 사용자 설정 ↔ 엔진(obs-browser) 설정. 유튜브 주소는 엔진 쪽에서 재생 페이지 주소로 바뀐다 (D-052).
 	// 둘 다 새 obs_data를 돌려준다 (호출자가 해제)
@@ -204,6 +221,9 @@ private:
 	OBSSourceAutoRelease content_; // 생성 시 받은 참조 1개를 소유
 	obs_scene_t *scene_ = nullptr;  // 소유 (소멸자에서 obs_scene_release)
 	obs_sceneitem_t *item_ = nullptr; // 장면이 소유 (빌린 포인터)
+	obs_scene_t *liveScene_ = nullptr;        // 실시간 입력만: 멈춤 필터가 없는 같은 장면 (소유)
+	OBSSourceAutoRelease freeze_;             // 실시간 입력만: scene_에 붙인 멈춤 필터 (소유)
+	std::unique_ptr<live::AudioFeed> audioFeed_; // 카메라 소리를 다른 장치에서 받을 때
 };
 
 } // namespace goyo::core

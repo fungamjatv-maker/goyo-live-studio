@@ -309,7 +309,8 @@ void Macros::execute(const Run &run, const Step &step)
 	case Action::MediaPlay:
 	case Action::MediaPause:
 	case Action::MediaRestart:
-		if (!in->isMedia()) {
+		// 일시정지·재생은 실시간 입력에도 쓴다 (vMix Live Pause, D-062)
+		if (!(step.action == Action::MediaRestart ? in->isMedia() : in->canPause())) {
 			fail("미디어 입력이 아닙니다");
 			break;
 		}

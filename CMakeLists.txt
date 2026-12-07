@@ -3,6 +3,9 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(GoyoLiveStudio VERSION 0.3.0 LANGUAGES C CXX)
+if(APPLE)
+  enable_language(OBJCXX) # 카메라 형식 목록 (D-062)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -73,6 +76,8 @@ add_library(goyo-core STATIC
   src/core/Slides.cpp
   src/core/Devices.cpp
   src/core/Devices.h
+  src/core/LiveInput.cpp
+  src/core/LiveInput.h
   src/core/Slides.h
   src/core/SlideshowSource.cpp
   src/core/SlideshowSource.h
@@ -91,8 +96,9 @@ set(GOYO_UPDATE_FEED "https://github.com/fungamjatv-maker/goyo-live-studio/relea
 target_compile_definitions(goyo-core PRIVATE GOYO_VERSION="${PROJECT_VERSION}" GOYO_UPDATE_FEED="${GOYO_UPDATE_FEED}")
 # 스트림 키 보관: macOS 키체인 / Windows 자격 증명 관리자 (D-025)
 if(APPLE)
-  target_sources(goyo-core PRIVATE src/core/SecretStore_mac.cpp src/core/Performance_mac.cpp src/core/Slides_mac.cpp)
-  target_link_libraries(goyo-core PRIVATE "-framework Security" "-framework CoreFoundation" "-framework IOKit" "-framework ApplicationServices" "-framework ImageIO")
+  target_sources(goyo-core PRIVATE src/core/SecretStore_mac.cpp src/core/Performance_mac.cpp src/core/Slides_mac.cpp src/core/Devices_mac.mm)
+  set_source_files_properties(src/core/Devices_mac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+  target_link_libraries(goyo-core PRIVATE "-framework Security" "-framework CoreFoundation" "-framework IOKit" "-framework ApplicationServices" "-framework ImageIO" "-framework Foundation" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
 elseif(WIN32)
   target_sources(goyo-core PRIVATE src/core/SecretStore_win.cpp src/core/Performance_win.cpp src/core/Slides_win.cpp)
   target_link_libraries(goyo-core PRIVATE Advapi32 pdh)
@@ -107,6 +113,8 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/AudioSettingsDialog.cpp
   src/ui/AddInputDialog.cpp
   src/ui/AddInputDialog.h
+  src/ui/CameraForm.cpp
+  src/ui/CameraForm.h
   src/ui/SlideImporter.cpp
   src/ui/SlideImporter.h
   src/ui/SlideshowDialog.cpp

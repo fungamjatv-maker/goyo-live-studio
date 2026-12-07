@@ -2,7 +2,9 @@
 #include "core/Input.h"
 
 #include "core/BrowserPlayer.h"
+#include "core/Devices.h"
 #include "core/InputAudio.h"
+#include "core/LiveInput.h"
 #include "core/Slides.h"
 #include "core/SlideshowSource.h"
 #include "core/SyncTestSource.h"
@@ -200,7 +202,10 @@ std::unique_ptr<Input> Input::create(int number, const std::string &name, Kind k
 		settings = defaults;
 	}
 	OBSDataAutoRelease engine = toEngine(kind, settings);
-	obs_source_t *content = obs_source_create_private(sourceIdFor(kind), name.c_str(), engine);
+	const bool deckLink = kind == Kind::Camera &&
+			      std::strcmp(obs_data_get_string(settings, kCameraEngine), "decklink") == 0;
+	obs_source_t *content = obs_source_create_private(deckLink ? devices::kDeckLinkInputId : sourceIdFor(kind),
+							  name.c_str(), engine);
 	if (!content)
 		return nullptr;
 	return std::unique_ptr<Input>(new Input(number, name, kind, content));
@@ -232,7 +237,15 @@ Input::Input(int number, std::string name, Kind kind, obs_source_t *content)
 	}
 	scene_ = obs_scene_create_private(name_.c_str());
 	item_ = obs_scene_add(scene_, content_);
-	placeContent();
+	placeContent(item_);
+	if (isLive()) {
+		liveScene_ = obs_scene_create_private((name_ + " (개별 녹화)").c_str());
+		placeContent(obs_scene_add(liveScene_, content_));
+		freeze_ = live::createFreeze();
+		if (freeze_)
+			obs_source_filter_add(source(), freeze_);
+	}
+	applyCamera();
 	// vMix처럼 모든 입력은 항상 "보이는" 상태로 두어 프리뷰·썸네일에서 바로 재생되게 한다.
 	// 장면에 올리면 하위 소스(내용)까지 함께 보이는 상태가 된다.
 	obs_source_inc_showing(source());
@@ -240,43 +253,49 @@ Input::Input(int number, std::string name, Kind kind, obs_source_t *content)
 
 Input::~Input()
 {
+	audioFeed_.reset(); // 내용 소스에 소리를 넣는 일을 먼저 멈춘다
+	if (freeze_)
+		obs_source_filter_remove(source(), freeze_);
 	for (obs_source_t *f : {preFilter_.Get(), postFilter_.Get()})
 		if (f)
 			obs_source_filter_remove(content_, f);
 	obs_source_dec_showing(source());
 	// 장면이 해제되면 장면 항목이 가진 내용 소스 참조도 해제된다. 내 참조는 content_가 해제
 	obs_scene_release(scene_);
+	if (liveScene_)
+		obs_scene_release(liveScene_);
+	liveScene_ = nullptr;
 	scene_ = nullptr;
 	item_ = nullptr;
 }
 
-void Input::placeContent()
+void Input::placeContent(obs_sceneitem_t *item)
 {
-	if (!item_)
+	if (!item)
 		return;
 	uint32_t cx, cy;
 	canvasSize(cx, cy);
 
 	if (kind_ == Kind::Title) {
 		// 타이틀: 원래 크기 그대로, 화면 아래쪽 가운데 (로워서드 위치)
-		obs_sceneitem_set_bounds_type(item_, OBS_BOUNDS_NONE);
-		obs_sceneitem_set_alignment(item_, OBS_ALIGN_BOTTOM);
+		obs_sceneitem_set_bounds_type(item, OBS_BOUNDS_NONE);
+		obs_sceneitem_set_alignment(item, OBS_ALIGN_BOTTOM);
 		vec2 pos;
 		vec2_set(&pos, float(cx) * 0.5f, float(cy) * 0.9f);
-		obs_sceneitem_set_pos(item_, &pos);
+		obs_sceneitem_set_pos(item, &pos);
 		return;
 	}
 
 	// 나머지: OBS의 "화면에 맞춤"과 같이 비율 유지하며 캔버스 안에 가운데 정렬
 	vec2 pos;
 	vec2_set(&pos, 0.0f, 0.0f);
-	obs_sceneitem_set_pos(item_, &pos);
-	obs_sceneitem_set_alignment(item_, OBS_ALIGN_LEFT | OBS_ALIGN_TOP);
-	obs_sceneitem_set_bounds_type(item_, OBS_BOUNDS_SCALE_INNER);
-	obs_sceneitem_set_bounds_alignment(item_, OBS_ALIGN_CENTER);
+	obs_sceneitem_set_pos(item, &pos);
+	obs_sceneitem_set_alignment(item, OBS_ALIGN_LEFT | OBS_ALIGN_TOP);
+	obs_sceneitem_set_bounds_type(item, OBS_BOUNDS_SCALE_INNER);
+	obs_sceneitem_set_bounds_alignment(item, OBS_ALIGN_CENTER);
 	vec2 bounds;
 	vec2_set(&bounds, float(cx), float(cy));
-	obs_sceneitem_set_bounds(item_, &bounds);
+	obs_sceneitem_set_bounds(item, &bounds);
 }
 
 void Input::setName(const std::string &name)
@@ -345,12 +364,39 @@ void Input::updateSettings(obs_data_t *settings)
 {
 	OBSDataAutoRelease engine = toEngine(kind_, settings);
 	obs_source_update(content_, engine);
+	applyCamera();
 }
 
 void Input::resetSettings(obs_data_t *settings)
 {
 	OBSDataAutoRelease engine = toEngine(kind_, settings);
 	obs_source_reset_settings(content_, engine);
+	applyCamera();
+}
+
+void Input::applyCamera()
+{
+	if (kind_ != Kind::Camera)
+		return;
+	OBSDataAutoRelease s = obs_source_get_settings(content_);
+	const obs_deinterlace_mode mode = obs_data_get_bool(s, kCameraInterlaced) ? OBS_DEINTERLACE_MODE_YADIF
+										  : OBS_DEINTERLACE_MODE_DISABLE;
+	if (obs_source_get_deinterlace_mode(content_) != mode) {
+		obs_source_set_deinterlace_field_order(content_, OBS_DEINTERLACE_FIELD_ORDER_TOP);
+		obs_source_set_deinterlace_mode(content_, mode);
+	}
+	std::string audio = obs_data_get_string(s, kCameraAudio);
+	const bool deckLink = std::strcmp(obs_data_get_string(s, kCameraEngine), "decklink") == 0;
+	if (audio == "none")
+		audio.clear();
+	else if (audio == "builtin") // DeckLink는 플러그인이 소리까지 함께 준다
+		audio = deckLink ? std::string() : devices::builtInAudio(obs_data_get_string(s, "device"));
+	if ((audioFeed_ ? audioFeed_->deviceId() : std::string()) == audio)
+		return;
+	audioFeed_.reset();
+	if (!audio.empty())
+		audioFeed_ = std::make_unique<live::AudioFeed>(content_, audio);
+	blog(LOG_INFO, "[camera] '%s' 오디오 장치: %s", name_.c_str(), audio.empty() ? "(없음 또는 카메라가 직접)" : audio.c_str());
 }
 
 obs_properties_t *Input::properties() const
@@ -422,12 +468,16 @@ bool Input::isMedia() const
 
 void Input::setPaused(bool paused)
 {
-	if (isMedia())
+	if (isLive())
+		live::setFrozen(freeze_, paused);
+	else if (isMedia())
 		obs_source_media_play_pause(content_, paused);
 }
 
 bool Input::isPaused() const
 {
+	if (isLive())
+		return live::isFrozen(freeze_);
 	return isMedia() && obs_source_media_get_state(content_) == OBS_MEDIA_STATE_PAUSED;
 }
 
