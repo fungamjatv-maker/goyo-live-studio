@@ -111,22 +111,30 @@ void canvasSize(uint32_t &cx, uint32_t &cy)
 	}
 }
 
-} // namespace
-
-vec4 Show::fitRect(const Slide *s, Fit fit)
+// 비율을 지키며 화면 가운데에 놓았을 때의 위치 (0~1)
+vec4 fitRect(const Slide *s)
 {
 	vec4 r;
 	vec4_set(&r, 0, 0, 1, 1);
-	if (!s || !s->cx || !s->cy || fit == Fit::Stretch)
+	if (!s || !s->cx || !s->cy)
 		return r;
 	uint32_t cx, cy;
 	canvasSize(cx, cy);
-	const float sx = float(cx) / float(s->cx), sy = float(cy) / float(s->cy);
-	const float scale = fit == Fit::Fill ? std::max(sx, sy) : std::min(sx, sy);
+	const float scale = std::min(float(cx) / float(s->cx), float(cy) / float(s->cy));
 	const float w = float(s->cx) * scale / float(cx), h = float(s->cy) * scale / float(cy);
 	vec4_set(&r, (1.0f - w) / 2.0f, (1.0f - h) / 2.0f, w, h);
 	return r;
 }
+
+// 가운데를 남기고 num:den 비율로 자른다
+QImage cropTo(const QImage &image, int num, int den)
+{
+	const int w = std::min(image.width(), image.height() * num / den);
+	const int h = std::min(image.height(), image.width() * den / num);
+	return image.copy((image.width() - w) / 2, (image.height() - h) / 2, w, h);
+}
+
+} // namespace
 
 Show::Show(obs_data_t *settings)
 {
@@ -171,14 +179,14 @@ void Show::update(obs_data_t *settings)
 		files.emplace_back(obs_data_get_string(item, "value"));
 	}
 	const std::string effect = obs_data_get_string(settings, "effect");
-	const std::string fitKey = obs_data_get_string(settings, "fit");
-	const Fit fit = fitKey == "fill" ? Fit::Fill : fitKey == "stretch" ? Fit::Stretch : Fit::Inside;
+	const std::string aspectKey = obs_data_get_string(settings, "aspect");
+	const Aspect aspect = aspectKey == "16:9" ? Aspect::Wide : aspectKey == "4:3" ? Aspect::Standard : Aspect::Original;
 	std::vector<SlidePtr> dropped;
 	{
 		std::lock_guard lock(mutex_);
-		if (fit != fit_) {
-			fit_ = fit;
-			dropCacheLocked(dropped); // 읽는 크기가 다르다
+		if (aspect != aspect_) {
+			aspect_ = aspect;
+			dropCacheLocked(dropped); // 읽을 때 자른다
 		}
 		if (files != files_) {
 			files_ = std::move(files);
@@ -341,12 +349,20 @@ void Show::loadLoop()
 		slide->index = *it;
 		slide->generation = generation_;
 		const std::string path = files_[size_t(*it)];
-		const bool inside = fit_ == Fit::Inside;
+		const Aspect aspect = aspect_;
 		lock.unlock();
 		uint32_t cx, cy;
 		canvasSize(cx, cy);
-		// 꽉 채울 때는 잘려 나갈 위아래까지 읽어야 또렷하다 (4:3이면 1920×1440)
-		slide->image = slides::loadImage(path, int(cx), int(inside ? cy : cx)).convertToFormat(QImage::Format_RGBA8888);
+		// 자를 때는 잘려 나갈 위아래까지 읽어야 또렷하다 (4:3이면 1920×1440)
+		QImage image = slides::loadImage(path, int(cx), int(aspect == Aspect::Original ? cy : cx));
+		if (aspect == Aspect::Wide && !image.isNull())
+			image = cropTo(image, 16, 9);
+		// 4:3에 가까운 것(A4 등)은 4:3에서 자르지 않고 다 보여 준다
+		else if (aspect == Aspect::Standard && !image.isNull() && !slides::isNear43(image.width(), image.height()))
+			image = cropTo(image, 4, 3);
+		if (!image.isNull() && (image.width() > int(cx) || image.height() > int(cy)))
+			image = image.scaled(int(cx), int(cy), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+		slide->image = image.convertToFormat(QImage::Format_RGBA8888);
 		if (slide->image.isNull())
 			blog(LOG_WARNING, "[slides] 그림을 읽지 못함: %s", path.c_str());
 		lock.lock();
@@ -388,7 +404,6 @@ void Show::tick(float seconds)
 		duration = duration_;
 		backward = backward_;
 		drawBorders_ = borders_;
-		drawFit_ = fit_;
 	}
 	if (wakeLoader)
 		wake_.notify_all();
@@ -453,7 +468,7 @@ void Show::render()
 			break;
 		}
 	}
-	const vec4 rectA = fitRect(previous_.get(), drawFit_), rectB = fitRect(current_.get(), drawFit_);
+	const vec4 rectA = fitRect(previous_.get()), rectB = fitRect(current_.get());
 	auto param = [this](const char *name) { return gs_effect_get_param_by_name(shader_, name); };
 
 	const bool srgb = gs_framebuffer_srgb_enabled();

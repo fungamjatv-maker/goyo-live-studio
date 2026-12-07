@@ -3,7 +3,7 @@
 // OBS image-source의 슬라이드쇼에는 원하는 장으로 바로 가는 기능이 없고, 설정을 바꾸면 첫 장으로 돌아가며,
 // 전환 중에 누른 넘김이 무시되므로 vMix처럼 동작하는 소스를 따로 만든다.
 // 설정: files [{value}], interval_ms, effect (cut·fade·slide·wipe), effect_ms,
-// fit (inside = 비율 유지 · fill = 꽉 채우고 넘치면 자름 · stretch = 늘림), black_borders, loop, auto
+// aspect ("16:9" · "4:3" · 빈 값 = 원래대로. 늘리지 않고 넘치는 곳을 자른다), black_borders, loop, auto
 #pragma once
 
 #include <obs.hpp>
@@ -52,10 +52,8 @@ public:
 
 private:
 	enum class Effect { Cut, Fade, Slide, Wipe };
-	enum class Fit { Inside, Fill, Stretch };
+	enum class Aspect { Original, Wide, Standard }; // 원래대로 · 16:9 · 4:3
 	using SlidePtr = std::shared_ptr<Slide>;
-	// 비율에 맞춰 놓은 그림 위치 (화면을 0~1로)
-	static vec4 fitRect(const Slide *s, Fit fit);
 
 	void loadLoop();
 	bool stepLocked(int delta);
@@ -74,7 +72,7 @@ private:
 	bool autoSetting_ = false; // 설정에 마지막으로 적혀 있던 값
 	bool loop_ = false;
 	bool borders_ = true;
-	Fit fit_ = Fit::Inside;
+	Aspect aspect_ = Aspect::Original;
 	bool resetTimer_ = false;
 	Effect effect_ = Effect::Fade;
 	float interval_ = 2.0f;
@@ -90,7 +88,6 @@ private:
 	float activeDuration_ = 0.0f;
 	bool activeBackward_ = false;
 	bool drawBorders_ = true;
-	Fit drawFit_ = Fit::Inside;
 	gs_texture_t *blank_ = nullptr;
 	gs_effect_t *shader_ = nullptr;
 };

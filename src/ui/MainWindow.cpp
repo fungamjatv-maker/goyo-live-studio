@@ -1055,6 +1055,12 @@ void MainWindow::runSlideshowTest(core::Input *in)
 						obs_data_set_int(s, "interval_ms", 2000);
 						obs_data_set_string(s, "effect", "fade");
 					});
+					// 화면 비율 메뉴를 16:9로: 출력 화면이 바로 꽉 차야 한다 (눈으로 확인)
+					if (auto *aspect = slideshowDialog_->findChild<QComboBox *>(QStringLiteral("SlideAspect")))
+						aspect->setCurrentText(QStringLiteral("16:9"));
+					OBSDataAutoRelease after = in->settings();
+					check("화면 비율 16:9로 바꿈", !strcmp(obs_data_get_string(after, "aspect"), "16:9"), in);
+					slideshowDialog_->close();
 				});
 			});
 		});
@@ -1137,6 +1143,8 @@ void MainWindow::addPresentation(const QString &path, int number)
 		OBSDataAutoRelease settings = core::Input::defaultSettings(Kind::PowerPoint);
 		obs_data_set_string(settings, "presentation", path.toUtf8().constData());
 		obs_data_set_string(settings, "folder", result.folder.c_str());
+		if (const auto files = core::slides::imagesInFolder(result.folder); !files.empty())
+			obs_data_set_string(settings, "aspect", core::slides::naturalAspect(files.front()).c_str());
 		core::Input *in = studio_->createInput(Kind::PowerPoint, QFileInfo(path).completeBaseName().toStdString(),
 						       settings);
 		if (!in)

@@ -172,4 +172,15 @@ QImage loadImage(const std::string &path, int maxWidth, int maxHeight)
 	return image;
 }
 
+bool isNear43(int width, int height)
+{
+	return double(width) / double(std::max(1, height)) < (4.0 / 3.0 + 16.0 / 9.0) / 2.0;
+}
+
+std::string naturalAspect(const std::string &path)
+{
+	const QSize size = QImageReader(QString::fromStdString(path)).size();
+	return size.isValid() && isNear43(size.width(), size.height()) ? "4:3" : "16:9";
+}
+
 } // namespace goyo::core::slides

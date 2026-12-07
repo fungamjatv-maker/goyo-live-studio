@@ -77,20 +77,30 @@ SlideshowDialog::SlideshowDialog(core::Input *input, QWidget *parent) : QDialog(
 	top->addStretch(1);
 	root->addLayout(top);
 
-	// 4:3 발표를 16:9 화면에 (또는 그 반대로) 어떻게 놓을지. 슬라이드 비율은 파일에서 저절로 안다
 	top = new QHBoxLayout;
 	top->setSpacing(6);
-	top->addWidget(new QLabel(QStringLiteral("화면 맞춤"), this));
-	fit_ = new QComboBox(this);
-	fit_->addItem(QStringLiteral("비율 유지 (남는 곳은 여백)"), QStringLiteral("inside"));
-	fit_->addItem(QStringLiteral("꽉 채우기 (넘치는 곳은 잘림)"), QStringLiteral("fill"));
-	fit_->addItem(QStringLiteral("늘려서 채우기 (모양이 늘어남)"), QStringLiteral("stretch"));
-	fit_->setCurrentIndex(std::max(0, fit_->findData(QString::fromUtf8(obs_data_get_string(s, "fit")))));
-	fit_->setMinimumWidth(230);
-	top->addWidget(fit_);
-	top->addSpacing(14);
+	// 발표만: 사진은 한 장씩 비율이 달라 늘 원래대로 보여 준다
+	if (input->kind() == core::Input::Kind::PowerPoint) {
+		top->addWidget(new QLabel(QStringLiteral("화면 비율"), this));
+		aspect_ = new QComboBox(this);
+		aspect_->setObjectName(QStringLiteral("SlideAspect"));
+		aspect_->addItem(QStringLiteral("16:9"), QStringLiteral("16:9"));
+		aspect_->addItem(QStringLiteral("4:3"), QStringLiteral("4:3"));
+		QString value = QString::fromUtf8(obs_data_get_string(s, "aspect"));
+		if (const auto files = input->slideFiles(); value.isEmpty() && !files.empty())
+			value = QString::fromStdString(core::slides::naturalAspect(files.front()));
+		aspect_->setCurrentIndex(std::max(0, aspect_->findData(value)));
+		aspect_->setMinimumWidth(100);
+		top->addWidget(aspect_);
+		top->addSpacing(14);
+		connect(aspect_, &QComboBox::currentIndexChanged, this, [this]() {
+			apply([this](obs_data_t *d) {
+				obs_data_set_string(d, "aspect", aspect_->currentData().toString().toUtf8().constData());
+			});
+		});
+	}
 	borders_ = new QCheckBox(QStringLiteral("검은 여백 넣기"), this);
-	borders_->setToolTip(QStringLiteral("남는 곳을 검정으로 채웁니다. 끄면 투명합니다 (비율 유지일 때)"));
+	borders_->setToolTip(QStringLiteral("남는 곳을 검정으로 채웁니다. 끄면 투명합니다"));
 	borders_->setChecked(obs_data_get_bool(s, "black_borders"));
 	top->addWidget(borders_);
 	top->addSpacing(14);
@@ -153,9 +163,6 @@ SlideshowDialog::SlideshowDialog(core::Input *input, QWidget *parent) : QDialog(
 		apply([this](obs_data_t *d) {
 			obs_data_set_string(d, "effect", effect_->currentData().toString().toUtf8().constData());
 		});
-	});
-	connect(fit_, &QComboBox::currentIndexChanged, this, [this]() {
-		apply([this](obs_data_t *d) { obs_data_set_string(d, "fit", fit_->currentData().toString().toUtf8().constData()); });
 	});
 	connect(duration_, &QSpinBox::valueChanged, this,
 		[this](int v) { apply([v](obs_data_t *d) { obs_data_set_int(d, "effect_ms", v); }); });

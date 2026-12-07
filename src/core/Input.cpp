@@ -174,7 +174,7 @@ obs_data_t *Input::defaultSettings(Kind kind)
 		obs_data_set_int(s, "interval_ms", 2000);
 		obs_data_set_string(s, "effect", "fade");
 		obs_data_set_int(s, "effect_ms", 500);
-		obs_data_set_string(s, "fit", "inside");
+		obs_data_set_string(s, "aspect", ""); // 발표는 가져올 때 파일의 비율로 정한다
 		obs_data_set_bool(s, "black_borders", true);
 		obs_data_set_bool(s, "loop", !ppt);
 		break;

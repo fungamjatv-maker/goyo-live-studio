@@ -39,4 +39,8 @@ std::vector<std::string> imagesInFolder(const std::string &folder);
 // 어느 스레드에서나 부를 수 있다. 읽지 못하면 빈 그림
 QImage loadImage(const std::string &path, int maxWidth, int maxHeight);
 
+// 그림 비율이 4:3과 16:9 중 어느 쪽에 가까운지: "4:3" 또는 "16:9" (설정 "aspect" 값). 읽지 못하면 "16:9"
+std::string naturalAspect(const std::string &path);
+bool isNear43(int width, int height);
+
 } // namespace goyo::core::slides
