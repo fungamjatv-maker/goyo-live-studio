@@ -39,6 +39,8 @@ public:
 	void refreshTitle() { updateTitle(); }
 	// 메인 스레드 타이머에서 호출 (미터, 타임코드 갱신)
 	void tick();
+	// 출력 제목 줄의 경고 (Settings > Alerts). 빈 글자 = 없음
+	void setAlert(const QString &text);
 
 signals:
 	// 입력 타일을 이 모니터에 끌어다 놓음 (입력 번호)
@@ -47,6 +49,7 @@ signals:
 	void filesDropped(const QStringList &paths);
 	// 외부 모니터 출력 버튼 (메뉴를 띄울 위치)
 	void projectorRequested(const QPoint &globalPos);
+	void clicked(); // 화면을 누름 (Settings > Options > Activate QuickPlay by clicking Preview Window)
 	// 웹 브라우저 입력의 오른쪽 메뉴 "속성…"
 	void settingsRequested(core::Input *input);
 	void changeRequested(core::Input *input); // 종류별 설정 창 (제목 편집 · 슬라이드쇼 · 주소)
@@ -73,6 +76,7 @@ private:
 	core::AudioMeter meter_;
 
 	QLabel *title_ = nullptr;
+	QLabel *alert_ = nullptr;
 	DisplayWidget *display_ = nullptr;
 	QToolButton *playPause_ = nullptr;
 	QToolButton *restart_ = nullptr;

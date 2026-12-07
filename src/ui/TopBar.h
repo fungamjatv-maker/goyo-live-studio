@@ -33,12 +33,18 @@ signals:
 	void saveRequested();
 	void saveAsRequested();
 	void recentRequested(const QString &path);
+	void clearRecentRequested();
+	void lastRequested();
+	void pauseInputsRequested();
+	void basicToggled(bool on);
+	void settingsRequested();
 
 protected:
 	void mouseDoubleClickEvent(QMouseEvent *event) override;
 	void mousePressEvent(QMouseEvent *event) override;
 
 private:
+	bool basic_ = false;
 	QMenu *fullscreenMenu_ = nullptr;
 	QMenu *settingsMenu_ = nullptr;
 	QToolButton *settingsButton_ = nullptr;

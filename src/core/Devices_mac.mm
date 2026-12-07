@@ -7,6 +7,8 @@
 #include <media-io/video-io.h>
 
 #import <AVFoundation/AVFoundation.h>
+#import <AppKit/AppKit.h>
+#import <ColorSync/ColorSync.h>
 
 namespace goyo::core::devices {
 
@@ -131,6 +133,53 @@ std::string linkedAudioImpl(const std::string &cameraId)
 				return d.uniqueID.UTF8String;
 	}
 	return {};
+}
+
+std::vector<Device> displays()
+{
+	std::vector<Device> out;
+	for (NSScreen *screen in NSScreen.screens) {
+		const CGDirectDisplayID id = [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+		CFUUIDRef uuid = CGDisplayCreateUUIDFromDisplayID(id);
+		if (!uuid)
+			continue;
+		NSString *text = CFBridgingRelease(CFUUIDCreateString(kCFAllocatorDefault, uuid));
+		CFRelease(uuid);
+		NSString *name = [NSString stringWithFormat:@"%@ (%.0fx%.0f)", screen.localizedName, screen.frame.size.width,
+							    screen.frame.size.height];
+		out.push_back({text.UTF8String, name.UTF8String});
+	}
+	return out;
+}
+
+std::vector<Device> windows()
+{
+	std::vector<Device> out;
+	// 창 제목은 화면 기록 권한이 있어야 나온다. 없으면 앱 이름만 보인다 (권한을 묻지는 않는다)
+	NSArray *list = CFBridgingRelease(CGWindowListCopyWindowInfo(
+		kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+	for (NSDictionary *w in list) {
+		if ([w[(id)kCGWindowLayer] intValue] != 0 || [w[(id)kCGWindowOwnerPID] intValue] == getpid())
+			continue;
+		CGRect box = CGRectZero;
+		CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[(id)kCGWindowBounds], &box);
+		if (box.size.width < 80 || box.size.height < 60)
+			continue;
+		NSString *owner = w[(id)kCGWindowOwnerName] ?: @"", *title = w[(id)kCGWindowName] ?: @"";
+		NSString *name = title.length ? [NSString stringWithFormat:@"%@ - %@", owner, title] : owner;
+		out.push_back({[w[(id)kCGWindowNumber] stringValue].UTF8String, name.UTF8String});
+	}
+	return out;
+}
+
+std::vector<Device> applications()
+{
+	std::vector<Device> out;
+	for (NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications)
+		if (app.activationPolicy == NSApplicationActivationPolicyRegular && app.bundleIdentifier &&
+		    app.processIdentifier != getpid())
+			out.push_back({app.bundleIdentifier.UTF8String, (app.localizedName ?: app.bundleIdentifier).UTF8String});
+	return out;
 }
 
 } // namespace goyo::core::devices

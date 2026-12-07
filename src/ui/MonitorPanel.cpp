@@ -153,6 +153,10 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 	title_ = new QLabel(header);
 	title_->setObjectName(QStringLiteral("MonitorTitle"));
 	hl->addWidget(title_, 1);
+	alert_ = new QLabel(header);
+	alert_->setObjectName(QStringLiteral("OutputAlert"));
+	alert_->hide();
+	hl->addWidget(alert_);
 	if (isPreview) {
 		auto *safe = iconButton(QStringLiteral("safe-area"), QStringLiteral("Safe Areas"), header, 15);
 		safe->setCheckable(true);
@@ -216,18 +220,18 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 		}
 		updateTransport();
 	});
-	previous_ = iconButton(QStringLiteral("previous"), QStringLiteral("Previous Picture"), footer, 14);
+	previous_ = iconButton(QStringLiteral("previous"), QStringLiteral("Previous"), footer, 14);
 	fl->addWidget(previous_);
 	connect(previous_, &QToolButton::clicked, this, [this]() {
 		if (input_)
-			input_->previousSlide();
+			input_->stepItem(-1);
 		updateTransport();
 	});
 	next_ = iconButton(QStringLiteral("next"), QStringLiteral("Next slide (Space or Enter)"), footer, 14);
 	fl->addWidget(next_);
 	connect(next_, &QToolButton::clicked, this, [this]() {
 		if (input_)
-			input_->nextSlide();
+			input_->stepItem(1);
 		updateTransport();
 	});
 	playPause_ = iconButton(QStringLiteral("pause"), QString(), footer, 14);
@@ -365,8 +369,8 @@ void MonitorPanel::updateTransport()
 	const bool slides = input_ && input_->isSlideshow();
 	const bool media = input_ && input_->isMedia();
 	const bool running = slides ? input_->isSlideAuto() : !(input_ && input_->canPause() && input_->isPaused());
-	previous_->setVisible(slides);
-	next_->setVisible(slides);
+	previous_->setVisible(input_ && input_->hasItems());
+	next_->setVisible(input_ && input_->hasItems());
 	const bool live = input_ && input_->isLive();
 	playPause_->setEnabled(media || slides || live);
 	restart_->setEnabled(media || slides);
@@ -421,6 +425,13 @@ void MonitorPanel::tick()
 		updateTransport();
 }
 
+void MonitorPanel::setAlert(const QString &text)
+{
+	if (alert_->text() != text)
+		alert_->setText(text);
+	alert_->setVisible(!text.isEmpty());
+}
+
 void MonitorPanel::refreshAudio()
 {
 	const bool hasAudio = input_ && input_->hasAudio();
@@ -440,6 +451,9 @@ bool MonitorPanel::eventFilter(QObject *watched, QEvent *event)
 {
 	if (watched == display_ && input_ && input_->isInteractive() && handleInteraction(event))
 		return true;
+	if (watched == display_ && event->type() == QEvent::MouseButtonPress &&
+	    static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton)
+		emit clicked();
 	return QFrame::eventFilter(watched, event);
 }
 

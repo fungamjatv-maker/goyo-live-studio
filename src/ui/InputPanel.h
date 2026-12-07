@@ -13,7 +13,6 @@
 
 class QButtonGroup;
 class QFrame;
-class QGridLayout;
 class QLabel;
 class QMimeData;
 class QScrollArea;
@@ -48,6 +47,13 @@ public:
 	int heightForRows(int rows) const;
 	// 한 줄 늘 때 늘어나는 높이
 	static int rowStep();
+	// 믹서 높이 (보통 크기 타일 한 줄). 입력 크기를 바꿔도 그대로
+	int mixerHeight() const;
+	void applyPrefs()
+	{
+		refreshStates();
+		resizeTiles();
+	}
 
 	// 떼어 낸 창에 있는지 (핀 버튼 표시)
 	void setDetached(bool detached);
@@ -77,8 +83,6 @@ protected:
 private:
 	void relayout();
 	void resizeTiles();
-	// 뷰포트 폭에 들어가는 고정 폭 타일 열 수
-	static int columnsFor(int viewportWidth);
 	InputTile *tileAt(const QPoint &panelPos) const;
 	// 그 위치의 색 탭 번호 (0 = 회색 전체, 1~6 = 분류 색, 7 = 검색, 없으면 -1)
 	int tabAt(const QPoint &panelPos) const;
@@ -102,8 +106,6 @@ private:
 	bool searchPending_ = false;
 	QScrollArea *scroll_ = nullptr;
 	QWidget *grid_ = nullptr;
-	QGridLayout *gridLayout_ = nullptr;
-	int columns_ = 1;
 	QToolButton *pin_ = nullptr;
 	QWidget *bar_ = nullptr; // 색 탭 줄
 	bool detached_ = false;

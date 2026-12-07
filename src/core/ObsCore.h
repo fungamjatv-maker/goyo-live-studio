@@ -16,6 +16,10 @@ struct VideoSettings {
 	uint32_t outputHeight = 1080;
 	uint32_t fpsNum = 30;
 	uint32_t fpsDen = 1;
+	bool operator==(const VideoSettings &) const = default;
+	// 앱 설정에 저장 (Settings > Display, D-068). 다음에 켤 때 쓴다
+	static VideoSettings load();
+	void save() const;
 };
 
 struct AudioSettings {

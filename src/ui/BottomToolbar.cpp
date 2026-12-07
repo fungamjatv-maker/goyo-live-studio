@@ -77,9 +77,8 @@ void BottomToolbar::setIsoState(const QString &text, const QString &tone, const 
 	setTone(iso_, tone);
 }
 
-void BottomToolbar::setMacroState(const QString &text, const QString &tone, const QString &tooltip)
+void BottomToolbar::setMacroState(const QString &tone, const QString &tooltip)
 {
-	macro_->setText(text);
 	macro_->setToolTip(tooltip);
 	setTone(macro_, tone);
 }
@@ -131,6 +130,9 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	add->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	add->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
 	add->setMinimumWidth(120);
+	add->setPopupMode(QToolButton::MenuButtonPopup);
+	addMenu_ = new QMenu(add);
+	add->setMenu(addMenu_);
 	connect(add, &QToolButton::clicked, this, &BottomToolbar::addInputDialogRequested);
 	l->addWidget(add);
 
@@ -200,28 +202,44 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	playlistGear->setToolTip(QStringLiteral("PlayList Window"));
 	connect(playlist_, &QPushButton::clicked, this, &BottomToolbar::playlistClicked);
 	connect(playlistGear, &QToolButton::clicked, this, &BottomToolbar::playlistSettingsRequested);
-	// ---- 타이틀 (8단계): 누르면 자막 편집, ▼ 자막 입력 목록·새 자막 ----
-	QToolButton *titleGear = nullptr;
-	QToolButton *titleDrop = nullptr;
-	QPushButton *title = nullptr;
-	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("text")), QStringLiteral("Title"), title, titleGear,
-				 &titleDrop),
-		     1);
-	title->setToolTip(QStringLiteral("Edit Title (the title in Preview, or add a new title)"));
-	titleMenu_ = new QMenu(titleDrop);
-	titleDrop->setMenu(titleMenu_);
-	titleDrop->setToolTip(QStringLiteral("Select Title Input"));
-	titleGear->setToolTip(QStringLiteral("New Title"));
-	connect(title, &QPushButton::clicked, this, &BottomToolbar::titleClicked);
-	connect(titleGear, &QToolButton::clicked, this, [this]() { emit addInputRequested(int(Kind::Template)); });
-	// ---- 매크로 (10단계): 누르면 매크로 목록(실행), 톱니로 매크로 창 ----
-	QToolButton *macroGear = nullptr;
-	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("macro")), QStringLiteral("Macros"), macro_, macroGear), 1);
+	// ---- 오른쪽 (vMix): Overlay · ☰ · Statistics · Shortcuts · Snapshot · Lock (D-067) ----
+	l->addStretch(1);
+	auto *overlay = new QPushButton(QStringLiteral("Overlay"), this);
+	overlay->setProperty("role", "corner");
+	overlay->setFocusPolicy(Qt::NoFocus);
+	overlay->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+	overlay->setToolTip(QStringLiteral("Overlay Settings"));
+	l->addWidget(overlay);
+	connect(overlay, &QPushButton::clicked, this, &BottomToolbar::overlaySettingsRequested);
+	const auto corner = [this, l](const char *icon, const QString &tip) {
+		auto *b = new QPushButton(theme::icon(QString::fromLatin1(icon), Qt::white), QString(), this);
+		b->setProperty("role", "corner");
+		b->setIconSize(QSize(15, 15));
+		b->setFocusPolicy(Qt::NoFocus);
+		b->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+		b->setFixedWidth(30);
+		b->setToolTip(tip);
+		l->addWidget(b);
+		return b;
+	};
+	auto *tools = corner("menu", QStringLiteral("Tools"));
+	toolsMenu_ = new QMenu(tools);
+	connect(tools, &QPushButton::clicked, this, [this, tools]() {
+		// aboutToShow에서 채우므로 크기는 채운 뒤에 안다
+		emit toolsMenu_->aboutToShow();
+		const QSize size = toolsMenu_->sizeHint();
+		const QPoint corner = tools->mapToGlobal(QPoint(tools->width(), 0));
+		toolsMenu_->popup(corner - QPoint(size.width(), size.height()));
+	});
+	connect(corner("stats", QStringLiteral("Statistics")), &QPushButton::clicked, this, &BottomToolbar::statisticsRequested);
+	macro_ = corner("grid", QStringLiteral("Shortcuts"));
 	macro_->setObjectName(QStringLiteral("MacroButton"));
-	macroGear->setToolTip(QStringLiteral("Macros Window"));
-	connect(macro_, &QPushButton::clicked, this,
-		[this]() { emit macroClicked(macro_->mapToGlobal(QPoint(0, 0))); });
-	connect(macroGear, &QToolButton::clicked, this, &BottomToolbar::macroSettingsRequested);
+	connect(macro_, &QPushButton::clicked, this, [this]() { emit macroClicked(macro_->mapToGlobal(QPoint(0, 0))); });
+	connect(corner("snapshot", QStringLiteral("Create a snapshot of the Output")), &QPushButton::clicked, this,
+		&BottomToolbar::snapshotRequested);
+	lock_ = corner("lock", QStringLiteral("Lock the window to prevent accidental clicks"));
+	lock_->setCheckable(true);
+	connect(lock_, &QPushButton::toggled, this, &BottomToolbar::lockToggled);
 }
 
 } // namespace goyo::ui

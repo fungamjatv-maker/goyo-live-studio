@@ -58,6 +58,8 @@ public:
 	void restoreHeadphones();
 	// 헤드폰 장치 메뉴 채우기 ("사용 안 함" + 장치 목록). 메뉴 막대에서도 쓴다
 	void fillHeadphonesMenu(QMenu *menu);
+	// Settings > Audio Outputs (bus 0 = 헤드폰, 1 = A, 2 = B)
+	void chooseDevice(int bus, const QString &name, const QString &id);
 
 	// 떼어 낸 창에 있는지 (핀 버튼 표시, 폭 고정 해제)
 	void setDetached(bool detached);

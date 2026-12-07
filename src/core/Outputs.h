@@ -104,8 +104,17 @@ public:
 
 	struct RecordSettings {
 		std::string folder;          // 비어 있으면 기본 폴더(동영상)
-		std::string format = "mp4";  // "mp4"(하이브리드) 또는 "mkv"
-		int quality = 50;            // 하드웨어 인코더 품질 (OBS 단순 모드 "높은 품질" = 50)
+		std::string format = "mp4";  // "mp4" · "mov" (하이브리드), "mkv"
+		int quality = 50;            // 하드웨어 인코더 품질 (OBS 단순 모드 "높은 품질" = 50). bitrate가 0일 때
+		// vMix Recording Setup (D-069)
+		std::string name = "GOYO";   // 파일 이름 앞부분 (뒤에 날짜 · 시각)
+		std::string codec = "h264";  // "h264" · "hevc"
+		int bitrate = 0;             // kbps, 0 = 품질 기준
+		bool hardware = true;        // 끄면 x264 (h264만)
+		int audioTrack = 0;          // 0 MASTER, 1 BUS A, 2 BUS B
+		int audioBitrate = 192;
+		int splitMinutes = 0;        // 이 시간마다 새 파일 (0 = 끔)
+		bool operator==(const RecordSettings &) const = default;
 	};
 
 	// 프리셋 주소 (rtmp-services/data/services.json 기준)
@@ -164,6 +173,7 @@ public:
 
 	// ---- 녹화 ----
 	bool startRecording(std::string &error);
+	void tick(); // 주기적으로 (UI 스레드): New File Every 시간이 되면 파일을 나눈다
 	void stopRecording();
 	State recordingState() const { return recordState_; }
 	bool isRecording() const { return recordState_ == State::Live || recordState_ == State::Starting; }
@@ -235,6 +245,10 @@ private:
 	struct EncoderSet; // 품질 하나의 영상·오디오 인코더 (같은 품질 목적지끼리 함께 쓴다)
 	EncoderSet *ensureStreamEncoders(const StreamSettings &q, std::string &error);
 	bool ensureRecordEncoders(std::string &error);
+	// 녹화 파일 확장자 · 출력 종류 · 공통 설정 (녹화와 개별 녹화가 함께 쓴다)
+	const char *recordEncoderId() const;
+	const char *recordOutputType() const;
+	obs_data_t *recordOutputSettings(const std::string &path, const std::string &folder, const std::string &name) const; // 호출자가 해제
 	Live *liveOf(const std::string &id) const;
 	void setChannelState(const std::string &id, State state, const std::string &error = {}, int retry = 0);
 	void notify();
@@ -260,6 +274,7 @@ private:
 	std::string recordPath_;
 	std::string recordError_;
 	int64_t recordStartedNs_ = 0;
+	int64_t recordParts_ = 0, isoParts_ = 0; // 지금까지 나눈 횟수
 
 	std::vector<std::unique_ptr<Iso>> isos_;
 	int64_t isoStartedNs_ = 0;

@@ -2,6 +2,13 @@
 <RCC version="1.0">
   <qresource prefix="/">
     <file>icons/gear.svg</file>
+    <file>icons/spin-up.svg</file>
+    <file>icons/spin-down.svg</file>
+    <file>icons/menu.svg</file>
+    <file>icons/stats.svg</file>
+    <file>icons/grid.svg</file>
+    <file>icons/snapshot.svg</file>
+    <file>icons/lock.svg</file>
     <file>icons/monitor.svg</file>
     <file>icons/pause.svg</file>
     <file>icons/restart.svg</file>

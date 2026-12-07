@@ -57,8 +57,9 @@ public:
 	// Template = 자막 템플릿 (8단계, core/TitleTemplate). Title = 글자 하나만 있는 간단한 텍스트
 	// PowerPoint · Photos: 슬라이드쇼 (D-061). 설정 "folder" = 그림 폴더, PowerPoint는 "presentation" = 발표 파일
 	enum class Kind { Camera, Screen, Media, Image, Title, Srt, Color, Audio, SyncTest, Template, Browser, PowerPoint, Photos,
-			  Virtual };
+			  Virtual, List };
 	// Virtual: 다른 입력 · Output · Preview를 그대로 보여 주는 입력 (설정 "mode" = "" · "output" · "preview")
+	// List: 영상 · 소리 파일 여러 개를 차례로 (vMix List, D-066). 설정 "goyo_list" = 파일 목록, "goyo_index" = 지금 파일, "goyo_loop"
 	// vMix식 입력 분류 색 (입력 창 왼쪽 위 색 탭). None = 분류 없음 (회색 "전체" 탭에서만 보임)
 	enum class ColorTag { None, Red, Green, Orange, Purple, Aqua, Blue };
 	static constexpr int kColorTagCount = 7;
@@ -94,6 +95,9 @@ public:
 	bool hasVideo() const { return kind_ != Kind::Audio; }
 	bool isIso() const { return iso_ && hasVideo(); }
 	void setIso(bool iso) { iso_ = iso; }
+	// 입력 창에서 좁은 칸으로 접음 (vMix Collapsing Inputs, D-067)
+	bool isCollapsed() const { return collapsed_; }
+	void setCollapsed(bool on) { collapsed_ = on; }
 	// 새 입력의 기본값: 카메라·화면·SRT 같은 실시간 입력은 켜짐 (나중에 다시 볼 수 없는 영상)
 	static bool defaultIso(Kind kind) { return kind == Kind::Camera || kind == Kind::Screen || kind == Kind::Srt; }
 
@@ -159,6 +163,17 @@ public:
 	int64_t mediaDurationMs() const;
 	// 미디어가 끝까지 재생되어 멈춘 상태인지 (반복 재생이면 끝나지 않음)
 	bool isMediaEnded() const;
+
+	// ---- 목록 (List 입력, D-066) ----
+	bool isList() const { return kind_ == Kind::List; }
+	std::vector<std::string> listFiles() const;
+	int listIndex() const;
+	// 목록을 바꾼다. 지금 파일이 남아 있으면 계속 재생한다
+	void setListFiles(const std::vector<std::string> &files);
+	void playListItem(int index);
+	// 다음 · 이전 파일 (List) 또는 슬라이드. 반복이 꺼져 있으면 끝에서 false
+	bool stepItem(int delta);
+	bool hasItems() const { return isSlideshow() || isList(); }
 
 	// ---- 슬라이드 (PowerPoint · Photos 입력, D-061) ----
 	bool isSlideshow() const { return kind_ == Kind::PowerPoint || kind_ == Kind::Photos; }
@@ -266,6 +281,7 @@ private:
 	float outputGain_ = 1.0f;
 	bool afv_ = true;
 	uint32_t buses_ = BusMaster;
+	bool collapsed_ = false;
 	bool solo_ = false;
 	bool keyboard_ = false;
 	void applyVolume();

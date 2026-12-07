@@ -5,6 +5,7 @@
 #include "core/Studio.h"
 #include "ui/CategoriesDialog.h"
 #include "ui/InputTile.h"
+#include "ui/Prefs.h"
 #include "ui/Theme.h"
 
 #include <QButtonGroup>
@@ -13,7 +14,6 @@
 #include <QInputDialog>
 #include <QDragEnterEvent>
 #include <QFileInfo>
-#include <QGridLayout>
 #include <QSignalBlocker>
 #include <QLabel>
 #include <QMimeData>
@@ -31,11 +31,19 @@ namespace goyo::ui {
 namespace {
 
 // vMix처럼 타일 폭은 창 크기와 상관없이 고정, 왼쪽부터 채우고 남는 폭은 비워 둔다 (D-042)
-constexpr int kTileWidth = 260;
 constexpr int kGap = 8;
 constexpr int kTileChrome = 22 + 6 + 24 + 24 + 2; // 헤더 + 미디어 막대 + 버튼 2줄 + 테두리
-// vMix처럼 타일 크기는 창 크기와 상관없이 고정 (vMix 210×183과 같은 비율). 영상 칸은 16:9
-constexpr int kTileHeight = kTileChrome + kTileWidth * 9 / 16;
+constexpr int kNormalWidth = 260;
+constexpr int kCollapsedWidth = 26;
+// vMix처럼 타일 크기는 창 크기와 상관없이 고정. 크기는 Settings > Display > Input Size. 영상 칸은 16:9
+int tileWidth()
+{
+	return std::clamp(prefs::value("display/inputSize", kNormalWidth).toInt(), 210, 420);
+}
+int tileHeight(int width)
+{
+	return kTileChrome + width * 9 / 16;
+}
 constexpr int kGridMargin = 6;
 
 } // namespace
@@ -144,10 +152,6 @@ InputPanel::InputPanel(core::Studio &studio, QWidget *parent) : QWidget(parent),
 	scroll_->setWidgetResizable(true);
 	grid_ = new QWidget();
 	grid_->setObjectName(QStringLiteral("InputGrid"));
-	gridLayout_ = new QGridLayout(grid_);
-	gridLayout_->setContentsMargins(kGridMargin, kGridMargin, kGridMargin, kGridMargin);
-	gridLayout_->setSpacing(kGap);
-	gridLayout_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
 	scroll_->setWidget(grid_);
 	root->addWidget(scroll_, 1);
 
@@ -192,6 +196,11 @@ void InputPanel::syncInputs()
 		connect(tile, &InputTile::changeRequested, this, &InputPanel::changeRequested);
 		connect(tile, &InputTile::renameRequested, this, &InputPanel::renameRequested);
 		connect(tile, &InputTile::reloadSlidesRequested, this, &InputPanel::reloadSlidesRequested);
+		connect(tile, &InputTile::collapseChanged, this, [this]() {
+			resizeTiles();
+			if (studio_.onInputEdited)
+				studio_.onInputEdited();
+		});
 		// 타일 자신의 메뉴·버튼 처리 중에 타일이 지워지지 않도록 다음 이벤트 루프에서 처리
 		connect(tile, &InputTile::removeRequested, this, &InputPanel::removeRequested, Qt::QueuedConnection);
 		tiles_[in.get()] = tile;
@@ -325,18 +334,8 @@ void InputPanel::setDetached(bool detached)
 				  : QStringLiteral("Pop out the inputs"));
 }
 
-int InputPanel::columnsFor(int viewportWidth)
-{
-	const int inner = viewportWidth - 12; // 격자 여백
-	return std::max(1, (inner + kGap) / (kTileWidth + kGap));
-}
-
 void InputPanel::relayout()
 {
-	columns_ = columnsFor(scroll_->viewport()->width());
-	while (gridLayout_->count() > 0)
-		delete gridLayout_->takeAt(0);
-
 	// 번호 순서로 배치 (studio_.inputs()는 번호 = 위치 순). 선택된 탭에 맞는 입력만 보인다
 	int index = 0;
 	for (const auto &in : studio_.inputs()) {
@@ -347,7 +346,6 @@ void InputPanel::relayout()
 			it->second->hide();
 			continue;
 		}
-		gridLayout_->addWidget(it->second, index / columns_, index % columns_);
 		it->second->show();
 		++index;
 	}
@@ -367,14 +365,25 @@ void InputPanel::relayout()
 
 void InputPanel::resizeTiles()
 {
-	// 타일 크기는 고정. 열 수가 바뀌면 다시 배치
+	// 왼쪽부터 채우고 폭이 모자라면 다음 줄. 접은 입력은 좁은 칸
 	const QSize area = scroll_->viewport()->size();
-	if (columnsFor(area.width()) != columns_) {
-		relayout();
-		return;
+	const int full = tileWidth(), h = tileHeight(full);
+	int x = kGridMargin, y = kGridMargin;
+	bool any = false;
+	for (const auto &in : studio_.inputs()) {
+		auto it = tiles_.find(in.get());
+		if (it == tiles_.end() || !matchesFilter(in.get()))
+			continue;
+		const int w = in->isCollapsed() ? kCollapsedWidth : full;
+		if (x > kGridMargin && x + w > area.width() - kGridMargin) {
+			x = kGridMargin;
+			y += h + kGap;
+		}
+		it->second->setGeometry(x, y, w, h);
+		x += w + kGap;
+		any = true;
 	}
-	for (auto &[input, tile] : tiles_)
-		tile->setFixedSize(kTileWidth, kTileHeight);
+	grid_->setMinimumHeight(any ? y + h + kGridMargin : 0);
 	emptyHint_->setGeometry(QRect(QPoint(0, 0), area));
 }
 
@@ -382,12 +391,17 @@ int InputPanel::heightForRows(int rows) const
 {
 	// 색 탭 줄 + 간격 + 분류 색 줄 + 격자 여백 + 타일 rows줄
 	rows = std::max(1, rows);
-	return bar_->sizeHint().height() + 4 + 3 + kGridMargin * 2 + rows * kTileHeight + (rows - 1) * kGap;
+	return bar_->sizeHint().height() + 4 + 3 + kGridMargin * 2 + rows * tileHeight(tileWidth()) + (rows - 1) * kGap;
+}
+
+int InputPanel::mixerHeight() const
+{
+	return bar_->sizeHint().height() + 4 + 3 + kGridMargin * 2 + tileHeight(kNormalWidth);
 }
 
 int InputPanel::rowStep()
 {
-	return kTileHeight + kGap;
+	return tileHeight(tileWidth()) + kGap;
 }
 
 // ---------------------------------------------------------------- 끌어다 놓기

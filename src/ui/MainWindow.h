@@ -24,6 +24,7 @@ class QTimer;
 
 namespace goyo::core {
 class Updater;
+class WebController;
 class Performance;
 class Input;
 class Studio;
@@ -32,6 +33,8 @@ class Studio;
 namespace goyo::ui {
 
 class SlideImporter;
+class StatisticsDialog;
+class AudioBusManager;
 class InputSettingsDialog;
 class SlideshowDialog;
 
@@ -56,6 +59,7 @@ public:
 	struct Options {
 		QString projectPath; // 시작할 때 열 프로젝트 (없으면 빈 프로젝트)
 		SoakOptions soak;    // 장시간 테스트 모드 (--soak)
+		bool test = false;   // 자동 시험: 자동 저장 · 시작할 때 할 일을 하지 않는다
 	};
 
 	explicit MainWindow(const Options &options, QWidget *parent = nullptr);
@@ -89,6 +93,7 @@ public:
 	// 시험용 (--headphone-test): 헤드폰 믹스를 기본 출력으로 -50 dB 이하로 내보내며 단계마다 seconds초씩
 	// 카메라 설정·오디오 장치·화면 일시정지 시험 (D-062, --camera-test)
 	void runCameraTest();
+	void fillAddMenu();
 	void showForTest(const QString &what);
 	core::Studio &studioForTest() { return *studio_; }
 	// 입력 선택 창·PowerPoint·사진 입력 시험 (D-061, --add-input-test)
@@ -134,8 +139,21 @@ private:
 	void editInputAudio(core::Input *input);
 	// ---- 자막 템플릿 (8단계, D-030) ----
 	void editTitle(core::Input *input);
-	void titleButtonClicked();
 	void fillTitleMenu(QMenu *menu);
+	// ---- vMix 하단 · 상단 단추 (D-067) ----
+	void editOverlays(int channel);
+	void showStatistics();
+	void showBusManager();
+	void showTriggersManager();
+	void showSettings(int tab);
+	void startWeb();
+	void applyExternalSettings();
+	void fillToolsMenu(QMenu *menu);
+	void setBasic(bool on);
+	void saveLast();
+	void openLast();
+	void updateAlerts();
+	void applyPrefs();
 	// ---- 플레이리스트 (9단계, D-031) ----
 	void togglePlaylist();
 	void showPlaylistWindow();
@@ -220,6 +238,7 @@ private:
 	QWidget *content_ = nullptr;
 	int inputRows_ = 1;
 	std::unique_ptr<core::Updater> updater_;
+	std::unique_ptr<core::WebController> web_;
 	bool updateQuit_ = false; // 업데이트 설치로 종료 중 (다시 묻지 않음)
 	QWidget *mixerWindow_ = nullptr; // 떼어 낸 오디오 믹서 창 (D-042)
 	QWidget *inputsWindow_ = nullptr; // 떼어 낸 입력 창 (D-043)
@@ -239,6 +258,7 @@ private:
 	QPointer<AudioSettingsDialog> audioDialog_;
 	QPointer<SlideshowDialog> slideshowDialog_;
 	QPointer<InputSettingsDialog> inputDialog_;
+	QMenu *addMenu_ = nullptr;
 	QPointer<StreamDialog> streamDialog_;
 	QPointer<StreamStatusDialog> streamStatus_;
 	QPointer<ProjectorWindow> externalProjector_; // 외부 출력 버튼이 띄운 프로그램 창
@@ -246,6 +266,13 @@ private:
 
 	QString projectPath_;
 	bool modified_ = false;
+	bool locked_ = false;
+	bool basic_ = false;
+	bool testMode_ = false;
+	int quietSeconds_ = 0;
+	int lastSaveSeconds_ = 0;
+	QPointer<StatisticsDialog> statistics_;
+	QPointer<AudioBusManager> busManager_;
 	bool loading_ = false;
 };
 

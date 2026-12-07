@@ -89,6 +89,8 @@ public:
 
 	// 마지막 읽은 뒤의 버스(트랙) 최대 피크 dBFS를 돌려주고 초기화
 	void takeBusPeaks(int bus, float &leftDb, float &rightDb);
+	// MASTER 최대 피크 (소리 경고용, 미터와 따로 센다)
+	float takeAlertPeak();
 
 private:
 	static void rawAudio(void *param, size_t mix, struct audio_data *data);
@@ -114,6 +116,7 @@ private:
 	bool masterMuted_ = false;
 	int syncOffsetMs_ = kDefaultSyncOffsetMs;
 	std::array<std::array<std::atomic<float>, 2>, kBusCount> peaks_;
+	std::atomic<float> alertPeak_{0.0f};
 };
 
 } // namespace goyo::core

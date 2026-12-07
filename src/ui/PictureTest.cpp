@@ -320,6 +320,68 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 					   again->layer(1).input == studio.inputByNumber(4));
 	truth("전환 단추가 그대로", sw.slot(1).effect == core::TransitionEffect::CubeZoom && sw.slot(1).ms == 600);
 	truth("오버레이 설정이 그대로", ov.settings(0).pip && ov.settings(0).durationMs == 1200);
+	// ---- 그림 묶음(알파) · 목록 · Output 입력 · Stinger
+	studio.clear();
+	const QString seq = QDir(folder).filePath(QStringLiteral("seq"));
+	QDir().mkpath(seq);
+	for (int i = 0; i < 30; ++i) {
+		QImage im(960, 540, QImage::Format_ARGB32);
+		im.fill(Qt::transparent);
+		QPainter p(&im);
+		// 왼쪽부터 덮었다가 오른쪽으로 빠진다 (10~20번 그림은 화면 전체)
+		const int from = i < 20 ? 0 : (i - 20) * 96, to = i < 10 ? (i + 1) * 96 : 960;
+		p.fillRect(from, 0, to - from, 540, QColor(240, 200, 20));
+		p.end();
+		im.save(QStringLiteral("%1/wipe_%2.png").arg(seq).arg(i, 4, 10, QLatin1Char('0')));
+	}
+	OBSDataAutoRelease ss = core::Input::defaultSettings(Input::Kind::Media);
+	obs_data_set_string(ss, "local_file", (seq + QStringLiteral("/wipe_%04d.png")).toUtf8().constData());
+	obs_data_set_string(ss, "ffmpeg_options", "framerate=30 start_number=0");
+	obs_data_set_bool(ss, "looping", false);
+	Input *stinger = studio.createInput(Input::Kind::Media, "stinger", ss);
+	one = image("one", picture(1, QColor(170, 30, 30)));
+	two = image("two", picture(2, QColor(30, 60, 170)));
+	wait(800);
+	truth("그림 묶음의 길이 1초", std::llabs(stinger->mediaDurationMs() - 1000) < 60);
+	{
+		const QImage im = shot(stinger->source());
+		truth("그림 묶음: 왼쪽은 색, 오른쪽은 투명", im.pixelColor(10, 90).red() > 200 && im.pixelColor(300, 90).alpha() < 5);
+	}
+	studio.setStinger(0, stinger, 500);
+	sw.restore(one, two);
+	truth("Stinger 1 사용 가능", sw.isEffectAvailable(core::TransitionEffect::Stinger1) &&
+					    !sw.isEffectAvailable(core::TransitionEffect::Stinger2));
+	sw.setSlot(2, {core::TransitionEffect::Stinger1, 500});
+	wait(500);
+	sw.runSlot(2);
+	wait(500);
+	output().save(QDir(folder).filePath(QStringLiteral("out-stinger.png")));
+	check("Stinger 가운데: 화면 전체가 덮임", output().pixelColor(160, 90), QColor(240, 200, 20), 12);
+	for (int i = 0; i < 40 && sw.isTransitioning(); ++i)
+		wait(50);
+	truth("Stinger 끝", !sw.isTransitioning() && sw.program() == two);
+	check("Stinger 뒤 = 2", output().pixelColor(30, 90), QColor(30, 60, 170));
+
+	OBSDataAutoRelease vs = core::Input::defaultSettings(Input::Kind::Virtual);
+	obs_data_set_string(vs, "mode", "output");
+	Input *out = studio.createInput(Input::Kind::Virtual, "Output", vs);
+	wait(200);
+	check("Output 입력 = 출력 화면", shot(out->source()).pixelColor(30, 90), QColor(30, 60, 170));
+
+	Input *list = studio.createInput(Input::Kind::List, "List", nullptr);
+	// 그림 묶음 1.2초짜리 두 개 (경로 글자만 다름)
+	const std::string a = (seq + QStringLiteral("/wipe_%04d.png")).toStdString(), b = (seq + QStringLiteral("/./wipe_%04d.png")).toStdString();
+	list->setListFiles({a, b});
+	sw.sendToProgram(list, core::TransitionEffect::Cut);
+	wait(600);
+	truth("목록: 첫 파일", list->listIndex() == 0 && list->listFiles().size() == 2);
+	wait(1000);
+	truth("목록: 끝나면 저절로 다음 파일", list->listIndex() == 1);
+	list->setPaused(true);
+	list->setLooping(false);
+	truth("목록: 반복을 끄면 끝에서 멈춤", !list->stepItem(1));
+	list->setLooping(true);
+	truth("목록: 반복이면 처음으로", list->stepItem(1) && list->listIndex() == 0);
 	blog(LOG_INFO, "[test] 화면 시험 끝: 실패 %d", failed);
 	QApplication::exit(failed ? 1 : 0);
 }

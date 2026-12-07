@@ -5,6 +5,8 @@
 #include "core/Studio.h"
 #include "ui/DisplayWidget.h"
 #include "ui/LevelMeter.h"
+#include "ui/Managers.h"
+#include "ui/Prefs.h"
 #include "ui/Theme.h"
 
 #include <QApplication>
@@ -12,6 +14,7 @@
 #include <QDrag>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QFileInfo>
 #include <QMenu>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -99,6 +102,8 @@ private:
 QString kindIconName(int kind)
 {
 	switch (core::Input::Kind(kind)) {
+	case core::Input::Kind::List:
+		return QStringLiteral("playlist");
 	case core::Input::Kind::Virtual:
 		return QStringLiteral("monitor");
 	case core::Input::Kind::Camera:
@@ -219,9 +224,15 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 	hl->addWidget(title_, 1);
 	header_->installEventFilter(this);
 	root->addWidget(header_);
+	auto *close = new QToolButton(header_);
+	close->setObjectName(QStringLiteral("TileClose"));
+	close->setText(QStringLiteral("✕"));
+	close->setToolTip(QStringLiteral("Close Input"));
+	close->setFocusPolicy(Qt::NoFocus);
 
 	// ---- 썸네일 + 세로 오디오 미터 ----
-	auto *body = new QWidget(this);
+	body_ = new QWidget(this);
+	QWidget *body = body_;
 	auto *bl = new QHBoxLayout(body);
 	bl->setContentsMargins(0, 0, 0, 0);
 	bl->setSpacing(0);
@@ -241,35 +252,47 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 	root->addWidget(mediaBar_);
 	mediaBar_->setVisible(input->isMedia());
 
-	// ---- 1줄 (vMix): 닫기 | Quick Play | Cut | Loop | ▸ ----
-	auto *row1 = new QWidget(this);
-	row1->setObjectName(QStringLiteral("TileRow"));
-	row1->setAttribute(Qt::WA_StyledBackground);
-	auto *r1 = new QHBoxLayout(row1);
-	r1->setContentsMargins(2, 2, 2, 1);
-	r1->setSpacing(2);
-	auto *close = tileButton(QStringLiteral("Close"), "tileAction", QStringLiteral("Close Input"), row1);
-	go_ = tileButton(QStringLiteral("Quick Play"), "tileAction",
-			 QStringLiteral("Send this input to Output with the selected transition (Preview is unchanged)"), row1);
-	cut_ = tileButton(QStringLiteral("Cut"), "tileAction", QStringLiteral("Cut this input directly to Output"), row1);
+	// ---- 1줄 (vMix 29): 1 2 3 4 | GO | Cut | Loop(실시간 입력은 일시정지, 슬라이드쇼는 ◀ ▶) ----
+	// ---- 2줄: 5 6 7 8 | Audio | 설정 ----
+	const auto makeRow = [this, root](const char *name, int top, int bottom) {
+		auto *row = new QWidget(this);
+		row->setObjectName(QString::fromLatin1(name));
+		row->setAttribute(Qt::WA_StyledBackground);
+		auto *l = new QHBoxLayout(row);
+		l->setContentsMargins(2, top, 2, bottom);
+		l->setSpacing(2);
+		root->addWidget(row);
+		return l;
+	};
+	QHBoxLayout *r1 = makeRow("TileRow", 2, 1);
+	QHBoxLayout *r2 = makeRow("TileFooter", 1, 2);
+	row1_ = r1->parentWidget();
+	row2_ = r2->parentWidget();
+	for (int i = 0; i < 8; ++i) {
+		QHBoxLayout *row = i < 4 ? r1 : r2;
+		auto *b = tileButton(QString::number(i + 1), "overlay", QStringLiteral("Overlay %1 On / Off").arg(i + 1),
+				     row->parentWidget());
+		b->setFixedWidth(22);
+		row->addWidget(b);
+		overlays_[size_t(i)] = b;
+		connect(b, &QPushButton::clicked, this, [this, i]() { studio_.overlays().toggle(i, input_); });
+	}
+	go_ = tileButton(QStringLiteral("GO"), "tileAction",
+			 QStringLiteral("Send this input to Output with the Quick Play transition (Preview is unchanged)"), row1_);
+	cut_ = tileButton(QStringLiteral("Cut"), "tileAction", QStringLiteral("Cut this input directly to Output"), row1_);
 	// vMix: 실시간 입력은 Loop 자리에 일시정지 단추 (Live Pause, D-062)
 	loop_ = input->isLive()
 			? tileButton(QStringLiteral("❚❚"), "tileAction",
-				     QStringLiteral("Pause / Resume the picture (audio and MultiCorder continue)"), row1)
-			: tileButton(QStringLiteral("Loop"), "tileAction", QStringLiteral("Loop On / Off"), row1);
+				     QStringLiteral("Pause / Resume the picture (audio and MultiCorder continue)"), row1_)
+			: tileButton(QStringLiteral("Loop"), "tileAction", QStringLiteral("Loop On / Off"), row1_);
 	loop_->setCheckable(true);
-	auto *more = new QToolButton(row1);
-	more->setObjectName(QStringLiteral("TileMore"));
-	more->setText(QStringLiteral("▸"));
-	more->setToolTip(QStringLiteral("More: Overlays 5-8, rename, category ..."));
-	more->setFocusPolicy(Qt::NoFocus);
-	r1->addWidget(close, 3);
-	r1->addWidget(go_, 5);
+	r1->addWidget(go_, 3);
 	r1->addWidget(cut_, 3);
 	r1->addWidget(loop_, 3);
+	loop_->setVisible(input->isLive() || input->canLoop());
 	if (input->isSlideshow()) {
-		slidePrev_ = tileButton(QStringLiteral("◀"), "tileAction", QStringLiteral("Previous Picture"), row1);
-		slideNext_ = tileButton(QStringLiteral("▶"), "tileAction", QStringLiteral("Next slide (Space or Enter)"), row1);
+		slidePrev_ = tileButton(QStringLiteral("◀"), "tileAction", QStringLiteral("Previous Picture"), row1_);
+		slideNext_ = tileButton(QStringLiteral("▶"), "tileAction", QStringLiteral("Next slide (Space or Enter)"), row1_);
 		slidePos_ = new QLabel(header_);
 		slidePos_->setObjectName(QStringLiteral("TileSlidePos"));
 		r1->addWidget(slidePrev_, 2);
@@ -279,35 +302,26 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 		connect(slidePrev_, &QPushButton::clicked, this, [this]() { input_->previousSlide(); });
 		connect(slideNext_, &QPushButton::clicked, this, [this]() { input_->nextSlide(); });
 	}
-	r1->addWidget(more);
-	root->addWidget(row1);
-
-	// ---- 2줄 (vMix): 1 2 3 4 | Audio | 설정 ----
-	auto *row2 = new QWidget(this);
-	row2->setObjectName(QStringLiteral("TileFooter"));
-	row2->setAttribute(Qt::WA_StyledBackground);
-	auto *r2 = new QHBoxLayout(row2);
-	r2->setContentsMargins(2, 1, 2, 2);
-	r2->setSpacing(2);
-	for (int i = 0; i < 4; ++i) {
-		auto *b = tileButton(QString::number(i + 1), "overlay",
-				     QStringLiteral("Overlay %1 On / Off").arg(i + 1), row2);
-		r2->addWidget(b, 1);
-		overlays_[i] = b;
-		connect(b, &QPushButton::clicked, this, [this, i]() { studio_.overlays().toggle(i, input_); });
-	}
-	audio_ = tileButton(QStringLiteral("Audio"), "tileAudio", QStringLiteral("Audio On / Off"), row2);
+	hl->addWidget(close);
+	audio_ = tileButton(QStringLiteral("Audio"), "tileAudio", QStringLiteral("Audio On / Off"), row2_);
 	audio_->setCheckable(true);
-	r2->addWidget(audio_, 4);
-	gear_ = new QToolButton(row2);
+	r2->addWidget(audio_, 1);
+	gear_ = new QToolButton(row2_);
 	gear_->setObjectName(QStringLiteral("TileGear"));
 	gear_->setIcon(theme::icon(QStringLiteral("gear"), QColor(0xffffff)));
 	gear_->setIconSize(QSize(11, 11));
 	gear_->setFocusPolicy(Qt::NoFocus);
+	// vMix: 톱니를 오른쪽 클릭하면 자주 쓰는 일
+	gear_->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(gear_, &QToolButton::customContextMenuRequested, this, [this](const QPoint &pos) {
+		QMenu menu(this);
+		menu.addAction(QStringLiteral("Create Virtual Input"), this, [this]() { studio_.createVirtual(input_); });
+		menu.addAction(QStringLiteral("Create Snapshot"), this, [this]() {
+			saveSnapshot(grabInput(input_), QString::fromStdString(input_->name()), window());
+		});
+		menu.exec(gear_->mapToGlobal(pos));
+	});
 	r2->addWidget(gear_);
-	root->addWidget(row2);
-	connect(more, &QToolButton::clicked, this,
-		[this, more]() { showMenu(more->mapToGlobal(QPoint(0, more->height()))); });
 
 	// ---- 동작 ----
 	connect(close, &QToolButton::clicked, this, [this]() { emit removeRequested(input_); });
@@ -330,6 +344,60 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 
 	meter_.attach(input);
 	refresh();
+	if (input->isCollapsed())
+		applyCollapsed();
+}
+
+// vMix: 이름 줄을 오른쪽 클릭하면 이름만 세로로 남는 좁은 칸으로 접는다
+void InputTile::applyCollapsed()
+{
+	const bool on = input_->isCollapsed();
+	header_->setVisible(!on);
+	body_->setVisible(!on);
+	row1_->setVisible(!on);
+	row2_->setVisible(!on);
+	mediaBar_->setVisible(!on && input_->isMedia());
+	setCursor(on ? Qt::PointingHandCursor : Qt::ArrowCursor);
+	setToolTip(on ? QStringLiteral("Right click to restore %1").arg(QString::fromStdString(input_->name())) : QString());
+	update();
+}
+
+void InputTile::toggleCollapsed()
+{
+	input_->setCollapsed(!input_->isCollapsed());
+	applyCollapsed();
+	emit collapseChanged();
+}
+
+void InputTile::paintEvent(QPaintEvent *event)
+{
+	QFrame::paintEvent(event);
+	if (!input_->isCollapsed())
+		return;
+	QPainter p(this);
+	core::Switcher &sw = studio_.switcher();
+	p.fillRect(rect().adjusted(1, 1, -1, -1), sw.program() == input_   ? prefs::outputColour()
+						  : sw.preview() == input_ ? prefs::previewColour()
+									   : QColor(0x33, 0x33, 0x33));
+	p.setPen(Qt::white);
+	QFont f = font();
+	f.setPixelSize(11);
+	p.setFont(f);
+	p.translate(width() / 2.0, height() - 8);
+	p.rotate(-90);
+	const QString text = QStringLiteral("%1  %2").arg(input_->number()).arg(QString::fromStdString(input_->name()));
+	p.drawText(QRectF(0, -width() / 2.0, height() - 16, width()), Qt::AlignVCenter | Qt::AlignLeft,
+		   p.fontMetrics().elidedText(text, Qt::ElideRight, height() - 16));
+}
+
+void InputTile::mousePressEvent(QMouseEvent *event)
+{
+	if (!input_->isCollapsed())
+		return QFrame::mousePressEvent(event);
+	if (event->button() == Qt::RightButton)
+		toggleCollapsed();
+	else if (event->button() == Qt::LeftButton)
+		select();
 }
 
 InputTile::~InputTile()
@@ -370,7 +438,7 @@ void InputTile::refresh()
 	audio_->setChecked(audioOn);
 	audio_->blockSignals(false);
 	audio_->setEnabled(hasAudio);
-	level_->setVisible(hasAudio);
+	level_->setVisible(hasAudio && prefs::flag(prefs::kInputMeters));
 
 	const bool busy = sw.isTransitioning();
 	go_->setEnabled(!busy && sw.program() != input_);
@@ -381,7 +449,9 @@ void InputTile::refresh()
 	loop_->blockSignals(true);
 	loop_->setChecked(input_->isLive() ? input_->isPaused() : canLoop && input_->isLooping());
 	loop_->blockSignals(false);
-	mediaBar_->setVisible(input_->isMedia());
+	mediaBar_->setVisible(input_->isMedia() && !input_->isCollapsed());
+	if (input_->isCollapsed())
+		update();
 }
 
 void InputTile::tick()
@@ -425,7 +495,10 @@ bool InputTile::eventFilter(QObject *watched, QEvent *event)
 			pressed_ = true;
 			pressPos_ = me->globalPosition().toPoint();
 		} else if (me->button() == Qt::RightButton) {
-			showMenu(me->globalPosition().toPoint());
+			if (watched == header_ || watched == title_)
+				toggleCollapsed();
+			else
+				showMenu(me->globalPosition().toPoint());
 		}
 		return true;
 	}
@@ -504,6 +577,9 @@ void InputTile::moveEvent(QMoveEvent *event)
 
 void InputTile::contextMenuEvent(QContextMenuEvent *event)
 {
+	// 이름 줄 · 접힌 칸의 오른쪽 클릭은 접기 · 펴기
+	if (input_->isCollapsed() || header_->underMouse() || header_->geometry().contains(event->pos()))
+		return;
 	showMenu(event->globalPos());
 }
 
@@ -513,15 +589,6 @@ void InputTile::showMenu(const QPoint &globalPos)
 	menu.addAction(QStringLiteral("Preview"), this, [this]() { studio_.switcher().setPreview(input_); });
 	menu.addAction(QStringLiteral("Cut"), this,
 		       [this]() { studio_.switcher().sendToProgram(input_, core::Switcher::Effect::Cut); });
-	menu.addSeparator();
-	// 타일에는 오버레이 1~4만 있다 (vMix와 같음). 5~8은 여기서
-	QMenu *more = menu.addMenu(QStringLiteral("Overlays 5-8"));
-	for (int i = 4; i < core::Overlays::kCount; ++i) {
-		QAction *a = more->addAction(QStringLiteral("Overlay %1").arg(i + 1));
-		a->setCheckable(true);
-		a->setChecked(studio_.overlays().input(i) == input_);
-		connect(a, &QAction::triggered, this, [this, i]() { studio_.overlays().toggle(i, input_); });
-	}
 	menu.addSeparator();
 	menu.addAction(QStringLiteral("Input Settings"), this, [this]() { emit settingsRequested(input_); });
 	if (input_->kind() == core::Input::Kind::Template)
@@ -555,11 +622,27 @@ void InputTile::showMenu(const QPoint &globalPos)
 		else
 			menu.addAction(QStringLiteral("Refresh Photos"), this, [this]() { input_->refreshSlides(); });
 	}
+	if (input_->isList()) {
+		menu.addSeparator();
+		menu.addAction(QStringLiteral("List Settings"), this, [this]() { emit changeRequested(input_); });
+		menu.addAction(QStringLiteral("Next Item"), this, [this]() { input_->stepItem(1); });
+		menu.addAction(QStringLiteral("Previous Item"), this, [this]() { input_->stepItem(-1); });
+		QMenu *items = menu.addMenu(QStringLiteral("Select Item"));
+		const auto files = input_->listFiles();
+		for (int i = 0; i < int(files.size()); ++i) {
+			QAction *a = items->addAction(QStringLiteral("%1  %2").arg(i + 1).arg(
+				QFileInfo(QString::fromStdString(files[size_t(i)])).fileName()));
+			a->setCheckable(true);
+			a->setChecked(i == input_->listIndex());
+			connect(a, &QAction::triggered, this, [this, i]() { input_->playListItem(i); });
+		}
+	}
 	if (input_->isMedia()) {
 		menu.addSeparator();
 		menu.addAction(QStringLiteral("Restart"), this, [this]() { input_->restart(); });
 	}
 	menu.addSeparator();
+	menu.addAction(QStringLiteral("Collapse"), this, &InputTile::toggleCollapsed);
 	menu.addAction(QStringLiteral("Close"), this, [this]() { emit removeRequested(input_); });
 	menu.exec(globalPos);
 }

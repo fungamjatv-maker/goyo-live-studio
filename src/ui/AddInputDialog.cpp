@@ -5,12 +5,15 @@
 #include "core/TitleTemplate.h"
 #include "ui/CameraForm.h"
 #include "ui/Theme.h"
+#include "ui/VmixWidgets.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDir>
+#include <QDialogButtonBox>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -20,14 +23,23 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPainter>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <memory>
 
 namespace goyo::ui {
 
@@ -56,6 +68,24 @@ QIcon plainIcon(const QString &name)
 		out.addPixmap(pm, QIcon::Selected);
 	}
 	return out;
+}
+
+// 투명한 곳이 보이게 바둑판 위에 얹은 그림 (vMix 제목 목록)
+QIcon checkerIcon(const QImage &image)
+{
+	QPixmap pm(352, 198);
+	pm.setDevicePixelRatio(1);
+	QPainter p(&pm);
+	for (int y = 0; y < 198; y += 18)
+		for (int x = 0; x < 352; x += 18)
+			p.fillRect(x, y, 18, 18, ((x + y) / 18) % 2 ? QColor(0xcccccc) : QColor(0x9a9a9a));
+	if (!image.isNull())
+		p.drawImage(0, 0, image);
+	p.end();
+	QIcon icon;
+	icon.addPixmap(pm, QIcon::Normal);
+	icon.addPixmap(pm, QIcon::Selected);
+	return icon;
 }
 
 QFormLayout *formLayout()
@@ -93,7 +123,7 @@ AddInputDialog::AddInputDialog(int nextNumber, QWidget *parent) : QDialog(parent
 	body->setSpacing(0);
 	list_ = new QListWidget(this);
 	list_->setObjectName(QStringLiteral("InputSelectList"));
-	list_->setFixedWidth(210);
+	list_->setFixedWidth(232);
 	list_->setIconSize(QSize(20, 20));
 	list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	body->addWidget(list_);
@@ -107,9 +137,11 @@ AddInputDialog::AddInputDialog(int nextNumber, QWidget *parent) : QDialog(parent
 		     QStringLiteral("Video (*.mp4 *.m4v *.mov *.mkv *.ts *.mts *.m2ts *.flv *.webm *.avi *.wmv *.mpg *.mpeg "
 				    "*.mxf *.gif);;All Files (*)"),
 		     QStandardPaths::MoviesLocation});
+	addListPage();
 	addCameraPage();
 	addScreenPage();
 	addStreamPage();
+	addSequencePage();
 	addFilePage(QStringLiteral("image"), QStringLiteral("Image"),
 		    {Kind::Image, "image", QStringLiteral("This input is for single images such as JPEG, PNG and BMP files."),
 		     QStringLiteral("Image (*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tga *.psd *.tif *.tiff *.heic);;All Files (*)"),
@@ -179,6 +211,9 @@ void AddInputDialog::accept()
 
 void AddInputDialog::addPage(const QString &icon, const QString &label, QWidget *page, Collect collect)
 {
+	page->setObjectName(QStringLiteral("VPage"));
+	page->setProperty("light", true);
+	page->setAttribute(Qt::WA_StyledBackground);
 	list_->addItem(new QListWidgetItem(plainIcon(icon), label));
 	pages_->addWidget(page);
 	collect_.push_back(std::move(collect));
@@ -209,6 +244,11 @@ void AddInputDialog::addFilePage(const QString &icon, const QString &label, cons
 	recent->addItems(QSettings().value(recentKey).toStringList());
 	l->addWidget(recent, 1);
 	auto *bottom = new QHBoxLayout();
+	QCheckBox *interlaced = nullptr;
+	if (QLatin1String(spec.key) == QLatin1String("video")) {
+		interlaced = new QCheckBox(QStringLiteral("Video is Interlaced"), page);
+		bottom->addWidget(interlaced);
+	}
 	bottom->addStretch(1);
 	auto *clear = new QPushButton(QStringLiteral("Clear"), page);
 	clear->setAutoDefault(false);
@@ -255,7 +295,7 @@ void AddInputDialog::addFilePage(const QString &icon, const QString &label, cons
 		QSettings().remove(recentKey);
 	});
 
-	addPage(icon, label, page, [recent, path, folder, recentKey, spec](Request &r) -> QString {
+	addPage(icon, label, page, [recent, path, folder, recentKey, spec, interlaced](Request &r) -> QString {
 		QStringList files;
 		for (int i = 0; i < recent->count(); ++i) // 고른 순서가 아니라 목록 순서
 			if (recent->item(i)->isSelected())
@@ -276,6 +316,7 @@ void AddInputDialog::addFilePage(const QString &icon, const QString &label, cons
 		QSettings().setValue(recentKey, saved.mid(0, kMaxRecentFiles));
 		r.kind = spec.kind;
 		r.files = files;
+		r.interlaced = interlaced && interlaced->isChecked();
 		return {};
 	});
 }
@@ -303,27 +344,253 @@ void AddInputDialog::addScreenPage()
 {
 	auto *page = new QWidget(pages_);
 	auto *l = pageLayout(page);
-	l->addWidget(headerLabel(QStringLiteral("Use a display or window of this computer as an input. Click OK to choose which one."), page));
+	l->addWidget(headerLabel(QStringLiteral("Select a display, window or application of this computer."), page));
+	auto *row = new QHBoxLayout();
 	auto *group = new QButtonGroup(page);
+	auto *targets = new QListWidget(page);
+	targets->setObjectName(QStringLiteral("InputSelectFiles"));
 	// screen_capture "type": 0 디스플레이, 1 창, 2 앱
 	const QString types[] = {QStringLiteral("Display"), QStringLiteral("Window"), QStringLiteral("Application")};
 	for (int i = 0; i < 3; ++i) {
-		auto *b = new QRadioButton(types[i], page);
+		auto *b = new QPushButton(types[i], page);
+		b->setCheckable(true);
+		b->setAutoDefault(false);
 		group->addButton(b, i);
-		l->addWidget(b);
+		row->addWidget(b);
 	}
+	row->addStretch(1);
+	auto *refresh = new QPushButton(QStringLiteral("Refresh"), page);
+	refresh->setAutoDefault(false);
+	row->addWidget(refresh);
+	l->addLayout(row);
+	l->addWidget(targets, 1);
+	const auto fill = [group, targets]() {
+		targets->clear();
+		const int type = group->checkedId();
+		for (const core::devices::Device &d : type == 0   ? core::devices::displays()
+						      : type == 1 ? core::devices::windows()
+								  : core::devices::applications()) {
+			auto *item = new QListWidgetItem(QString::fromStdString(d.name), targets);
+			item->setData(Qt::UserRole, QString::fromStdString(d.id));
+		}
+		targets->setCurrentRow(0);
+	};
 	group->button(0)->setChecked(true);
+	fill();
+	connect(group, &QButtonGroup::idClicked, page, fill);
+	connect(refresh, &QPushButton::clicked, page, fill);
+	connect(targets, &QListWidget::itemDoubleClicked, this, [this]() { accept(); });
 	auto *cursor = new QCheckBox(QStringLiteral("Show Mouse Cursor"), page);
 	cursor->setChecked(true);
-	l->addSpacing(8);
 	l->addWidget(cursor);
-	l->addStretch(1);
-	addPage(QStringLiteral("monitor"), QStringLiteral("Desktop Capture"), page, [group, cursor](Request &r) -> QString {
+	addPage(QStringLiteral("monitor"), QStringLiteral("Desktop Capture"), page, [group, cursor, targets](Request &r) -> QString {
 		r.kind = Kind::Screen;
 		OBSDataAutoRelease s = core::Input::defaultSettings(r.kind);
-		obs_data_set_int(s, "type", group->checkedId());
+		const int type = group->checkedId();
+		obs_data_set_int(s, "type", type);
 		obs_data_set_bool(s, "show_cursor", cursor->isChecked());
+		if (const QListWidgetItem *item = targets->currentItem()) {
+			const QByteArray id = item->data(Qt::UserRole).toString().toUtf8();
+			if (type == 1)
+				obs_data_set_int(s, "window", id.toLongLong());
+			else
+				obs_data_set_string(s, type == 0 ? "display_uuid" : "application", id.constData());
+			// 앱 캡처는 어느 디스플레이에서 잡을지도 필요하다
+			if (type == 2 && !core::devices::displays().empty())
+				obs_data_set_string(s, "display_uuid", core::devices::displays().front().id.c_str());
+			r.name = item->text();
+		}
 		r.settings = s.Get();
+		return {};
+	});
+}
+
+namespace {
+
+// 파일 목록 + Add · Remove · Clear · ▲ ▼ (List 입력과 그 설정 창이 함께 쓴다)
+struct ListEditor {
+	QListWidget *files;
+	QCheckBox *shuffle;
+};
+
+ListEditor listEditor(QWidget *page, QVBoxLayout *l)
+{
+	auto *row = new QHBoxLayout();
+	auto *files = new QListWidget(page);
+	files->setObjectName(QStringLiteral("InputSelectFiles"));
+	files->setSelectionMode(QAbstractItemView::ExtendedSelection);
+	files->setDragDropMode(QAbstractItemView::InternalMove);
+	files->setTextElideMode(Qt::ElideMiddle);
+	row->addWidget(files, 1);
+	auto *side = new QVBoxLayout();
+	const auto make = [page, side](const QString &text) {
+		auto *b = new QPushButton(text, page);
+		b->setAutoDefault(false);
+		side->addWidget(b);
+		return b;
+	};
+	auto *add = make(QStringLiteral("Add..."));
+	auto *remove = make(QStringLiteral("Remove"));
+	auto *up = make(QStringLiteral("▲"));
+	auto *down = make(QStringLiteral("▼"));
+	side->addStretch(1);
+	auto *clear = make(QStringLiteral("Clear"));
+	row->addLayout(side);
+	l->addLayout(row, 1);
+	auto *shuffle = new QCheckBox(QStringLiteral("Shuffle"), page);
+	shuffle->setToolTip(QStringLiteral("Put the files in a random order when OK is clicked"));
+	l->addWidget(shuffle);
+
+	QObject::connect(add, &QPushButton::clicked, page, [page, files]() {
+		const QStringList list = QFileDialog::getOpenFileNames(
+			page, QStringLiteral("List"), QStandardPaths::writableLocation(QStandardPaths::MoviesLocation),
+			QStringLiteral("Video, Audio and PlayList (*.mp4 *.m4v *.mov *.mkv *.ts *.mts *.m2ts *.flv *.webm *.avi *.wmv *.mpg "
+				       "*.mpeg *.mxf *.mp3 *.wav *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff *.m3u *.m3u8);;All Files (*)"));
+		for (const QString &f : list) {
+			if (!QFileInfo(f).suffix().startsWith(QLatin1String("m3u"), Qt::CaseInsensitive)) {
+				files->addItem(f);
+				continue;
+			}
+			// 재생 목록 파일: 줄마다 파일 하나 (#은 설명), 상대 경로는 목록 파일 기준
+			QFile m3u(f);
+			if (!m3u.open(QIODevice::ReadOnly | QIODevice::Text))
+				continue;
+			for (const QString &line : QString::fromUtf8(m3u.readAll()).split(QLatin1Char('\n')))
+				if (!line.trimmed().isEmpty() && !line.startsWith(QLatin1Char('#')))
+					files->addItem(QDir::cleanPath(QFileInfo(f).dir().absoluteFilePath(line.trimmed())));
+		}
+	});
+	QObject::connect(remove, &QPushButton::clicked, page, [files]() { qDeleteAll(files->selectedItems()); });
+	QObject::connect(clear, &QPushButton::clicked, files, &QListWidget::clear);
+	const auto move = [files](int delta) {
+		const int i = files->currentRow(), j = i + delta;
+		if (i < 0 || j < 0 || j >= files->count())
+			return;
+		files->insertItem(j, files->takeItem(i));
+		files->setCurrentRow(j);
+	};
+	QObject::connect(up, &QPushButton::clicked, page, [move]() { move(-1); });
+	QObject::connect(down, &QPushButton::clicked, page, [move]() { move(1); });
+	return {files, shuffle};
+}
+
+QStringList listOf(const ListEditor &e)
+{
+	QStringList out;
+	for (int i = 0; i < e.files->count(); ++i)
+		out << e.files->item(i)->text();
+	if (e.shuffle->isChecked())
+		std::shuffle(out.begin(), out.end(), *QRandomGenerator::global());
+	return out;
+}
+
+} // namespace
+
+bool AddInputDialog::editList(QStringList &files, bool &loop, QWidget *parent)
+{
+	QDialog dlg(parent);
+	dlg.setWindowTitle(QStringLiteral("List"));
+	dlg.setProperty("light", true);
+	dlg.resize(680, 460);
+	auto *l = pageLayout(&dlg);
+	const ListEditor e = listEditor(&dlg, l);
+	e.files->addItems(files);
+	auto *again = new QCheckBox(QStringLiteral("Loop"), &dlg);
+	again->setChecked(loop);
+	l->addWidget(again);
+	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+	l->addWidget(buttons);
+	connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+	connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+	if (dlg.exec() != QDialog::Accepted)
+		return false;
+	files = listOf(e);
+	loop = again->isChecked();
+	return true;
+}
+
+QStringList AddInputDialog::recentFiles(const QString &key)
+{
+	return QSettings().value(QStringLiteral("inputSelect/recent/") + key).toStringList();
+}
+
+void AddInputDialog::addListPage()
+{
+	auto *page = new QWidget(pages_);
+	auto *l = pageLayout(page);
+	l->addWidget(headerLabel(QStringLiteral("List supports Video, Audio and PlayList (M3U) files. They play one after another as a "
+						"single input."),
+				 page));
+	const ListEditor e = listEditor(page, l);
+	addPage(QStringLiteral("playlist"), QStringLiteral("List"), page, [e](Request &r) -> QString {
+		const QStringList files = listOf(e);
+		if (files.isEmpty())
+			return QStringLiteral("Please add at least one file.");
+		r.kind = Kind::List;
+		OBSDataAutoRelease s = core::Input::defaultSettings(r.kind);
+		OBSDataArrayAutoRelease list = obs_data_array_create();
+		for (const QString &f : files) {
+			OBSDataAutoRelease d = obs_data_create();
+			obs_data_set_string(d, "file", f.toUtf8().constData());
+			obs_data_array_push_back(list, d);
+		}
+		obs_data_set_array(s, "goyo_list", list);
+		obs_data_set_string(s, "local_file", files.first().toUtf8().constData());
+		r.settings = s.Get();
+		r.name = QStringLiteral("List");
+		return {};
+	});
+}
+
+void AddInputDialog::addSequencePage()
+{
+	auto *page = new QWidget(pages_);
+	auto *l = pageLayout(page);
+	l->addWidget(headerLabel(QStringLiteral("Select the first image of a numbered sequence (for example Stinger_0001.png). PNG files with "
+						"transparency can be used as a Stinger."),
+				 page));
+	auto *row = new QHBoxLayout();
+	auto *path = new QLineEdit(page);
+	auto *browse = new QPushButton(QStringLiteral("Browse"), page);
+	browse->setAutoDefault(false);
+	row->addWidget(path, 1);
+	row->addWidget(browse);
+	l->addLayout(row);
+	auto *form = formLayout();
+	auto *fps = new QSpinBox(page);
+	fps->setRange(1, 120);
+	fps->setValue(30);
+	form->addRow(QStringLiteral("Frame Rate"), fps);
+	l->addLayout(form);
+	l->addStretch(1);
+	connect(browse, &QPushButton::clicked, this, [this, path]() {
+		const QString f = QFileDialog::getOpenFileName(this, QStringLiteral("Image Sequence"),
+							       QStandardPaths::writableLocation(QStandardPaths::PicturesLocation),
+							       QStringLiteral("Image (*.png *.jpg *.jpeg *.tga *.bmp *.tif *.tiff)"));
+		if (!f.isEmpty())
+			path->setText(f);
+	});
+	addPage(QStringLiteral("photos"), QStringLiteral("Image Sequence / Stinger"), page, [path, fps](Request &r) -> QString {
+		const QFileInfo info(path->text().trimmed());
+		static const QRegularExpression digits(QStringLiteral("^(.*?)(\\d+)$"));
+		const auto m = digits.match(info.completeBaseName());
+		if (!info.exists() || !m.hasMatch())
+			return QStringLiteral("Please select an image whose file name ends with a number.");
+		// FFmpeg의 그림 묶음 읽기: 이름%04d.png
+		QString prefix = m.captured(1);
+		prefix.replace(QLatin1Char('%'), QLatin1String("%%"));
+		const QString pattern = QStringLiteral("%1/%2%%0%3d.%4")
+						.arg(info.absolutePath(), prefix)
+						.arg(m.captured(2).size())
+						.arg(info.suffix());
+		r.kind = Kind::Media;
+		OBSDataAutoRelease s = core::Input::defaultSettings(r.kind);
+		obs_data_set_string(s, "local_file", pattern.toUtf8().constData());
+		obs_data_set_bool(s, "looping", false);
+		obs_data_set_string(s, "ffmpeg_options",
+				    QStringLiteral("framerate=%1 start_number=%2").arg(fps->value()).arg(m.captured(2).toInt()).toUtf8().constData());
+		r.settings = s.Get();
+		r.name = m.captured(1).isEmpty() ? info.dir().dirName() : m.captured(1);
 		return {};
 	});
 }
@@ -334,33 +601,97 @@ void AddInputDialog::addStreamPage()
 	auto *l = pageLayout(page);
 	auto *form = formLayout();
 	auto *type = new QComboBox(page);
-	type->addItem(QStringLiteral("SRT (Listener)"), QStringLiteral("srt://0.0.0.0:9000?mode=listener"));
-	type->addItem(QStringLiteral("SRT (Caller)"), QStringLiteral("srt://"));
-	type->addItem(QStringLiteral("RTSP over TCP/UDP"), QStringLiteral("rtsp://"));
-	type->addItem(QStringLiteral("RTMP"), QStringLiteral("rtmp://"));
-	type->addItem(QStringLiteral("HTTP · HLS"), QStringLiteral("https://"));
-	type->addItem(QStringLiteral("UDP · RTP (MPEG-TS)"), QStringLiteral("udp://"));
+	// 이름은 vMix와 같다. 주소 보기 · FFmpeg 옵션
+	const struct {
+		const char *name, *url;
+	} types[] = {{"SRT Caller", "srt://hostname:9000"},
+		     {"SRT Listener", "srt://0.0.0.0:9000"},
+		     {"SRT Rendezvous", "srt://hostname:9000"},
+		     {"RTSP over UDP", "rtsp://"},
+		     {"RTSP over TCP", "rtsp://"},
+		     {"Transport Stream over UDP", "udp://@:5000"},
+		     {"Transport Stream over TCP", "tcp://0.0.0.0:5000"},
+		     {"Transport Stream over TCP Pull", "tcp://hostname:5000"},
+		     {"RTMP / HTTP / HLS", "https://"}};
+	enum { Caller, Listener, Rendezvous, RtspUdp, RtspTcp, TsUdp, TsTcp, TsPull, Other };
+	for (const auto &t : types)
+		type->addItem(QString::fromUtf8(t.name), QString::fromUtf8(t.url));
 	auto *url = new QLineEdit(type->itemData(0).toString(), page);
+	auto *buffer = new ValueRow(0, 5000, 300, 0, false, page);
+	buffer->setToolTip(QStringLiteral("Milliseconds. A larger buffer is more reliable on poor networks"));
+	auto *low = new QCheckBox(QStringLiteral("Low Latency Mode"), page);
 	form->addRow(QStringLiteral("Stream Type"), type);
 	form->addRow(QStringLiteral("URL"), url);
+	form->addRow(QStringLiteral("Buffer"), buffer);
+	form->addRow(QString(), low);
 	l->addLayout(form);
-	l->addStretch(1);
+	const QString recentKey = QStringLiteral("inputSelect/recent/stream");
+	auto *recent = new QListWidget(page);
+	recent->setObjectName(QStringLiteral("InputSelectFiles"));
+	for (const QString &line : QSettings().value(recentKey).toStringList()) { // "종류|주소"
+		auto *item = new QListWidgetItem(line.section(QLatin1Char('|'), 1), recent);
+		item->setData(Qt::UserRole, line.section(QLatin1Char('|'), 0, 0).toInt());
+	}
+	l->addWidget(recent, 1);
+	auto *bottom = new QHBoxLayout();
+	bottom->addStretch(1);
+	auto *clear = new QPushButton(QStringLiteral("Clear"), page);
+	clear->setAutoDefault(false);
+	bottom->addWidget(clear);
+	l->addLayout(bottom);
+	connect(clear, &QPushButton::clicked, page, [recent, recentKey]() {
+		recent->clear();
+		QSettings().remove(recentKey);
+	});
 	connect(type, &QComboBox::currentIndexChanged, this, [type, url](int i) { url->setText(type->itemData(i).toString()); });
-	addPage(QStringLiteral("srt"), QStringLiteral("Stream / SRT"), page, [type, url](Request &r) -> QString {
+	connect(recent, &QListWidget::itemClicked, page, [type, url](QListWidgetItem *item) {
+		type->setCurrentIndex(std::clamp(item->data(Qt::UserRole).toInt(), 0, type->count() - 1));
+		url->setText(item->text());
+	});
+	connect(recent, &QListWidget::itemDoubleClicked, this, [this]() { accept(); });
+	addPage(QStringLiteral("srt"), QStringLiteral("Stream / SRT"), page, [=](Request &r) -> QString {
 		const QString u = url->text().trimmed();
-		const QUrl parsed(u);
-		if (!parsed.isValid() || parsed.scheme().isEmpty() || parsed.host().isEmpty())
+		QUrl parsed(u);
+		const int t = type->currentIndex();
+		const bool multicast = u.startsWith(QLatin1String("udp://@"));
+		if (parsed.scheme().isEmpty() || (parsed.host().isEmpty() && !multicast))
 			return QStringLiteral("Please enter the URL of the stream.");
+		QUrlQuery q(parsed);
+		QString options;
+		const int ms = int(buffer->value());
+		if (t <= Rendezvous) {
+			if (!q.hasQueryItem(QStringLiteral("mode")))
+				q.addQueryItem(QStringLiteral("mode"), t == Listener     ? QStringLiteral("listener")
+								       : t == Rendezvous ? QStringLiteral("rendezvous")
+											 : QStringLiteral("caller"));
+			if (!q.hasQueryItem(QStringLiteral("latency"))) // FFmpeg는 마이크로초
+				q.addQueryItem(QStringLiteral("latency"), QString::number(qint64(ms) * 1000));
+		} else if (t == TsTcp && !q.hasQueryItem(QStringLiteral("listen"))) {
+			q.addQueryItem(QStringLiteral("listen"), QStringLiteral("1"));
+		} else if (t == RtspUdp || t == RtspTcp) {
+			options = QStringLiteral("rtsp_transport=%1 max_delay=%2")
+					  .arg(t == RtspTcp ? QStringLiteral("tcp") : QStringLiteral("udp"))
+					  .arg(qint64(ms) * 1000);
+		}
+		if (low->isChecked())
+			options += QStringLiteral(" fflags=nobuffer flags=low_delay");
+		parsed.setQuery(q);
 		r.kind = Kind::Srt;
 		OBSDataAutoRelease s = core::Input::defaultSettings(r.kind);
-		obs_data_set_string(s, "input", u.toUtf8().constData());
-		// SRT·UDP·RTP는 MPEG-TS, 나머지는 FFmpeg가 주소로 형식을 알아낸다
-		const QString scheme = parsed.scheme().toLower();
-		const bool ts = scheme == QLatin1String("srt") || scheme == QLatin1String("udp");
-		obs_data_set_string(s, "input_format", ts ? "mpegts" : "");
+		obs_data_set_string(s, "input", (q.isEmpty() ? u : parsed.toString(QUrl::FullyEncoded)).toUtf8().constData());
+		obs_data_set_string(s, "input_format", t <= Rendezvous || (t >= TsUdp && t <= TsPull) ? "mpegts" : "");
+		obs_data_set_string(s, "ffmpeg_options", options.trimmed().toUtf8().constData());
+		obs_data_set_int(s, "buffering_mb", low->isChecked() ? 0 : 2);
 		r.settings = s.Get();
-		if (type->currentIndex() != 0)
-			r.name = parsed.host();
+		r.name = t == Listener || t == TsTcp || multicast ? type->currentText() : parsed.host();
+		// 비밀번호가 든 주소는 최근 목록(평문 설정 파일)에 남기지 않는다
+		if (parsed.password().isEmpty() && !q.hasQueryItem(QStringLiteral("passphrase"))) {
+			QStringList saved = QSettings().value(recentKey).toStringList();
+			const QString line = QStringLiteral("%1|%2").arg(t).arg(u);
+			saved.removeAll(line);
+			saved.prepend(line);
+			QSettings().setValue(recentKey, saved.mid(0, kMaxRecentFiles));
+		}
 		return {};
 	});
 }
@@ -457,15 +788,31 @@ void AddInputDialog::addTitlePage()
 	l->addWidget(headerLabel(QStringLiteral("Select a title. Click OK to enter the text."), page));
 	auto *grid = new QListWidget(page);
 	grid->setObjectName(QStringLiteral("InputSelectFiles"));
+	grid->setViewMode(QListView::IconMode);
+	grid->setIconSize(QSize(176, 99));
+	grid->setGridSize(QSize(192, 130));
+	grid->setMovement(QListView::Static);
+	grid->setResizeMode(QListView::Adjust);
+	grid->setWordWrap(true);
 	for (const core::titles::TemplateInfo &t : core::titles::templates()) {
-		auto *item = new QListWidgetItem(plainIcon(QStringLiteral("text")),
-						 QStringLiteral("%1\n%2").arg(QString::fromStdString(t.name),
-									       QString::fromStdString(t.description)),
-						 grid);
+		auto *item = new QListWidgetItem(checkerIcon({}), QString::fromStdString(t.name), grid);
+		item->setToolTip(QString::fromStdString(t.description));
 		item->setData(Qt::UserRole, QString::fromStdString(t.id));
+		// 자막 소스를 잠깐 만들어 실제 모양을 찍는다 (그림은 다음 프레임에 준비된다)
+		auto input = std::make_shared<std::unique_ptr<core::Input>>();
+		OBSDataAutoRelease s = core::titles::defaultSettings(t.id);
+		*input = core::Input::create(0, "title-preview", Kind::Template, s);
+		const int row = grid->row(item);
+		QTimer::singleShot(250, grid, [input, grid, row]() {
+			if (!*input)
+				return;
+			const auto px = core::picture::grab((*input)->source(), 352, 198);
+			if (!px.empty() && grid->item(row))
+				grid->item(row)->setIcon(checkerIcon(QImage(px.data(), 352, 198, 352 * 4, QImage::Format_RGBA8888)));
+			input->reset();
+		});
 	}
-	new QListWidgetItem(plainIcon(QStringLiteral("text")),
-			    QStringLiteral("Text\nText only with no background (font, colour, outline)"), grid);
+	new QListWidgetItem(checkerIcon({}), QStringLiteral("Text only"), grid);
 	grid->setCurrentRow(0);
 	l->addWidget(grid, 1);
 	connect(grid, &QListWidget::itemDoubleClicked, this, [this]() { accept(); });
@@ -504,9 +851,28 @@ void AddInputDialog::addBrowserPage()
 	form->addRow(QStringLiteral("URL"), url);
 	form->addRow(QStringLiteral("Width"), width);
 	form->addRow(QStringLiteral("Height"), height);
+	auto *css = new QPlainTextEdit(QString::fromUtf8(obs_data_get_string(defaults, "css")), page);
+	css->setFixedHeight(72);
+	form->addRow(QStringLiteral("CSS"), css);
 	l->addLayout(form);
-	l->addStretch(1);
-	addPage(QStringLiteral("globe"), QStringLiteral("Web Browser"), page, [url, width, height](Request &r) -> QString {
+	const QString recentKey = QStringLiteral("inputSelect/recent/browser");
+	auto *recent = new QListWidget(page);
+	recent->setObjectName(QStringLiteral("InputSelectFiles"));
+	recent->addItems(QSettings().value(recentKey).toStringList());
+	l->addWidget(recent, 1);
+	auto *bottom = new QHBoxLayout();
+	bottom->addStretch(1);
+	auto *clear = new QPushButton(QStringLiteral("Clear"), page);
+	clear->setAutoDefault(false);
+	bottom->addWidget(clear);
+	l->addLayout(bottom);
+	connect(clear, &QPushButton::clicked, page, [recent, recentKey]() {
+		recent->clear();
+		QSettings().remove(recentKey);
+	});
+	connect(recent, &QListWidget::itemClicked, page, [url](QListWidgetItem *item) { url->setText(item->text()); });
+	connect(recent, &QListWidget::itemDoubleClicked, this, [this]() { accept(); });
+	addPage(QStringLiteral("globe"), QStringLiteral("Web Browser"), page, [url, width, height, css, recentKey](Request &r) -> QString {
 		const QUrl u = QUrl::fromUserInput(url->text().trimmed());
 		if (!u.isValid() || u.isEmpty())
 			return QStringLiteral("Please enter the URL of the web page.");
@@ -515,6 +881,13 @@ void AddInputDialog::addBrowserPage()
 		obs_data_set_string(s, "url", u.toString(QUrl::FullyEncoded).toUtf8().constData());
 		obs_data_set_int(s, "width", width->value());
 		obs_data_set_int(s, "height", height->value());
+		obs_data_set_string(s, "css", css->toPlainText().toUtf8().constData());
+		if (u.userInfo().isEmpty()) {
+			QStringList saved = QSettings().value(recentKey).toStringList();
+			saved.removeAll(url->text().trimmed());
+			saved.prepend(url->text().trimmed());
+			QSettings().setValue(recentKey, saved.mid(0, kMaxRecentFiles));
+		}
 		r.settings = s.Get();
 		r.name = u.host();
 		return {};

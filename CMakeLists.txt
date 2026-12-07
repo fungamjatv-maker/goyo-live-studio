@@ -74,6 +74,8 @@ add_library(goyo-core STATIC
   src/core/Updater.cpp
   src/core/Updater.h
   src/core/Slides.cpp
+  src/core/WebController.cpp
+  src/core/WebController.h
   src/core/Devices.cpp
   src/core/Devices.h
   src/core/LiveInput.cpp
@@ -171,6 +173,14 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/TransitionPanel.h
   src/ui/PictureTest.cpp
   src/ui/PictureTest.h
+  src/ui/OverlaySettingsDialog.cpp
+  src/ui/OverlaySettingsDialog.h
+  src/ui/Managers.cpp
+  src/ui/Managers.h
+  src/ui/SettingsDialog.cpp
+  src/ui/SettingsDialog.h
+  src/ui/Prefs.cpp
+  src/ui/Prefs.h
   src/ui/VmixWidgets.cpp
   src/ui/VmixWidgets.h
   src/ui/InputSettingsDialog.cpp

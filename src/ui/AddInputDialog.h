@@ -31,10 +31,15 @@ public:
 		QStringList files; // 비디오·이미지·오디오·PowerPoint 파일, 사진 폴더 (각각 입력 하나)
 		OBSData settings;  // files가 비어 있을 때: 만들 설정 (없으면 기본값)
 		QString name;      // 비어 있으면 종류별 기본 이름
+		bool interlaced = false; // 영상: 줄무늬 제거를 켠다
 		int number = 1;    // 넣을 번호 (1부터)
 	};
 
 	// nextNumber: 새 입력이 받을 번호 (= 지금 입력 수 + 1)
+	// List 입력 설정 창도 같은 칸을 쓴다 (files를 고친다)
+	static bool editList(QStringList &files, bool &shuffle, QWidget *parent);
+	// 종류별 최근 파일 (Add Input ▾ 메뉴)
+	static QStringList recentFiles(const QString &key);
 	explicit AddInputDialog(int nextNumber, QWidget *parent = nullptr);
 
 	Request request() const { return request_; }
@@ -57,6 +62,8 @@ private:
 	void addFilePage(const QString &icon, const QString &label, const FileSpec &spec);
 	void addCameraPage();
 	void addScreenPage();
+	void addListPage();
+	void addSequencePage();
 	void addStreamPage();
 	void addColorPage();
 	void addAudioInputPage();

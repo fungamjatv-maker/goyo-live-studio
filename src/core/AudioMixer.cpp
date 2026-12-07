@@ -445,11 +445,20 @@ void AudioMixer::rawAudio(void *param, size_t mix, struct audio_data *data)
 		float peak = 0.0f;
 		for (uint32_t i = 0; i < data->frames; ++i)
 			peak = std::max(peak, std::fabs(samples[i]));
-		std::atomic<float> &slot = self->peaks_[mix][ch];
-		float prev = slot.load(std::memory_order_relaxed);
-		while (peak > prev && !slot.compare_exchange_weak(prev, peak, std::memory_order_relaxed)) {
-		}
+		const auto keep = [peak](std::atomic<float> &slot) {
+			float prev = slot.load(std::memory_order_relaxed);
+			while (peak > prev && !slot.compare_exchange_weak(prev, peak, std::memory_order_relaxed)) {
+			}
+		};
+		keep(self->peaks_[mix][ch]);
+		if (mix == 0)
+			keep(self->alertPeak_);
 	}
+}
+
+float AudioMixer::takeAlertPeak()
+{
+	return toDb(alertPeak_.exchange(0.0f));
 }
 
 void AudioMixer::takeBusPeaks(int bus, float &leftDb, float &rightDb)

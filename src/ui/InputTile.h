@@ -4,8 +4,8 @@
 // 본문: 실시간 썸네일 (누르면 프리뷰, 끌면 순서 변경·모니터·색 탭으로 보내기, 두 번 누르면 설정)
 //       + 오른쪽 세로 오디오 미터
 // 미디어 위치 막대 (누르면 그 위치로 이동)
-// 1줄: 닫기, Quick Play, Cut, Loop, ▸(더 보기 메뉴: 오버레이 5~8 등)
-// 2줄: 오버레이 1~4, Audio, 설정(분류 색으로 칠해짐)
+// 1줄: 오버레이 1~4, GO, Cut, Loop / 2줄: 오버레이 5~8, Audio, 설정(분류 색으로 칠해짐) (vMix 29, D-067)
+// 이름 줄을 오른쪽 클릭하면 좁은 세로 칸으로 접힌다
 #pragma once
 
 #include "core/AudioMeter.h"
@@ -65,14 +65,19 @@ signals:
 	void renameRequested(core::Input *input);
 	// PowerPoint 발표 파일을 다시 읽어 슬라이드를 새로 만든다
 	void reloadSlidesRequested(core::Input *input);
+	void collapseChanged(); // 타일 폭이 바뀌었으니 다시 놓기
 
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
 	void moveEvent(QMoveEvent *event) override;
 	void contextMenuEvent(QContextMenuEvent *event) override;
+	void paintEvent(QPaintEvent *event) override;
+	void mousePressEvent(QMouseEvent *event) override;
 
 private:
 	void select();
+	void toggleCollapsed();
+	void applyCollapsed();
 	void showMenu(const QPoint &globalPos);
 	void startDrag();
 
@@ -81,6 +86,9 @@ private:
 	core::AudioMeter meter_;
 
 	QWidget *header_ = nullptr;
+	QWidget *body_ = nullptr;
+	QWidget *row1_ = nullptr;
+	QWidget *row2_ = nullptr;
 	QLabel *number_ = nullptr;
 	QLabel *title_ = nullptr;
 	DisplayWidget *display_ = nullptr;

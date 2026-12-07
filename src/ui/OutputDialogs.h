@@ -13,7 +13,10 @@
 
 #include "core/ExternalOutputs.h"
 
+class QButtonGroup;
 class QCheckBox;
+class QPushButton;
+class QTableWidget;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -40,8 +43,15 @@ public:
 private:
 	core::Outputs &outputs_;
 	QLineEdit *folder_ = nullptr;
-	QComboBox *format_ = nullptr;
+	QButtonGroup *format_ = nullptr;
+	QLineEdit *name_ = nullptr;
+	QComboBox *codec_ = nullptr;
 	QComboBox *quality_ = nullptr;
+	QSpinBox *bitrate_ = nullptr;
+	QCheckBox *hardware_ = nullptr;
+	QComboBox *audio_ = nullptr;
+	QComboBox *audioBitrate_ = nullptr;
+	QSpinBox *split_ = nullptr;
 };
 
 class ExternalOutputDialog : public QDialog {
@@ -78,8 +88,13 @@ signals:
 	void recordSettingsRequested();
 
 private:
+	void refresh();
+	void applySelection();
+
 	core::Studio &studio_;
-	std::vector<std::pair<int, QCheckBox *>> boxes_; // 입력 번호, 체크 상자
+	QPushButton *start_ = nullptr;
+	QLabel *summary_ = nullptr;
+	QTableWidget *table_ = nullptr;
 };
 
 } // namespace goyo::ui

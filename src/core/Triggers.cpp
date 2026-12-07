@@ -16,7 +16,7 @@ constexpr const char *kLabels[Triggers::kEventCount] = {"OnTransitionIn", "OnTra
 // 자동 재생 · 일시정지 대상: 영상 · 오디오 파일 (스트림과 슬라이드는 아님)
 bool isFile(const Input *in)
 {
-	return in->kind() == Input::Kind::Media && in->canLoop();
+	return in->isList() || (in->kind() == Input::Kind::Media && in->canLoop());
 }
 } // namespace
 
@@ -147,6 +147,11 @@ void Triggers::tick()
 			continue;
 		}
 		const int64_t time = in->mediaTimeMs(), duration = in->mediaDurationMs();
+		// 목록: 파일 하나가 끝나면 다음 파일. 마지막 파일까지 끝나면(반복 꺼짐) 입력이 끝난 것
+		if (in->isList() && in->isMediaEnded() && !s.ended && in->stepItem(1)) {
+			s.time = 0;
+			continue;
+		}
 		const bool ended = in->isMediaEnded();
 		if (!triggers_.empty()) {
 			for (const Trigger &t : std::vector<Trigger>(of(in))) {

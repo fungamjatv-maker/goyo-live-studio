@@ -883,3 +883,25 @@
 - Stinger 1~8은 OBS의 stinger 전환. 영상 입력의 파일을 쓴다.
 - 오버레이 8채널마다 효과·효과 시간·자동으로 내리는 시간·화면 속 화면·테두리·투명도.
 - 시험: `--picture-test <폴더>`가 픽셀을 재고 효과마다 중간 화면을 그림으로 남긴다.
+
+## D-066 입력 선택 창 채우기 (2026-12-08)
+- 새 종류: List(영상·소리 파일을 차례로, 우리가 파일을 바꿔 준다. `Triggers::tick`), Image Sequence / Stinger(FFmpeg의 번호 붙은 그림 묶음, 투명 유지),
+  Output · Preview 입력(Add Input ▾).
+- 화면 캡처는 디스플레이·창·앱 목록에서 바로 고른다. 목록은 권한을 묻지 않는 방법(CGWindowList)으로 얻는다.
+- Stream / SRT: vMix와 같은 종류 이름, Buffer(SRT latency · RTSP max_delay), Low Latency Mode, 최근 주소. 비밀번호가 든 주소는 최근 목록에 남기지 않는다.
+- 넣지 않은 것: DVD(맥에 장치 없음), NDI/OMT(별도 라이선스 라이브러리), Instant Replay(사용자 결정), Video Delay(몇 초 분량의 화면을 담을 메모리가 너무 큼),
+  Virtual Set(vMix의 그림), Video Call · Zoom(보류), Telestrator.
+
+## D-067 메인 화면을 vMix와 같게 (2026-12-08)
+- 위 · 아래 단추 줄, 입력 타일(접기 포함), 오버레이 번호(프리뷰 입력을 켜고 끔)를 vMix 배치로. Overlay Settings · Statistics · Audio Bus Manager · Triggers Manager · Snapshot · Lock · Basic 추가.
+- Last: 바뀐 것이 있으면 60초마다, 그리고 끝낼 때 설정 폴더의 `last.goyo`에 저장. 시험 실행에서는 저장하지 않는다.
+
+## D-068 Settings 창 · Web Controller (2026-12-08)
+- Settings 탭 10개. 프로그램 설정은 QSettings, 출력 크기 · 프레임 수는 다음 실행부터 적용.
+- Web Controller는 기본 꺼짐, 포트 8088. 비밀번호는 키체인에만 두고, 읽지 못하면 서버를 켜지 않는다. 다른 사이트에서 온 `/api` 요청은 거절.
+  (아직 실제 요청으로 시험하지 않음)
+
+## D-069 Recording Setup · MultiCorder (2026-12-08)
+- 형식 MP4 · MOV · MKV, 파일 이름, 코덱, 품질 또는 비트레이트, 하드웨어 인코더, 오디오 버스 · 비트레이트, New File Every. 개별 녹화도 같은 설정을 쓴다.
+- 파일 나누기: mp4/mov 출력의 `max_time_sec`는 키프레임이 그 시각 1 ms 안에 있어야만 동작해서 나뉘지 않았다.
+  시간은 `Outputs::tick()`에서 재고 출력의 `split_file` 명령을 부른다. 70초 녹화(MOV)와 68초 개별 녹화(MKV)에서 1분마다 나뉘는 것을 확인.

@@ -146,19 +146,25 @@ std::string qualityKey(const Outputs::StreamSettings &q)
 	       std::to_string(q.sourceInput);
 }
 
-void applyRecordVideoSettings(obs_encoder_t *enc, int quality, int streamBitrate)
+void applyRecordVideoSettings(obs_encoder_t *enc, const Outputs::RecordSettings &r, int streamBitrate)
 {
 	const char *id = obs_encoder_get_id(enc);
+	const bool apple = std::strncmp(id, "com.apple.videotoolbox", 22) == 0;
 	OBSDataAutoRelease s = obs_data_create();
-	if (std::strcmp(id, kAppleH264) == 0) {
+	obs_data_set_string(s, "profile", r.codec == "hevc" ? "main" : "high");
+	if (std::strcmp(id, kX264) == 0)
+		obs_data_set_string(s, "preset", "veryfast");
+	if (r.bitrate > 0) {
+		// vMix Bit Rate: 평균 비트레이트
+		obs_data_set_string(s, "rate_control", apple ? "ABR" : "VBR");
+		obs_data_set_int(s, "bitrate", r.bitrate);
+	} else if (apple) {
 		// SimpleOutput::UpdateRecordingSettings_apple과 같음
 		obs_data_set_string(s, "rate_control", "CRF");
-		obs_data_set_string(s, "profile", "high");
-		obs_data_set_int(s, "quality", quality);
+		obs_data_set_int(s, "quality", r.quality);
 	} else if (std::strcmp(id, kX264) == 0) {
 		obs_data_set_string(s, "rate_control", "CRF");
-		obs_data_set_int(s, "crf", 20);
-		obs_data_set_string(s, "preset", "veryfast");
+		obs_data_set_int(s, "crf", r.quality >= 70 ? 16 : 20);
 	} else {
 		// Windows 하드웨어 인코더: 송출 비트레이트의 2.5배 CBR (Windows 단계에서 품질 기준으로 다듬을 예정)
 		obs_data_set_string(s, "rate_control", "CBR");
@@ -1314,8 +1320,22 @@ bool Outputs::setRecordSettings(const RecordSettings &settings)
 	if (isRecording() || recordState_ == State::Stopping || isIsoRecording() || isoState() == State::Stopping)
 		return false;
 	recordSettings_ = settings;
-	if (recordSettings_.format != "mkv")
-		recordSettings_.format = "mp4";
+	RecordSettings &n = recordSettings_;
+	if (n.format != "mkv" && n.format != "mov")
+		n.format = "mp4";
+	if (n.codec != "hevc" || !pickVideoEncoder("hevc"))
+		n.codec = "h264";
+	n.audioTrack = std::clamp(n.audioTrack, 0, 2);
+	n.audioBitrate = std::clamp(n.audioBitrate, 64, 320);
+	n.bitrate = n.bitrate <= 0 ? 0 : std::clamp(n.bitrate, 500, 300000);
+	n.splitMinutes = std::clamp(n.splitMinutes, 0, 24 * 60);
+	// 인코더 종류 · 오디오 트랙이 바뀌었을 수 있으므로 다음 녹화에서 새로 만든다
+	if (recorder_ && recorder_->output) {
+		obs_output_set_video_encoder(recorder_->output, nullptr);
+		obs_output_set_audio_encoder(recorder_->output, nullptr, 0);
+	}
+	recordVideo_ = nullptr;
+	recordAudio_ = nullptr;
 	notify();
 	return true;
 }
@@ -1323,7 +1343,7 @@ bool Outputs::setRecordSettings(const RecordSettings &settings)
 bool Outputs::ensureRecordEncoders(std::string &error)
 {
 	if (!recordVideo_) {
-		const char *id = pickVideoEncoder();
+		const char *id = recordEncoderId();
 		if (!id) {
 			error = "No video encoder available";
 			return false;
@@ -1342,16 +1362,85 @@ bool Outputs::ensureRecordEncoders(std::string &error)
 			error = "No AAC encoder available";
 			return false;
 		}
-		recordAudio_ = obs_audio_encoder_create(id, "goyo_record_audio", nullptr, 0, nullptr);
+		recordAudio_ = obs_audio_encoder_create(id, "goyo_record_audio", nullptr, size_t(recordSettings_.audioTrack), nullptr);
 		if (!recordAudio_) {
 			error = "Unable to create the recording audio encoder: " + std::string(id);
 			return false;
 		}
 		obs_encoder_set_audio(recordAudio_, obs_get_audio());
 	}
-	applyRecordVideoSettings(recordVideo_, recordSettings_.quality, streamSettings_.videoBitrate);
-	applyAudioSettings(recordAudio_, 192);
+	applyRecordVideoSettings(recordVideo_, recordSettings_, streamSettings_.videoBitrate);
+	applyAudioSettings(recordAudio_, recordSettings_.audioBitrate);
 	return true;
+}
+
+namespace {
+
+// 파일 이름에 쓸 수 없는 글자를 바꾼다
+std::string safeFileName(const std::string &name)
+{
+	std::string out;
+	for (char c : name)
+		out += std::strchr("/\\:*?\"<>|", c) ? '_' : c;
+	return out.empty() ? std::string("Input") : out;
+}
+
+} // namespace
+
+const char *Outputs::recordEncoderId() const
+{
+	if (!recordSettings_.hardware && recordSettings_.codec == "h264" && encoderAvailable(kX264))
+		return kX264;
+	return pickVideoEncoder(recordSettings_.codec);
+}
+
+const char *Outputs::recordOutputType() const
+{
+	// SimpleOutput: 하이브리드 MP4 · MOV = mp4_output · mov_output, 나머지 = ffmpeg_muxer
+	return recordSettings_.format == "mkv" ? "ffmpeg_muxer" : recordSettings_.format == "mov" ? "mov_output" : "mp4_output";
+}
+
+obs_data_t *Outputs::recordOutputSettings(const std::string &path, const std::string &folder, const std::string &name) const
+{
+	obs_data_t *s = obs_data_create();
+	obs_data_set_string(s, "path", path.c_str());
+	// 새 파일 나누기: 다음 파일 이름은 출력이 스스로 만든다 (OBS 프론트엔드 SimpleOutput과 같은 값)
+	std::string format = name;
+	std::replace(format.begin(), format.end(), '%', '_');
+	obs_data_set_string(s, "directory", folder.c_str());
+	obs_data_set_string(s, "format", (format + " %CCYY-%MM-%DD %hh-%mm-%ss").c_str());
+	obs_data_set_string(s, "extension", recordSettings_.format.c_str());
+	obs_data_set_bool(s, "allow_spaces", true);
+	obs_data_set_bool(s, "allow_overwrite", false);
+	obs_data_set_bool(s, "split_file", recordSettings_.splitMinutes > 0);
+	// mp4/mov 출력의 max_time_sec는 키프레임이 그 시각 1 ms 안에 있어야만 나뉜다 → 시간은 tick()에서 재고 split_file을 부른다
+	obs_data_set_int(s, "max_time_sec", 0);
+	obs_data_set_int(s, "max_size_mb", 0);
+	return s;
+}
+
+void Outputs::tick()
+{
+	const int64_t every = int64_t(recordSettings_.splitMinutes) * 60 * 1000000000;
+	if (every <= 0)
+		return;
+	const int64_t now = int64_t(os_gettime_ns());
+	const auto split = [](obs_output_t *output) {
+		calldata_t cd = {};
+		proc_handler_call(obs_output_get_proc_handler(output), "split_file", &cd); // 다음 키프레임에서 나뉜다
+		calldata_free(&cd);
+	};
+	// 녹화가 새로 시작되면 경과 시간이 줄어 횟수도 0으로 돌아간다
+	const int64_t rec = recordState_ == State::Live && recordStartedNs_ > 0 ? (now - recordStartedNs_) / every : 0;
+	if (rec > recordParts_ && recorder_ && recorder_->output)
+		split(recorder_->output);
+	recordParts_ = rec;
+	const int64_t iso = isoStartedNs_ > 0 ? (now - isoStartedNs_) / every : 0;
+	if (iso > isoParts_)
+		for (auto &i : isos_)
+			if (i->output && obs_output_active(i->output))
+				split(i->output);
+	isoParts_ = iso;
 }
 
 bool Outputs::startRecording(std::string &error)
@@ -1374,11 +1463,10 @@ bool Outputs::startRecording(std::string &error)
 #else
 	const char sep = '/';
 #endif
-	const bool mkv = recordSettings_.format == "mkv";
-	recordPath_ = folder + sep + "GOYO " + stamp + (mkv ? ".mkv" : ".mp4");
+	const std::string name = safeFileName(recordSettings_.name.empty() ? "GOYO" : recordSettings_.name);
+	recordPath_ = folder + sep + name + " " + stamp + "." + recordSettings_.format;
 
-	// SimpleOutput: 하이브리드 MP4 = mp4_output, 나머지 = ffmpeg_muxer
-	const char *type = mkv ? "ffmpeg_muxer" : "mp4_output";
+	const char *type = recordOutputType();
 	if (!recorder_ || recorder_->type != type) {
 		recorder_ = std::make_unique<Recorder>();
 		recorder_->owner = this;
@@ -1391,8 +1479,7 @@ bool Outputs::startRecording(std::string &error)
 		}
 		recorder_->connect();
 	}
-	OBSDataAutoRelease s = obs_data_create();
-	obs_data_set_string(s, "path", recordPath_.c_str());
+	OBSDataAutoRelease s = recordOutputSettings(recordPath_, folder, name);
 	obs_output_update(recorder_->output, s);
 	obs_output_set_video_encoder(recorder_->output, recordVideo_);
 	obs_output_set_audio_encoder(recorder_->output, recordAudio_, 0);
@@ -1424,19 +1511,6 @@ void Outputs::stopRecording()
 
 // ---------------------------------------------------------------- 개별 녹화 (ISO, D-048)
 
-namespace {
-
-// 파일 이름에 쓸 수 없는 글자를 바꾼다
-std::string safeFileName(const std::string &name)
-{
-	std::string out;
-	for (char c : name)
-		out += std::strchr("/\\:*?\"<>|", c) ? '_' : c;
-	return out.empty() ? std::string("Input") : out;
-}
-
-} // namespace
-
 bool Outputs::startIso(const std::vector<IsoTarget> &targets, std::string &error)
 {
 	if (isIsoRecording())
@@ -1452,7 +1526,7 @@ bool Outputs::startIso(const std::vector<IsoTarget> &targets, std::string &error
 		error = "No inputs selected. Choose inputs in the MultiCorder settings";
 		return false;
 	}
-	const char *videoId = pickVideoEncoder();
+	const char *videoId = recordEncoderId();
 	const char *audioId = pickAudioEncoder();
 	if (!videoId || !audioId) {
 		error = "No encoder available";
@@ -1476,8 +1550,8 @@ bool Outputs::startIso(const std::vector<IsoTarget> &targets, std::string &error
 #else
 	const char sep = '/';
 #endif
-	const bool mkv = recordSettings_.format == "mkv";
-	const char *type = mkv ? "ffmpeg_muxer" : "mp4_output";
+	const char *type = recordOutputType();
+	const std::string prefix = safeFileName(recordSettings_.name.empty() ? "GOYO" : recordSettings_.name);
 	static uint64_t nextId = 1;
 
 	// 1) 모두 만든다 (뷰 → 인코더 → 출력)
@@ -1488,8 +1562,8 @@ bool Outputs::startIso(const std::vector<IsoTarget> &targets, std::string &error
 		iso->id = nextId++;
 		iso->number = t.number;
 		iso->name = t.name;
-		iso->path = folder + sep + "GOYO " + stamp + " ISO " + std::to_string(t.number) + " " +
-			    safeFileName(t.name) + (mkv ? ".mkv" : ".mp4");
+		const std::string isoName = " ISO " + std::to_string(t.number) + " " + safeFileName(t.name);
+		iso->path = folder + sep + prefix + " " + stamp + isoName + "." + recordSettings_.format;
 		const std::string tag = std::to_string(iso->id);
 		auto fail = [&](const std::string &why) {
 			iso->state = State::Error;
@@ -1506,7 +1580,8 @@ bool Outputs::startIso(const std::vector<IsoTarget> &targets, std::string &error
 		obs_view_set_source(iso->view, 0, iso->source);
 		video_t *video = obs_view_add2(iso->view, &ovi);
 		iso->video = obs_video_encoder_create(videoId, ("goyo_iso_video_" + tag).c_str(), nullptr, nullptr);
-		iso->audio = obs_audio_encoder_create(audioId, ("goyo_iso_audio_" + tag).c_str(), nullptr, 0, nullptr);
+		iso->audio = obs_audio_encoder_create(audioId, ("goyo_iso_audio_" + tag).c_str(), nullptr,
+						     size_t(recordSettings_.audioTrack), nullptr);
 		iso->output = obs_output_create(type, ("goyo_iso_" + tag).c_str(), nullptr, nullptr);
 		if (!video || !iso->video || !iso->audio || !iso->output) {
 			fail("Unable to prepare the recording");
@@ -1514,12 +1589,11 @@ bool Outputs::startIso(const std::vector<IsoTarget> &targets, std::string &error
 			isos_.push_back(std::move(iso));
 			continue;
 		}
-		applyRecordVideoSettings(iso->video, recordSettings_.quality, streamSettings_.videoBitrate);
+		applyRecordVideoSettings(iso->video, recordSettings_, streamSettings_.videoBitrate);
 		obs_encoder_set_video(iso->video, video);
-		applyAudioSettings(iso->audio, 192);
-		obs_encoder_set_audio(iso->audio, obs_get_audio()); // 트랙 1 = MASTER
-		OBSDataAutoRelease s = obs_data_create();
-		obs_data_set_string(s, "path", iso->path.c_str());
+		applyAudioSettings(iso->audio, recordSettings_.audioBitrate);
+		obs_encoder_set_audio(iso->audio, obs_get_audio());
+		OBSDataAutoRelease s = recordOutputSettings(iso->path, folder, prefix + isoName);
 		obs_output_update(iso->output, s);
 		obs_output_set_video_encoder(iso->output, iso->video);
 		obs_output_set_audio_encoder(iso->output, iso->audio, 0);

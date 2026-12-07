@@ -46,6 +46,7 @@ constexpr KindInfo kKinds[] = {
 	{Input::Kind::PowerPoint, "powerpoint", slideshow::kSourceId},
 	{Input::Kind::Photos, "photos", slideshow::kSourceId},
 	{Input::Kind::Virtual, "virtual", picture::kViewId},
+	{Input::Kind::List, "list", "ffmpeg_source"},
 };
 
 const KindInfo &infoOf(Input::Kind kind)
@@ -116,6 +117,14 @@ obs_data_t *Input::defaultSettings(Kind kind)
 {
 	obs_data_t *s = obs_data_create();
 	switch (kind) {
+	case Kind::List:
+		obs_data_set_bool(s, "is_local_file", true);
+		obs_data_set_bool(s, "looping", false); // 파일 하나가 끝나면 다음으로
+		obs_data_set_bool(s, "goyo_loop", true);
+		obs_data_set_bool(s, "restart_on_activate", false);
+		obs_data_set_bool(s, "close_when_inactive", false);
+		obs_data_set_bool(s, "clear_on_media_end", false);
+		break;
 	case Kind::Media:
 		obs_data_set_bool(s, "is_local_file", true);
 		obs_data_set_bool(s, "looping", true);
@@ -658,7 +667,7 @@ void Input::restart()
 
 bool Input::canLoop() const
 {
-	if (isSlideshow())
+	if (hasItems())
 		return true;
 	if (kind_ != Kind::Media)
 		return false;
@@ -669,7 +678,7 @@ bool Input::canLoop() const
 bool Input::isLooping() const
 {
 	OBSDataAutoRelease s = obs_source_get_settings(content_);
-	return canLoop() && obs_data_get_bool(s, isSlideshow() ? "loop" : "looping");
+	return canLoop() && obs_data_get_bool(s, isSlideshow() ? "loop" : isList() ? "goyo_loop" : "looping");
 }
 
 void Input::setLooping(bool loop)
@@ -677,7 +686,7 @@ void Input::setLooping(bool loop)
 	if (!canLoop())
 		return;
 	OBSDataAutoRelease s = obs_data_create();
-	obs_data_set_bool(s, isSlideshow() ? "loop" : "looping", loop);
+	obs_data_set_bool(s, isSlideshow() ? "loop" : isList() ? "goyo_loop" : "looping", loop);
 	obs_source_update(content_, s);
 }
 
@@ -749,6 +758,75 @@ void Input::setMuted(bool muted)
 slideshow::Show *Input::show() const
 {
 	return isSlideshow() ? slideshow::showOf(content_) : nullptr;
+}
+
+std::vector<std::string> Input::listFiles() const
+{
+	std::vector<std::string> out;
+	OBSDataAutoRelease s = obs_source_get_settings(content_);
+	OBSDataArrayAutoRelease list = obs_data_get_array(s, "goyo_list");
+	for (size_t i = 0; list && i < obs_data_array_count(list); ++i) {
+		OBSDataAutoRelease d = obs_data_array_item(list, i);
+		out.push_back(obs_data_get_string(d, "file"));
+	}
+	return out;
+}
+
+int Input::listIndex() const
+{
+	OBSDataAutoRelease s = obs_source_get_settings(content_);
+	return int(obs_data_get_int(s, "goyo_index"));
+}
+
+void Input::setListFiles(const std::vector<std::string> &files)
+{
+	if (!isList())
+		return;
+	OBSDataAutoRelease s = obs_data_create();
+	OBSDataArrayAutoRelease list = obs_data_array_create();
+	for (const std::string &f : files) {
+		OBSDataAutoRelease d = obs_data_create();
+		obs_data_set_string(d, "file", f.c_str());
+		obs_data_array_push_back(list, d);
+	}
+	obs_data_set_array(s, "goyo_list", list);
+	OBSDataAutoRelease now = obs_source_get_settings(content_);
+	const std::string playing = obs_data_get_string(now, "local_file");
+	const auto it = std::find(files.begin(), files.end(), playing);
+	const bool keep = !playing.empty() && it != files.end();
+	obs_data_set_int(s, "goyo_index", keep ? it - files.begin() : 0);
+	if (!keep)
+		obs_data_set_string(s, "local_file", files.empty() ? "" : files.front().c_str());
+	obs_source_update(content_, s);
+}
+
+void Input::playListItem(int index)
+{
+	const auto files = listFiles();
+	if (!isList() || index < 0 || size_t(index) >= files.size())
+		return;
+	OBSDataAutoRelease now = obs_source_get_settings(content_);
+	const bool same = files[size_t(index)] == obs_data_get_string(now, "local_file");
+	OBSDataAutoRelease s = obs_data_create();
+	obs_data_set_int(s, "goyo_index", index);
+	obs_data_set_string(s, "local_file", files[size_t(index)].c_str());
+	obs_source_update(content_, s);
+	if (same)
+		restart();
+}
+
+bool Input::stepItem(int delta)
+{
+	if (isSlideshow()) {
+		delta > 0 ? nextSlide() : previousSlide();
+		return true;
+	}
+	const int n = int(listFiles().size());
+	int i = listIndex() + delta;
+	if (n == 0 || (!isLooping() && (i < 0 || i >= n)))
+		return false;
+	playListItem((i + n) % n);
+	return true;
 }
 
 void Input::nextSlide()

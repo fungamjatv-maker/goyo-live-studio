@@ -60,6 +60,8 @@ public:
 	void setInputOptions(Input *input, const InputOptions &options);
 	// 타일 누르기 · GO 단추의 동작 ("preview" · "transition" · "cut" · "quickplay" · "none")
 	void runInputAction(Input *input, const std::string &action);
+	// vMix Basic: 입력을 누르면 프리뷰를 거치지 않고 출력으로
+	void setDirectMode(bool on) { direct_ = on; }
 	void setInputTriggers(Input *input, std::vector<Triggers::Trigger> triggers);
 	// vMix Copy From: 고른 설정만 복사
 	void copyInputSettings(const Input *from, Input *to, bool triggers, bool layers, bool colour, bool effects);
@@ -132,6 +134,7 @@ private:
 	// 선언 순서 주의: overlays_, switcher_, audio_가 inputs_보다 먼저 파괴되어야 한다
 	std::vector<std::unique_ptr<Input>> inputs_;
 	std::array<Input *, transitions::kStingerCount> stingerInputs_{};
+	bool direct_ = false;
 	std::array<std::string, Input::kColorTagCount> categoryLabels_; // [0](None)은 쓰지 않음
 	std::unique_ptr<Switcher> switcher_;
 	std::unique_ptr<Overlays> overlays_;

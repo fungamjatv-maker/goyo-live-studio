@@ -65,15 +65,24 @@ TopBar::TopBar(QWidget *parent) : QWidget(parent)
 
 	// ---- 파일 버튼 (vMix: New / Open / Save / Save As) ----
 	auto *newBtn = fileButton(QString(), QStringLiteral("New"), this);
-	auto *openBtn = fileButton(QString(), QStringLiteral("Open"), this);
+	auto *openBtn = new QToolButton(this); // ▾ = 최근 프로젝트
+	openBtn->setProperty("role", "topMenu");
+	openBtn->setProperty("split", true);
+	openBtn->setText(QStringLiteral("Open"));
+	openBtn->setToolTip(QStringLiteral("Open Preset. Arrow: recent presets"));
+	openBtn->setPopupMode(QToolButton::MenuButtonPopup);
+	openBtn->setMenu(projectMenu_);
 	auto *saveBtn = fileButton(QString(), QStringLiteral("Save"), this);
 	auto *saveAsBtn = fileButton(QString(), QStringLiteral("Save As"), this);
-	for (QPushButton *b : {newBtn, openBtn, saveBtn, saveAsBtn}) {
+	auto *lastBtn = fileButton(QString(), QStringLiteral("Last"), this);
+	lastBtn->setToolTip(QStringLiteral("Load the last preset that was saved automatically"));
+	for (QAbstractButton *b : std::initializer_list<QAbstractButton *>{newBtn, openBtn, saveBtn, saveAsBtn, lastBtn}) {
 		b->setFocusPolicy(Qt::NoFocus);
 		l->addWidget(b);
 	}
 	connect(newBtn, &QPushButton::clicked, this, &TopBar::newRequested);
-	connect(openBtn, &QPushButton::clicked, this, &TopBar::openRequested);
+	connect(lastBtn, &QPushButton::clicked, this, &TopBar::lastRequested);
+	connect(openBtn, &QToolButton::clicked, this, &TopBar::openRequested);
 	connect(saveBtn, &QPushButton::clicked, this, &TopBar::saveRequested);
 	connect(saveAsBtn, &QPushButton::clicked, this, &TopBar::saveAsRequested);
 
@@ -93,7 +102,25 @@ TopBar::TopBar(QWidget *parent) : QWidget(parent)
 		return b;
 	};
 	menuButton(QStringLiteral("Fullscreen  ▾"), QStringLiteral("Show the Output or Preview on a display"), fullscreenMenu_);
-	settingsButton_ = menuButton(QStringLiteral("Settings  ▾"), QStringLiteral("Settings"), settingsMenu_);
+	l->addSpacing(16);
+	auto *pause = fileButton(QString(), QStringLiteral("Pause Inputs"), this);
+	pause->setToolTip(QStringLiteral("Pause all playing inputs"));
+	auto *basic = fileButton(QString(), QStringLiteral("Basic"), this);
+	basic->setToolTip(QStringLiteral("Show only the Output. Clicking an input sends it directly to Output"));
+	for (QPushButton *b : {pause, basic}) {
+		b->setFocusPolicy(Qt::NoFocus);
+		l->addWidget(b);
+	}
+	connect(pause, &QPushButton::clicked, this, &TopBar::pauseInputsRequested);
+	connect(basic, &QPushButton::clicked, this, [this, basic]() {
+		basic_ = !basic_;
+		basic->setText(basic_ ? QStringLiteral("Advanced") : QStringLiteral("Basic"));
+		emit basicToggled(basic_);
+	});
+	settingsButton_ = menuButton(QStringLiteral("Settings"), QStringLiteral("Settings"), settingsMenu_);
+	settingsButton_->setProperty("split", true);
+	settingsButton_->setPopupMode(QToolButton::MenuButtonPopup);
+	connect(settingsButton_, &QToolButton::clicked, this, &TopBar::settingsRequested);
 	menuButton(QStringLiteral("?"), QStringLiteral("Help"), helpMenu_);
 
 	// ---- 창 제어 ----
@@ -139,6 +166,8 @@ void TopBar::setRecentProjects(const QStringList &paths)
 		a->setToolTip(path);
 		connect(a, &QAction::triggered, this, [this, path]() { emit recentRequested(path); });
 	}
+	projectMenu_->addSeparator();
+	projectMenu_->addAction(QStringLiteral("Clear"), this, &TopBar::clearRecentRequested);
 }
 
 void TopBar::mousePressEvent(QMouseEvent *event)
@@ -153,7 +182,7 @@ void TopBar::mousePressEvent(QMouseEvent *event)
 void TopBar::setUpdateBadge(const QString &version)
 {
 	// 새 버전이 있으면 "설정 ●" (초록 점) + 툴팁
-	settingsButton_->setText(version.isEmpty() ? QStringLiteral("Settings  ▾") : QStringLiteral("Settings ●  ▾"));
+	settingsButton_->setText(version.isEmpty() ? QStringLiteral("Settings") : QStringLiteral("Settings ●"));
 	settingsButton_->setToolTip(version.isEmpty() ? QStringLiteral("Settings")
 						      : QStringLiteral("Settings. Version %1 is available (Settings > Update)").arg(version));
 	settingsButton_->setProperty("update", !version.isEmpty());

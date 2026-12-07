@@ -28,6 +28,8 @@ public:
 
 	// 스위처 상태가 바뀌면 호출 (버튼 강조, 활성 상태)
 	void refresh();
+	// Settings > Options의 Transition Display
+	void applyPrefs();
 	// 송출 상태 (MainWindow가 1초마다). startedNs = 가장 먼저 송출을 시작한 채널의 시작 시각 (os_gettime_ns)
 	void setOnAir(bool live, int64_t startedNs);
 
@@ -49,6 +51,8 @@ private:
 	QPushButton *ftb_ = nullptr;
 	std::array<QPushButton *, 8> numbers_{};
 	QSlider *tbar_ = nullptr;
+	QFrame *nowBox_ = nullptr;
+	QWidget *overlayBox_ = nullptr;
 	QLabel *nowTime_ = nullptr;
 	QFrame *onAirBox_ = nullptr;
 	QLabel *onAirPill_ = nullptr;

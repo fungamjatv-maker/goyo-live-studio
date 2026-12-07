@@ -7,6 +7,7 @@
 #include "core/SyncTestSource.h"
 #include "core/TitleTemplate.h"
 
+#include <QSettings>
 #include <obs.h>
 #include <util/base.h>
 #include <util/bmem.h>
@@ -71,6 +72,35 @@ const char *videoErrorText(int code)
 }
 
 } // namespace
+
+VideoSettings VideoSettings::load()
+{
+	VideoSettings v;
+	const QSettings s;
+	const uint32_t w = s.value(QStringLiteral("display/width"), v.baseWidth).toUInt();
+	const uint32_t h = s.value(QStringLiteral("display/height"), v.baseHeight).toUInt();
+	const uint32_t num = s.value(QStringLiteral("display/fpsNum"), v.fpsNum).toUInt();
+	const uint32_t den = s.value(QStringLiteral("display/fpsDen"), v.fpsDen).toUInt();
+	// 잘못된 값이면 기본값으로 켠다 (설정 때문에 앱이 안 켜지면 고칠 수도 없다)
+	if (w >= 320 && h >= 240 && w <= 4096 && h <= 4096 && w % 2 == 0 && h % 2 == 0) {
+		v.baseWidth = v.outputWidth = w;
+		v.baseHeight = v.outputHeight = h;
+	}
+	if (num > 0 && den > 0 && num / den >= 10 && num / den <= 60) {
+		v.fpsNum = num;
+		v.fpsDen = den;
+	}
+	return v;
+}
+
+void VideoSettings::save() const
+{
+	QSettings s;
+	s.setValue(QStringLiteral("display/width"), baseWidth);
+	s.setValue(QStringLiteral("display/height"), baseHeight);
+	s.setValue(QStringLiteral("display/fpsNum"), fpsNum);
+	s.setValue(QStringLiteral("display/fpsDen"), fpsDen);
+}
 
 ObsCore::~ObsCore()
 {

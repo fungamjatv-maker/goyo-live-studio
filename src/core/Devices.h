@@ -19,6 +19,11 @@ std::vector<Device> cameras();
 // 오디오 입력 장치 (오디오 입력 소스 속성의 "device_id" 목록, 첫 항목은 기본 장치)
 std::vector<Device> audioInputs();
 
+// 화면 캡처 대상 (macOS screen_capture의 값). 만들지 않은 운영체제에서는 빈 목록
+std::vector<Device> displays(); // "display_uuid"
+std::vector<Device> windows();  // "window" (숫자)
+std::vector<Device> applications(); // "application" (묶음 식별자)
+
 struct FrameRate {
 	uint32_t num = 0, den = 1;
 	double fps() const { return double(num) / double(den); }

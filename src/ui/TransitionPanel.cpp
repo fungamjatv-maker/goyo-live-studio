@@ -3,6 +3,7 @@
 
 #include "core/Input.h"
 #include "core/Studio.h"
+#include "ui/Prefs.h"
 
 
 #include <algorithm>
@@ -47,7 +48,8 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 	// ---- 현재 시간 (맨 위, 모니터 제목 줄 높이부터 시작) ----
 	{
 		QLabel *pill = nullptr;
-		layout->addWidget(clockBox(QStringLiteral("NowBox"), pill, nowTime_, 66)); // ON AIR 칸과 같은 높이·간격
+		nowBox_ = clockBox(QStringLiteral("NowBox"), pill, nowTime_, 66);
+		layout->addWidget(nowBox_); // ON AIR 칸과 같은 높이·간격
 		pill->setText(QStringLiteral("Time"));
 		nowTime_->setToolTip(QStringLiteral("Current time of this computer"));
 	}
@@ -81,21 +83,26 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 
 	layout->addSpacing(4);
 
-	// 번호 버튼 1~8: 해당 입력을 프리뷰로
-	auto *grid = new QGridLayout();
+	// 번호 버튼 1~8: 프리뷰 입력을 그 오버레이로, 켜져 있으면 내림 (vMix Overlay 단추)
+	overlayBox_ = new QWidget(this);
+	auto *grid = new QGridLayout(overlayBox_);
+	grid->setContentsMargins(0, 0, 0, 0);
 	grid->setSpacing(3);
 	for (int i = 0; i < 8; ++i) {
-		auto *b = new QPushButton(QString::number(i + 1), this);
+		auto *b = new QPushButton(QString::number(i + 1), overlayBox_);
 		b->setProperty("role", "number");
-		b->setToolTip(QStringLiteral("Preview input %1").arg(i + 1));
+		b->setToolTip(QStringLiteral("Overlay %1: show the Preview input, or turn off").arg(i + 1));
 		grid->addWidget(b, i / 4, i % 4);
 		numbers_[i] = b;
 		connect(b, &QPushButton::clicked, this, [this, i]() {
-			if (core::Input *in = studio_.inputByNumber(i + 1))
-				studio_.switcher().setPreview(in);
+			core::Overlays &o = studio_.overlays();
+			if (o.input(i))
+				o.hide(i);
+			else if (core::Input *in = studio_.switcher().preview())
+				o.show(i, in);
 		});
 	}
-	layout->addLayout(grid);
+	layout->addWidget(overlayBox_);
 
 	layout->addSpacing(2);
 	tbar_ = new QSlider(Qt::Horizontal, this);
@@ -141,7 +148,21 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 		}
 	});
 
+	applyPrefs();
 	refresh();
+}
+
+void TransitionPanel::applyPrefs()
+{
+	// vMix Settings > Options > Transition Display
+	quickPlay_->setVisible(prefs::flag(prefs::kShowQuickPlay));
+	for (int i = 1; i < Switcher::kSlotCount; ++i)
+		slots_[size_t(i)]->setVisible(prefs::flag(prefs::kShowTransitions));
+	ftb_->setVisible(prefs::flag(prefs::kShowFtb));
+	overlayBox_->setVisible(prefs::flag(prefs::kShowOverlay));
+	tbar_->setVisible(prefs::flag(prefs::kShowTBar));
+	nowBox_->setVisible(prefs::flag(prefs::kShowClocks));
+	onAirBox_->setVisible(prefs::flag(prefs::kShowClocks));
 }
 
 QToolButton *TransitionPanel::splitButton(const QString &text)
@@ -214,14 +235,10 @@ void TransitionPanel::refresh()
 	}
 
 	for (int i = 0; i < 8; ++i) {
-		core::Input *in = studio_.inputByNumber(i + 1);
 		QPushButton *b = numbers_[i];
-		b->setEnabled(in != nullptr);
-		const char *state = "";
-		if (in && in == s.program())
-			state = "program";
-		else if (in && in == s.preview())
-			state = "preview";
+		const bool on = studio_.overlays().input(i) != nullptr;
+		b->setEnabled(on || hasPreview);
+		const char *state = on ? "program" : "";
 		if (b->property("state").toString() != QLatin1String(state)) {
 			b->setProperty("state", state);
 			repolish(b);

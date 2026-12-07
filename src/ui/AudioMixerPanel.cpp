@@ -1028,6 +1028,14 @@ void AudioMixerPanel::setHeadphones(const QString &name, const QString &id, bool
 	}
 }
 
+void AudioMixerPanel::chooseDevice(int bus, const QString &name, const QString &id)
+{
+	if (bus == 0)
+		setHeadphones(name, id, true);
+	else
+		setBusDevice(bus, name, id, true);
+}
+
 void AudioMixerPanel::updateHeadphoneKnob()
 {
 	const bool on = !studio_.audio().monitoringDeviceId().empty();

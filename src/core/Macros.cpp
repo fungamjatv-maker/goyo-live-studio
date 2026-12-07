@@ -332,14 +332,11 @@ void Macros::execute(const Run &run, const Step &step)
 		break;
 	case Action::SlideNext:
 	case Action::SlidePrevious:
-		if (!in->isSlideshow()) {
-			fail("Not a PowerPoint or Photos input");
+		if (!in->hasItems()) {
+			fail("Not a PowerPoint, Photos or List input");
 			break;
 		}
-		if (step.action == Action::SlideNext)
-			in->nextSlide();
-		else
-			in->previousSlide();
+		in->stepItem(step.action == Action::SlideNext ? 1 : -1);
 		break;
 	case Action::Mute:
 	case Action::Unmute:

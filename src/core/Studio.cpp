@@ -237,11 +237,11 @@ void Studio::runInputAction(Input *input, const std::string &action)
 {
 	if (!input)
 		return;
-	if (action == "preview")
+	if (action == "preview" && !direct_)
 		switcher_->setPreview(input);
 	else if (action == "cut")
 		switcher_->sendToProgram(input, Switcher::Effect::Cut);
-	else if (action == "transition") // 첫 전환 단추
+	else if (action == "transition" || action == "preview") // 첫 전환 단추
 		switcher_->sendToProgram(input, switcher_->slot(0).effect, switcher_->slot(0).ms);
 	else if (action == "quickplay")
 		switcher_->quickPlay(input);
@@ -507,6 +507,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 		obs_data_set_string(item, "kind", Input::kindKey(in->kind()));
 		obs_data_set_bool(item, "favorite", in->isFavorite());
 		obs_data_set_bool(item, "iso", in->isIso());
+		obs_data_set_bool(item, "collapsed", in->isCollapsed());
 		obs_data_set_string(item, "color", Input::colorTagKey(in->colorTag()));
 		obs_data_set_double(item, "volume", in->volume());
 		obs_data_set_bool(item, "muted", in->isMuted());
@@ -717,7 +718,15 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	obs_data_set_int(outputs, "active_stream_profile", outputs_->activeProfile());
 	obs_data_set_string(outputs, "record_folder", outputs_->recordSettings().folder.c_str());
 	obs_data_set_string(outputs, "record_format", outputs_->recordSettings().format.c_str());
-	obs_data_set_int(outputs, "record_quality", outputs_->recordSettings().quality);
+	const Outputs::RecordSettings &rec = outputs_->recordSettings();
+	obs_data_set_int(outputs, "record_quality", rec.quality);
+	obs_data_set_string(outputs, "record_name", rec.name.c_str());
+	obs_data_set_string(outputs, "record_codec", rec.codec.c_str());
+	obs_data_set_int(outputs, "record_bitrate", rec.bitrate);
+	obs_data_set_bool(outputs, "record_hardware", rec.hardware);
+	obs_data_set_int(outputs, "record_audio_track", rec.audioTrack);
+	obs_data_set_int(outputs, "record_audio_bitrate", rec.audioBitrate);
+	obs_data_set_int(outputs, "record_split_minutes", rec.splitMinutes);
 	obs_data_set_obj(root, "outputs", outputs);
 
 	// 외부 출력 설정
@@ -785,6 +794,7 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		// 개별 녹화 대상 (D-048). 예전 프로젝트에는 없으므로 종류별 기본값
 		obs_data_set_default_bool(item, "iso", Input::defaultIso(kind));
 		input->setIso(obs_data_get_bool(item, "iso"));
+		input->setCollapsed(obs_data_get_bool(item, "collapsed"));
 		input->setColorTag(Input::colorTagFromKey(obs_data_get_string(item, "color")));
 		obs_data_set_default_double(item, "volume", 1.0);
 		input->setVolume(float(obs_data_get_double(item, "volume")));
@@ -986,6 +996,17 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		rs.folder = obs_data_get_string(outputs, "record_folder");
 		rs.format = obs_data_get_string(outputs, "record_format");
 		rs.quality = int(obs_data_get_int(outputs, "record_quality"));
+		obs_data_set_default_string(outputs, "record_name", rs.name.c_str());
+		obs_data_set_default_string(outputs, "record_codec", rs.codec.c_str());
+		obs_data_set_default_bool(outputs, "record_hardware", rs.hardware);
+		obs_data_set_default_int(outputs, "record_audio_bitrate", rs.audioBitrate);
+		rs.name = obs_data_get_string(outputs, "record_name");
+		rs.codec = obs_data_get_string(outputs, "record_codec");
+		rs.bitrate = int(obs_data_get_int(outputs, "record_bitrate"));
+		rs.hardware = obs_data_get_bool(outputs, "record_hardware");
+		rs.audioTrack = int(obs_data_get_int(outputs, "record_audio_track"));
+		rs.audioBitrate = int(obs_data_get_int(outputs, "record_audio_bitrate"));
+		rs.splitMinutes = int(obs_data_get_int(outputs, "record_split_minutes"));
 		outputs_->setRecordSettings(rs);
 	}
 
