@@ -64,12 +64,12 @@ StatusBar::StatusBar(QWidget *parent) : QFrame(parent)
 	dot_->setObjectName(QStringLiteral("StatusDot"));
 	format_ = make(QString());
 	format_->setObjectName(QStringLiteral("StatusFormat"));
-	render_ = make(QStringLiteral("프레임 하나를 그리는 평균 시간"));
-	cpu_ = make(QStringLiteral("이 프로그램의 CPU 사용률 (전체 코어 기준)"));
-	gpu_ = make(QStringLiteral("GPU 사용률 (시스템 전체)"));
+	render_ = make(QStringLiteral("Average time to render one frame"));
+	cpu_ = make(QStringLiteral("CPU used by this program (all cores)"));
+	gpu_ = make(QStringLiteral("GPU used by the whole system"));
 	drops_ = make(QString());
 	disk_ = make(QString());
-	memory_ = make(QStringLiteral("이 프로그램의 메모리 사용량"));
+	memory_ = make(QStringLiteral("Memory used by this program"));
 	platform_ = make(QString());
 
 	l->addWidget(dot_);
@@ -98,7 +98,7 @@ void StatusBar::update(const core::PerfSample &s)
 	const QString fpsText = target == double(int(target)) ? QString::number(int(target))
 							     : QString::number(target, 'f', 2);
 	format_->setText(QStringLiteral("%1p%2").arg(s.outputHeight).arg(fpsText));
-	format_->setToolTip(QStringLiteral("출력 %1x%2 · 실제 %3 / %4 fps")
+	format_->setToolTip(QStringLiteral("Output %1x%2, actual %3 / %4 fps")
 				    .arg(s.outputWidth)
 				    .arg(s.outputHeight)
 				    .arg(s.activeFps, 0, 'f', 2)
@@ -108,7 +108,7 @@ void StatusBar::update(const core::PerfSample &s)
 	setTone(format_, fpsTone);
 
 	// ---- 렌더 시간: 프레임 시간을 넘으면 빨강, 75% 넘으면 주황 ----
-	render_->setText(QStringLiteral("렌더 %1 ms").arg(s.renderMs, 0, 'f', 1));
+	render_->setText(QStringLiteral("Render Time: %1 ms").arg(s.renderMs, 0, 'f', 1));
 	setTone(render_, s.renderMs > s.frameMs ? "bad" : s.renderMs > s.frameMs * 0.75 ? "warn" : "");
 
 	cpu_->setText(QStringLiteral("CPU %1%").arg(s.cpuPercent, 0, 'f', 0));
@@ -116,8 +116,8 @@ void StatusBar::update(const core::PerfSample &s)
 
 	// ---- 드롭: 렌더 지연 + 인코딩 건너뜀 + 네트워크 드롭. 비율 5%/1% 넘으면 빨강/주황 ----
 	const uint64_t dropped = s.totalDropped();
-	drops_->setText(QStringLiteral("드롭 %1").arg(dropped));
-	drops_->setToolTip(QStringLiteral("렌더 지연 %1 / %2 (%3)\n인코딩 건너뜀 %4 / %5 (%6)\n네트워크 드롭 %7 / %8 (%9)")
+	drops_->setText(QStringLiteral("Dropped: %1").arg(dropped));
+	drops_->setToolTip(QStringLiteral("Render lag %1 / %2 (%3)\nEncoder skipped %4 / %5 (%6)\nNetwork dropped %7 / %8 (%9)")
 				   .arg(s.laggedFrames)
 				   .arg(s.renderedFrames)
 				   .arg(percentOf(s.laggedFrames, s.renderedFrames))
@@ -134,13 +134,13 @@ void StatusBar::update(const core::PerfSample &s)
 
 	// ---- 녹화 여유: 1 GB/5 GB 아래면 빨강/주황 ----
 	if (s.freeDiskBytes >= 0) {
-		disk_->setText(QStringLiteral("녹화 여유 %1").arg(bytesText(uint64_t(s.freeDiskBytes))));
+		disk_->setText(QStringLiteral("Disk: %1").arg(bytesText(uint64_t(s.freeDiskBytes))));
 		const double gb = double(s.freeDiskBytes) / (1024.0 * 1024.0 * 1024.0);
 		setTone(disk_, gb < 1.0 ? "bad" : gb < 5.0 ? "warn" : "");
 	} else {
-		disk_->setText(QStringLiteral("녹화 여유 –"));
+		disk_->setText(QStringLiteral("Disk: –"));
 	}
-	memory_->setText(QStringLiteral("메모리 %1").arg(bytesText(s.memoryBytes)));
+	memory_->setText(QStringLiteral("Memory: %1").arg(bytesText(s.memoryBytes)));
 }
 
 } // namespace goyo::ui

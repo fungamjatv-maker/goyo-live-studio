@@ -50,16 +50,16 @@ const struct {
 	const char *label;
 	const char *name;
 } kPlatforms[] = {
-	{"none", "없음", ""},
+	{"none", "None", ""},
 	{"youtube", "YouTube", "YouTube"},
-	{"chzzk", "치지직 (CHZZK)", "치지직"},
-	{"soop", "SOOP (아프리카TV)", "SOOP"},
+	{"chzzk", "CHZZK", "CHZZK"},
+	{"soop", "SOOP (AfreecaTV)", "SOOP"},
 	{"twitch", "Twitch", "Twitch"},
 	{"facebook", "Facebook Live", "Facebook"},
-	{"custom", "사용자 지정 RTMP", "사용자 지정"},
+	{"custom", "Custom RTMP Server", "Custom"},
 	{"srt", "SRT", "SRT"},
-	{"mb1", "1번 다중 비트레이트", "1번 다중"},
-	{"mbcustom", "사용자 지정 다중 비트레이트", "다중 비트레이트"},
+	{"mb1", "Stream 1 Multi-Bitrate", "Stream 1 Multi"},
+	{"mbcustom", "Custom Multi-Bitrate", "Multi-Bitrate"},
 };
 
 QLabel *help(const QString &text, QWidget *parent)
@@ -100,7 +100,7 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 {
 	setObjectName(QStringLiteral("StreamDialog"));
 	setAttribute(Qt::WA_DeleteOnClose);
-	setWindowTitle(QStringLiteral("송출 설정"));
+	setWindowTitle(QStringLiteral("Streaming Settings"));
 	setMinimumWidth(640);
 
 	auto *root = new QVBoxLayout(this);
@@ -118,7 +118,7 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 	auto fieldLabel = [this](const QString &text) {
 		auto *l = new QLabel(text, this);
 		l->setObjectName(QStringLiteral("StreamField"));
-		l->setMinimumWidth(l->fontMetrics().horizontalAdvance(QStringLiteral("스트림 이름 또는 키")) + 12);
+		l->setMinimumWidth(l->fontMetrics().horizontalAdvance(QStringLiteral("Stream Name or Key")) + 12);
 		l->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 		return l;
 	};
@@ -127,14 +127,14 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 	auto *profRow = new QHBoxLayout();
 	profRow->setSpacing(6);
 	profile_ = new QComboBox(this);
-	profile_->setToolTip(QStringLiteral("목적지 묶음과 품질을 프로필로 저장해 두고 골라 씁니다 (예: 주일 예배, 행사)"));
+	profile_->setToolTip(QStringLiteral("Save destinations and quality as a profile (for example Sunday Service, Event)"));
 	profRow->addWidget(profile_, 1);
-	profileAdd_ = new QPushButton(QStringLiteral("추가"), this);
-	profileAdd_->setToolTip(QStringLiteral("지금 프로필을 복사해 새 프로필을 만듭니다"));
-	profileRemove_ = new QPushButton(QStringLiteral("삭제"), this);
+	profileAdd_ = new QPushButton(QStringLiteral("Add"), this);
+	profileAdd_->setToolTip(QStringLiteral("Creates a new profile as a copy of the current one"));
+	profileRemove_ = new QPushButton(QStringLiteral("Delete"), this);
 	profRow->addWidget(profileAdd_);
 	profRow->addWidget(profileRemove_);
-	form->addRow(fieldLabel(QStringLiteral("프로필")), profRow);
+	form->addRow(fieldLabel(QStringLiteral("Profile")), profRow);
 
 	// ---- 목적지 번호 1~4 (고른 번호 = 초록, 송출 중 = 빨강) ----
 	auto *destRow = new QHBoxLayout();
@@ -162,7 +162,7 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 	platform_ = new QComboBox(this);
 	for (const auto &p : kPlatforms)
 		platform_->addItem(QString::fromUtf8(p.label), QString::fromLatin1(p.key));
-	form->addRow(fieldLabel(QStringLiteral("목적지")), platform_);
+	form->addRow(fieldLabel(QStringLiteral("Destination")), platform_);
 	server_ = new QLineEdit(this);
 	server_->setPlaceholderText(QStringLiteral("rtmp://…  ·  rtmps://…  ·  srt://…"));
 	form->addRow(fieldLabel(QStringLiteral("URL")), server_);
@@ -170,28 +170,28 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 	key_ = new QLineEdit(this);
 	key_->setEchoMode(QLineEdit::Password);
 	QAction *reveal = key_->addAction(theme::icon(QStringLiteral("search"), theme::kTextDim), QLineEdit::TrailingPosition);
-	reveal->setToolTip(QStringLiteral("입력한 키 보기"));
+	reveal->setToolTip(QStringLiteral("Show the key"));
 	connect(reveal, &QAction::triggered, this, [this]() {
 		key_->setEchoMode(key_->echoMode() == QLineEdit::Password ? QLineEdit::Normal : QLineEdit::Password);
 	});
-	form->addRow(fieldLabel(QStringLiteral("스트림 이름 또는 키")), key_);
+	form->addRow(fieldLabel(QStringLiteral("Stream Name or Key")), key_);
 	fieldRows_[1] = key_;
 	auto *advWrap = new QWidget(this);
 	auto *advRow = new QHBoxLayout(advWrap);
 	advRow->setContentsMargins(0, 0, 0, 0);
 	advRow->addStretch(1);
-	advanced_ = new QPushButton(QStringLiteral("고급"), this);
+	advanced_ = new QPushButton(QStringLiteral("Advanced"), this);
 	advanced_->setMinimumWidth(110);
-	advanced_->setToolTip(QStringLiteral("RTMP 인증 (사용자 이름 · 비밀번호). 대부분의 플랫폼은 필요 없습니다"));
+	advanced_->setToolTip(QStringLiteral("RTMP authentication (Username and Password). Most platforms do not need it"));
 	advRow->addWidget(advanced_);
 	form->addRow(QString(), advWrap);
 	fieldRows_[2] = advWrap;
 	form->addItem(new QSpacerItem(0, 18, QSizePolicy::Minimum, QSizePolicy::Fixed));
 
 	// ---- 1번 품질 같이 쓰기 · 품질 + 톱니 · 인코더 ----
-	useMain_ = new QCheckBox(QStringLiteral("1번 품질 같이 쓰기"), this);
-	useMain_->setToolTip(QStringLiteral("끄면 이 목적지만 다른 품질(해상도·비트레이트·코덱)로 보냅니다.\n"
-					    "품질이 다른 목적지마다 인코더가 하나씩 더 돕니다."));
+	useMain_ = new QCheckBox(QStringLiteral("Use Quality from Stream 1"), this);
+	useMain_->setToolTip(QStringLiteral("Turn off to send a different quality (size, bit rate, codec) to this destination.\n"
+					    "Each different quality uses another encoder."));
 	form->addRow(QString(), useMain_);
 	auto *qRow = new QHBoxLayout();
 	qRow->setSpacing(6);
@@ -200,18 +200,18 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 	qualityGear_ = new QPushButton(this);
 	qualityGear_->setIcon(theme::icon(QStringLiteral("gear"), QColor(0xe0, 0xe0, 0xe0)));
 	qualityGear_->setFixedWidth(34);
-	qualityGear_->setToolTip(QStringLiteral("품질 자세히 (비트레이트 · 인코딩 크기 · 코덱 · 프로필 · 오디오 · 공통 설정)"));
+	qualityGear_->setToolTip(QStringLiteral("Quality details (bit rate, encode size, codec, profile, audio)"));
 	qRow->addWidget(qualityGear_);
-	form->addRow(fieldLabel(QStringLiteral("품질")), qRow);
+	form->addRow(fieldLabel(QStringLiteral("Quality")), qRow);
 	encoder_ = help(QString(), this);
-	form->addRow(fieldLabel(QStringLiteral("인코더")), encoder_);
+	form->addRow(fieldLabel(QStringLiteral("Application")), encoder_);
 	root->addLayout(form);
 	root->addStretch(1);
 
 	// ---- 아래 줄: 모두 시작 · N번 시작 · 상태 보기 · 저장 후 닫기 ----
 	auto *foot = new QHBoxLayout();
 	foot->setSpacing(8);
-	startAll_ = new QPushButton(QStringLiteral("모두 시작"), this);
+	startAll_ = new QPushButton(QStringLiteral("Start All Streams"), this);
 	startAll_->setObjectName(QStringLiteral("StreamStartAll"));
 	startAll_->setMinimumWidth(110);
 	foot->addWidget(startAll_);
@@ -219,11 +219,11 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 	startOne_->setObjectName(QStringLiteral("StreamStartOne"));
 	startOne_->setMinimumWidth(110);
 	foot->addWidget(startOne_);
-	auto *status = new QPushButton(QStringLiteral("상태 보기"), this);
+	auto *status = new QPushButton(QStringLiteral("View Status"), this);
 	status->setMinimumWidth(110);
 	foot->addWidget(status);
 	foot->addStretch(1);
-	auto *save = new QPushButton(QStringLiteral("저장 후 닫기"), this);
+	auto *save = new QPushButton(QStringLiteral("Save and Close"), this);
 	save->setMinimumWidth(130);
 	save->setDefault(true);
 	foot->addWidget(save);
@@ -292,10 +292,10 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 		if (!commit(false))
 			return;
 		bool ok = false;
-		const QString name = QInputDialog::getText(this, QStringLiteral("프로필 추가"),
-							   QStringLiteral("새 프로필 이름 (지금 프로필을 복사합니다)"),
+		const QString name = QInputDialog::getText(this, QStringLiteral("Add Profile"),
+							   QStringLiteral("New profile name (copies the current profile)"),
 							   QLineEdit::Normal,
-							   QStringLiteral("프로필 %1").arg(outputs_.profileNames().size() + 1), &ok)
+							   QStringLiteral("Profile %1").arg(outputs_.profileNames().size() + 1), &ok)
 					     .trimmed();
 		if (!ok || name.isEmpty())
 			return;
@@ -310,9 +310,9 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 	connect(profileRemove_, &QPushButton::clicked, this, [this]() {
 		const int index = outputs_.activeProfile();
 		const QString name = QString::fromStdString(outputs_.profileNames()[size_t(index)]);
-		if (!askConfirm(this, QStringLiteral("프로필 삭제"),
-				QStringLiteral("‘%1’ 프로필을 삭제할까요?\n이 프로필 목적지의 스트림 키도 키체인에서 지웁니다.").arg(name),
-				QStringLiteral("삭제")))
+		if (!askConfirm(this, QStringLiteral("Delete Profile"),
+				QStringLiteral("Delete the profile '%1'?\nThe stream keys of its destinations are also deleted from the keychain.").arg(name),
+				QStringLiteral("Delete")))
 			return;
 		dirty_ = false;
 		if (outputs_.removeProfile(index)) {
@@ -333,8 +333,8 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 		reloadQuality();
 	});
 	connect(qualityGear_, &QPushButton::clicked, this, [this]() {
-		const QString title = usesMain() ? QStringLiteral("송출 품질 — 1번 (같이 쓰는 목적지 포함)")
-						 : QStringLiteral("송출 품질 — %1번만").arg(slot_ + 1);
+		const QString title = usesMain() ? QStringLiteral("Streaming Quality - 1 (and destinations using it)")
+						 : QStringLiteral("Streaming Quality - %1 only").arg(slot_ + 1);
 		// 공통 설정은 1번 값을 보여 주고, 1번에서만 고친다 (vMix "Settings shared across all streams")
 		Outputs::StreamSettings q = viewQuality();
 		const Outputs::StreamSettings &main = outputs_.streamSettings();
@@ -359,7 +359,7 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 			return;
 		c = slotChannel(slot_);
 		if (!c) {
-			QMessageBox::warning(this, windowTitle(), QStringLiteral("URL과 스트림 키를 먼저 입력하세요."));
+			QMessageBox::warning(this, windowTitle(), QStringLiteral("Please enter the URL and stream key first."));
 			return;
 		}
 		std::string error;
@@ -379,7 +379,7 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 		const bool started = outputs_.startStreaming(error);
 		if (!error.empty())
 			QMessageBox::warning(this, windowTitle(),
-					     started ? QStringLiteral("일부 목적지를 시작하지 못했습니다.\n\n%1")
+					     started ? QStringLiteral("Some destinations could not be started.\n\n%1")
 							       .arg(QString::fromStdString(error))
 						     : QString::fromStdString(error));
 	});
@@ -423,7 +423,7 @@ void StreamDialog::setViewQuality(const Outputs::StreamSettings &q)
 	if (usesMain()) {
 		if (!outputs_.setStreamSettings(q))
 			QMessageBox::warning(this, windowTitle(),
-					     QStringLiteral("1번 품질을 쓰는 목적지가 송출 중이라 바꿀 수 없습니다. 먼저 멈추세요."));
+					     QStringLiteral("A destination using the quality of Stream 1 is streaming. Stop it first."));
 		else
 			emit edited();
 		return;
@@ -465,7 +465,7 @@ void StreamDialog::reloadQuality()
 	// 값이 같은 프리셋을 고른다. 다르면 지금 값을 보여 주는 "사용자 지정" 항목 (vMix "Custom ...")
 	int idx = quality_->findData(QString::fromStdString(Outputs::matchPreset(s)));
 	if (idx < 0) {
-		quality_->addItem(QStringLiteral("사용자 지정 · %1 · AAC %2kbps")
+		quality_->addItem(QStringLiteral("Custom %1 AAC %2kbps")
 					  .arg(QString::fromStdString(Outputs::qualitySummary(s)))
 					  .arg(s.audioBitrate),
 				  QStringLiteral("custom"));
@@ -475,9 +475,9 @@ void StreamDialog::reloadQuality()
 	quality_->setToolTip(QString::fromStdString(Outputs::qualitySummary(s)));
 	static const char *kTracks[] = {"MASTER", "BUS A", "BUS B"};
 	QString enc = QString::fromStdString(Outputs::encoderNameFor(s.codec)) +
-		      QStringLiteral("  ·  오디오 AAC %1 kbps · %2").arg(s.audioBitrate).arg(kTracks[std::clamp(s.audioTrack, 0, 2)]);
+		      QStringLiteral("  ·  Audio AAC %1 kbps · %2").arg(s.audioBitrate).arg(kTracks[std::clamp(s.audioTrack, 0, 2)]);
 	if (outputs_.streamSettings().delaySec > 0)
-		enc += QStringLiteral("  ·  지연 %1초").arg(outputs_.streamSettings().delaySec);
+		enc += QStringLiteral("  ·  Delay %1 seconds").arg(outputs_.streamSettings().delaySec);
 	encoder_->setText(enc);
 }
 
@@ -504,12 +504,12 @@ void StreamDialog::loadSlot(int slot)
 		platform_->setCurrentIndex(idx);
 		server_->setText(QString::fromStdString(c->server));
 		const bool hasKey = outputs_.hasStreamKey(c->id);
-		key_->setPlaceholderText(hasKey ? QStringLiteral("저장됨 · 바꿀 때만 입력 (키체인)") : QStringLiteral("방송 플랫폼에서 받은 키"));
+		key_->setPlaceholderText(hasKey ? QStringLiteral("Saved in the keychain. Enter only to change") : QStringLiteral("Key from the streaming platform"));
 	} else {
 		// 빈 목적지 = 없음 (vMix 2~5번 기본값 "None"). 1번은 바로 쓰도록 사용자 지정 RTMP
 		platform_->setCurrentIndex(platform_->findData(slot == 0 ? QStringLiteral("custom") : QStringLiteral("none")));
 		server_->clear();
-		key_->setPlaceholderText(QStringLiteral("방송 플랫폼에서 받은 키"));
+		key_->setPlaceholderText(QStringLiteral("Key from the streaming platform"));
 		platformChanged();
 	}
 	key_->clear();
@@ -533,7 +533,7 @@ void StreamDialog::updateFieldRows()
 	form_->setRowVisible(fieldRows_[2], !none);
 	const bool multi = key.startsWith(QLatin1String("mb")); // 다중 비트레이트는 따로 정한 품질만
 	form_->setRowVisible(useMain_, !none && !multi && slot_ != 0);
-	key_->setPlaceholderText(mb ? QStringLiteral("이 품질의 스트림 이름 (예: 1번 키_720p)") : key_->placeholderText());
+	key_->setPlaceholderText(mb ? QStringLiteral("Stream name of this quality (e.g. key1_720p)") : key_->placeholderText());
 }
 
 void StreamDialog::platformChanged()
@@ -554,7 +554,7 @@ void StreamDialog::platformChanged()
 		for (const auto &p : kPlatforms)
 			if (!Outputs::presetServer(p.key).empty() && now == QString::fromStdString(Outputs::presetServer(p.key)))
 				server_->clear();
-		server_->setPlaceholderText(key == "srt" ? QStringLiteral("srt://주소:포트?streamid=…")
+		server_->setPlaceholderText(key == "srt" ? QStringLiteral("srt://address:port?streamid=…")
 							 : QStringLiteral("rtmp://…  ·  rtmps://…"));
 	}
 	updateFieldRows();
@@ -568,7 +568,7 @@ bool StreamDialog::commit(bool quiet)
 	const Outputs::Channel *existing = slotChannel(slot_);
 	auto fail = [&](const QString &text) {
 		if (!quiet)
-			QMessageBox::warning(this, windowTitle(), QStringLiteral("%1번 목적지: %2").arg(slot_ + 1).arg(text));
+			QMessageBox::warning(this, windowTitle(), QStringLiteral("Destination %1: %2").arg(slot_ + 1).arg(text));
 		return false;
 	};
 
@@ -576,12 +576,12 @@ bool StreamDialog::commit(bool quiet)
 	if (platform_->currentData().toString() == QLatin1String("none")) {
 		if (existing) {
 			if (busy(outputs_.status(existing->id).state))
-				return fail(QStringLiteral("송출 중인 목적지는 지울 수 없습니다. 먼저 멈추세요."));
-			if (!quiet && !askConfirm(this, QStringLiteral("목적지 비우기"),
-						  QStringLiteral("%1번 목적지 ‘%2’를 비울까요?\n키체인에 저장된 스트림 키도 함께 지웁니다.")
+				return fail(QStringLiteral("This destination is streaming. Stop it first."));
+			if (!quiet && !askConfirm(this, QStringLiteral("Clear Destination"),
+						  QStringLiteral("Clear destination %1 '%2'?\nThe stream key saved in the keychain is also deleted.")
 							  .arg(slot_ + 1)
 							  .arg(QString::fromStdString(existing->name)),
-						  QStringLiteral("비우기")))
+						  QStringLiteral("Clear")))
 				return false;
 			outputs_.removeChannel(existing->id);
 			emit edited();
@@ -622,33 +622,33 @@ bool StreamDialog::commit(bool quiet)
 		// 1번 서버로 보내므로 주소는 저장하지 않는다. 스트림 이름(키)만 있으면 된다
 		c.server.clear();
 		if (!outputs_.channelAt(0))
-			return fail(QStringLiteral("1번 목적지를 먼저 정하세요."));
+			return fail(QStringLiteral("Please set destination 1 first."));
 		if (!existing && key.empty())
-			return fail(QStringLiteral("이 품질의 스트림 이름(키)을 입력하세요."));
+			return fail(QStringLiteral("Please enter the stream name (key) of this quality."));
 	} else if (c.server.empty())
-		return fail(QStringLiteral("URL을 입력하세요."));
+		return fail(QStringLiteral("Please enter the URL."));
 	else if (!server.startsWith(QLatin1String("rtmp://")) && !server.startsWith(QLatin1String("rtmps://")) && !srt)
-		return fail(QStringLiteral("URL은 rtmp://, rtmps://, srt:// 중 하나로 시작해야 합니다."));
+		return fail(QStringLiteral("The URL must start with rtmp://, rtmps:// or srt://."));
 	if (!existing && key.empty() && !srt && c.preset != "mb1")
-		return fail(QStringLiteral("스트림 키를 입력하세요."));
+		return fail(QStringLiteral("Please enter the stream key."));
 
 	std::string id;
 	if (existing) {
 		if (!outputs_.updateChannel(c))
-			return fail(QStringLiteral("송출 중인 목적지는 바꿀 수 없습니다. 먼저 멈추세요."));
+			return fail(QStringLiteral("This destination is streaming. Stop it first."));
 		id = c.id;
 	} else {
 		c.id.clear();
 		id = outputs_.addChannel(c);
 		if (id.empty())
-			return fail(QStringLiteral("이 목적지 자리를 쓸 수 없습니다."));
+			return fail(QStringLiteral("This destination is not available."));
 	}
 	std::string error;
 	if (!key.empty() && !outputs_.setStreamKey(id, key, error))
-		return fail(QStringLiteral("스트림 키를 키체인에 저장하지 못했습니다.\n%1").arg(QString::fromStdString(error)));
+		return fail(QStringLiteral("Unable to save the stream key in the keychain.\n%1").arg(QString::fromStdString(error)));
 	if ((!password_.isEmpty() || clearPassword_) &&
 	    !outputs_.setStreamPassword(id, clearPassword_ ? std::string() : password_.toStdString(), error))
-		return fail(QStringLiteral("비밀번호를 키체인에 저장하지 못했습니다.\n%1").arg(QString::fromStdString(error)));
+		return fail(QStringLiteral("Unable to save the password in the keychain.\n%1").arg(QString::fromStdString(error)));
 	password_.clear();
 	clearPassword_ = false;
 	dirty_ = false;
@@ -662,8 +662,8 @@ void StreamDialog::reject()
 {
 	// 창 닫기(✕·Esc)도 고친 내용을 저장한다. 저장할 수 없는 내용이면 묻는다
 	if (!commit(true) &&
-	    !askConfirm(this, windowTitle(), QStringLiteral("고친 목적지 내용을 저장할 수 없습니다 (URL·스트림 키 확인).\n버리고 닫을까요?"),
-			QStringLiteral("버리고 닫기")))
+	    !askConfirm(this, windowTitle(), QStringLiteral("The changes cannot be saved (check the URL and stream key).\nDiscard them and close?"),
+			QStringLiteral("Discard and Close")))
 		return;
 	QDialog::reject();
 }
@@ -673,19 +673,19 @@ void StreamDialog::refreshStatus()
 	for (int i = 0; i < Outputs::kMaxChannels; ++i) {
 		QPushButton *b = dest_[i];
 		QString state = QStringLiteral("empty");
-		QString tip = QStringLiteral("%1번: 없음 (눌러서 목적지 정하기)").arg(i + 1);
+		QString tip = QStringLiteral("%1: None (click to set a destination)").arg(i + 1);
 		if (const Outputs::Channel *ch = outputs_.channelAt(i)) {
 			const Outputs::ChannelStatus st = outputs_.status(ch->id);
 			state = st.state == State::Error           ? QStringLiteral("error")
 				: st.state == State::Reconnecting  ? QStringLiteral("retry")
 				: busy(st.state)                    ? QStringLiteral("live")
 								    : QStringLiteral("idle");
-			tip = QStringLiteral("%1번: %2 — %3").arg(i + 1).arg(QString::fromStdString(ch->name),
+			tip = QStringLiteral("%1: %2 - %3").arg(i + 1).arg(QString::fromStdString(ch->name),
 									  QString::fromUtf8(Outputs::stateText(st.state)));
 			if (st.state == State::Error && !st.error.empty())
 				tip += QStringLiteral("\n") + QString::fromStdString(st.error);
 			else if (st.state == State::Reconnecting)
-				tip += QStringLiteral(" (%1초 뒤)").arg(st.retrySeconds);
+				tip += QStringLiteral(" (in %1 seconds)").arg(st.retrySeconds);
 		}
 		if (b->property("state").toString() != state) {
 			b->setProperty("state", state);
@@ -702,8 +702,8 @@ void StreamDialog::refreshStatus()
 	const bool live = c && busy(st.state);
 	// N번 시작/정지: 목적지가 "없음"이면 숨긴다 (vMix)
 	startOne_->setVisible(!none || live);
-	startOne_->setText(live ? QStringLiteral("%1번 정지").arg(slot_ + 1) : QStringLiteral("%1번 시작").arg(slot_ + 1));
-	startOne_->setToolTip(c ? QStringLiteral("%1번: %2").arg(slot_ + 1).arg(QString::fromUtf8(Outputs::stateText(st.state)))
+	startOne_->setText(live ? QStringLiteral("Stop %1").arg(slot_ + 1) : QStringLiteral("Start %1").arg(slot_ + 1));
+	startOne_->setToolTip(c ? QStringLiteral("%1: %2").arg(slot_ + 1).arg(QString::fromUtf8(Outputs::stateText(st.state)))
 				: QString());
 	startOne_->setProperty("live", live);
 	repolish(startOne_);
@@ -719,7 +719,7 @@ void StreamDialog::refreshStatus()
 	for (QWidget *w : std::initializer_list<QWidget *>{profile_, profileAdd_})
 		w->setEnabled(!any);
 	profileRemove_->setEnabled(!any && outputs_.profileNames().size() > 1);
-	startAll_->setText(any ? QStringLiteral("모두 정지") : QStringLiteral("모두 시작"));
+	startAll_->setText(any ? QStringLiteral("Stop All Streams") : QStringLiteral("Start All Streams"));
 	startAll_->setProperty("live", any);
 	repolish(startAll_);
 	startAll_->setEnabled(any || !outputs_.channels().empty() || dirty_);
@@ -749,9 +749,9 @@ QualityDialog::QualityDialog(const core::Outputs::StreamSettings &initial, const
 	auto *top = new QGridLayout();
 	top->setHorizontalSpacing(10);
 	top->setVerticalSpacing(4);
-	top->addWidget(heading(QStringLiteral("영상 비트레이트")), 0, 0);
-	top->addWidget(heading(QStringLiteral("인코딩 크기")), 0, 1, 1, 3);
-	top->addWidget(heading(QStringLiteral("오디오 비트레이트")), 0, 4);
+	top->addWidget(heading(QStringLiteral("Video Bit Rate")), 0, 0);
+	top->addWidget(heading(QStringLiteral("Encode Size")), 0, 1, 1, 3);
+	top->addWidget(heading(QStringLiteral("Audio Bit Rate")), 0, 4);
 	video_ = new QComboBox(this);
 	video_->setEditable(true);
 	video_->setValidator(new QIntValidator(50, 100000, video_));
@@ -759,7 +759,7 @@ QualityDialog::QualityDialog(const core::Outputs::StreamSettings &initial, const
 	for (int b : {50, 100, 200, 300, 350, 500, 650, 800, 950, 1000, 1200, 1500, 1800, 2000, 2500, 3000, 3500, 4000,
 		      4500, 6000, 8000, 10000, 12000, 14000})
 		video_->addItem(QString::number(b));
-	video_->setToolTip(QStringLiteral("kbps. 목록에서 고르거나 직접 입력"));
+	video_->setToolTip(QStringLiteral("kbps. Select from the list or enter a value"));
 	top->addWidget(video_, 1, 0);
 	width_ = new QSpinBox(this);
 	width_->setRange(128, 7680);
@@ -791,60 +791,60 @@ QualityDialog::QualityDialog(const core::Outputs::StreamSettings &initial, const
 	form->setVerticalSpacing(6);
 
 	// ---- 영상 ----
-	form->addRow(heading(QStringLiteral("영상")), new QWidget(this));
+	form->addRow(heading(QStringLiteral("Video")), new QWidget(this));
 	source_ = new QComboBox(this);
-	source_->addItem(QStringLiteral("프로그램"), 0);
+	source_->addItem(QStringLiteral("Output"), 0);
 	for (const auto &[number, name] : inputs)
 		source_->addItem(QStringLiteral("%1  %2").arg(number).arg(QString::fromStdString(name)), number);
-	source_->setToolTip(QStringLiteral("프로그램 대신 입력 하나만 보낼 수 있습니다 (예: 카메라 원본).\n"
-					   "오디오는 아래 채널(버스)을 따릅니다"));
-	form->addRow(QStringLiteral("소스"), source_);
+	source_->setToolTip(QStringLiteral("A single input can be sent instead of the Output (for example a clean camera).\n"
+					   "Audio follows the channel (bus) below"));
+	form->addRow(QStringLiteral("Source"), source_);
 	codec_ = new QComboBox(this);
 	for (const std::string &c : Outputs::availableCodecs())
 		codec_->addItem(QString::fromStdString(Outputs::codecLabel(c)), QString::fromStdString(c));
-	codec_->setToolTip(QStringLiteral("이 컴퓨터에서 쓸 수 있는 코덱만 나옵니다.\n"
-					  "HEVC·AV1은 YouTube처럼 받아 주는 곳에서만 쓰세요 (치지직·SOOP·Twitch는 H.264)"));
-	form->addRow(QStringLiteral("포맷"), codec_);
+	codec_->setToolTip(QStringLiteral("Only codecs available on this computer are listed.\n"
+					  "Use HEVC and AV1 only where they are accepted, such as YouTube (CHZZK, SOOP and Twitch need H.264)"));
+	form->addRow(QStringLiteral("Format"), codec_);
 	profile_ = new QComboBox(this);
-	form->addRow(QStringLiteral("프로필"), profile_);
+	form->addRow(QStringLiteral("Profile"), profile_);
 	speed_ = new QComboBox(this);
-	speed_->setToolTip(QStringLiteral("인코더 속도 프리셋 (vMix Preset). 하드웨어 인코더는 고를 것이 없으면 기본값"));
-	form->addRow(QStringLiteral("프리셋"), speed_);
+	speed_->setToolTip(QStringLiteral("Encoder speed preset. Default if the hardware encoder has no choice"));
+	form->addRow(QStringLiteral("Preset"), speed_);
 	aspect_ = new QComboBox(this);
-	aspect_->addItem(QStringLiteral("원본"), QStringLiteral("original"));
-	aspect_->addItem(QStringLiteral("정사각형 (1:1)"), QStringLiteral("square"));
-	aspect_->addItem(QStringLiteral("세로 (9:16)"), QStringLiteral("vertical"));
-	aspect_->setToolTip(QStringLiteral("가운데를 잘라 보냅니다 (쇼츠·릴스 같은 세로 방송).\n화면 출력·녹화는 그대로"));
-	form->addRow(QStringLiteral("비율 / 자르기"), aspect_);
+	aspect_->addItem(QStringLiteral("Source"), QStringLiteral("original"));
+	aspect_->addItem(QStringLiteral("Square (1:1)"), QStringLiteral("square"));
+	aspect_->addItem(QStringLiteral("Vertical (9:16)"), QStringLiteral("vertical"));
+	aspect_->setToolTip(QStringLiteral("Crops the centre for vertical streams such as Shorts and Reels.\nDisplays and recording are not affected"));
+	form->addRow(QStringLiteral("Aspect Ratio / Crop"), aspect_);
 
 	// ---- 오디오 ----
-	form->addRow(heading(QStringLiteral("오디오")), new QWidget(this));
+	form->addRow(heading(QStringLiteral("Audio")), new QWidget(this));
 	auto *afmt = new QComboBox(this);
 	afmt->addItem(QStringLiteral("AAC"));
 	afmt->setEnabled(false);
-	form->addRow(QStringLiteral("포맷"), afmt);
+	form->addRow(QStringLiteral("Format"), afmt);
 	track_ = new QComboBox(this);
 	track_->addItem(QStringLiteral("MASTER"), 0);
 	track_->addItem(QStringLiteral("BUS A"), 1);
 	track_->addItem(QStringLiteral("BUS B"), 2);
-	track_->setToolTip(QStringLiteral("송출에 보낼 오디오 버스"));
-	form->addRow(QStringLiteral("채널"), track_);
+	track_->setToolTip(QStringLiteral("Audio bus to stream"));
+	form->addRow(QStringLiteral("Channel"), track_);
 
 	// ---- 모든 목적지 공통 설정 (1번에서만 고친다) ----
-	form->addRow(heading(QStringLiteral("모든 목적지 공통 설정")), new QWidget(this));
+	form->addRow(heading(QStringLiteral("Settings for all destinations")), new QWidget(this));
 	keyframe_ = new QComboBox(this);
 	for (int k = 1; k <= 10; ++k)
-		keyframe_->addItem(QStringLiteral("%1초").arg(k), k);
-	keyframe_->setToolTip(QStringLiteral("키프레임 간격. 대부분의 플랫폼은 2초를 권장합니다 (치지직은 1초)"));
-	form->addRow(QStringLiteral("키프레임 간격"), keyframe_);
+		keyframe_->addItem(QStringLiteral("%1 seconds").arg(k), k);
+	keyframe_->setToolTip(QStringLiteral("Keyframe interval. Most platforms recommend 2 seconds (CHZZK 1 second)"));
+	form->addRow(QStringLiteral("Keyframe Interval"), keyframe_);
 	delay_ = new QComboBox(this);
 	for (int d : {0, 5, 10, 15, 20, 25, 30, 35, 40, 60, 120, 180, 240, 300})
-		delay_->addItem(QStringLiteral("%1초").arg(d), d);
-	form->addRow(QStringLiteral("송출 지연"), delay_);
+		delay_->addItem(QStringLiteral("%1 seconds").arg(d), d);
+	form->addRow(QStringLiteral("Stream Delay"), delay_);
 	auto *checks = new QHBoxLayout();
-	cbr_ = new QCheckBox(QStringLiteral("고정 비트레이트 (CBR)"), this);
-	strict_ = new QCheckBox(QStringLiteral("엄격한 CBR"), this);
-	strict_->setToolTip(QStringLiteral("비트레이트가 정한 값을 넘지 않게 묶습니다 (VideoToolbox 최대 비트레이트)"));
+	cbr_ = new QCheckBox(QStringLiteral("Constant Bit Rate (CBR)"), this);
+	strict_ = new QCheckBox(QStringLiteral("Strict CBR"), this);
+	strict_->setToolTip(QStringLiteral("Keeps the bit rate from exceeding the set value (VideoToolbox maximum bit rate)"));
 	checks->addWidget(cbr_);
 	checks->addWidget(strict_);
 	checks->addStretch(1);
@@ -853,13 +853,13 @@ QualityDialog::QualityDialog(const core::Outputs::StreamSettings &initial, const
 	for (QWidget *w : std::initializer_list<QWidget *>{keyframe_, delay_, cbr_, strict_})
 		w->setEnabled(shared);
 	if (!shared)
-		root->addWidget(help(QStringLiteral("공통 설정은 1번 목적지 품질에서 바꿉니다."), this));
+		root->addWidget(help(QStringLiteral("Change these settings in the quality of destination 1."), this));
 
 	// vMix처럼 저장 · 취소 순서 (QDialogButtonBox는 Mac에서 순서를 바꾸므로 직접 놓는다)
 	auto *buttons = new QHBoxLayout();
 	buttons->addStretch(1);
-	auto *ok = new QPushButton(QStringLiteral("저장"), this);
-	auto *cancel = new QPushButton(QStringLiteral("취소"), this);
+	auto *ok = new QPushButton(QStringLiteral("Save"), this);
+	auto *cancel = new QPushButton(QStringLiteral("Cancel"), this);
 	for (QPushButton *b : {ok, cancel}) {
 		b->setMinimumWidth(130);
 		buttons->addWidget(b);
@@ -890,7 +890,7 @@ QualityDialog::QualityDialog(const core::Outputs::StreamSettings &initial, const
 	aspect_->setCurrentIndex(std::max(0, aspect_->findData(QString::fromStdString(s.aspect))));
 	int si = source_->findData(s.sourceInput);
 	if (si < 0) {
-		source_->addItem(QStringLiteral("%1  (없는 입력)").arg(s.sourceInput), s.sourceInput);
+		source_->addItem(QStringLiteral("%1  (missing input)").arg(s.sourceInput), s.sourceInput);
 		si = source_->count() - 1;
 	}
 	source_->setCurrentIndex(si);
@@ -898,7 +898,7 @@ QualityDialog::QualityDialog(const core::Outputs::StreamSettings &initial, const
 	keyframe_->setCurrentIndex(ki < 0 ? 1 : ki);
 	int di = delay_->findData(s.delaySec);
 	if (di < 0) {
-		delay_->addItem(QStringLiteral("%1초").arg(s.delaySec), s.delaySec);
+		delay_->addItem(QStringLiteral("%1 seconds").arg(s.delaySec), s.delaySec);
 		di = delay_->count() - 1;
 	}
 	delay_->setCurrentIndex(di);
@@ -946,7 +946,7 @@ void QualityDialog::updateSpeeds()
 {
 	const QString keep = speed_->count() ? speed_->currentData().toString() : QString::fromStdString(initial_.speed);
 	speed_->clear();
-	speed_->addItem(QStringLiteral("기본"), QString());
+	speed_->addItem(QStringLiteral("Default"), QString());
 	for (const auto &[value, name] : Outputs::speedOptions(codec_->currentData().toString().toStdString()))
 		speed_->addItem(QString::fromStdString(name), QString::fromStdString(value));
 	speed_->setEnabled(speed_->count() > 1);
@@ -980,26 +980,26 @@ Outputs::StreamSettings QualityDialog::result() const
 
 StreamAuthDialog::StreamAuthDialog(const QString &username, bool hasPassword, QWidget *parent) : QDialog(parent)
 {
-	setWindowTitle(QStringLiteral("고급"));
+	setWindowTitle(QStringLiteral("Advanced"));
 	setMinimumWidth(420);
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(18, 14, 18, 12);
 	auto *form = new QFormLayout();
 	form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
-	auto *head = new QLabel(QStringLiteral("송출 인증"), this);
+	auto *head = new QLabel(QStringLiteral("Streaming Authentication"), this);
 	head->setObjectName(QStringLiteral("StreamField"));
 	form->addRow(QString(), head);
 	user_ = new QLineEdit(username, this);
-	form->addRow(QStringLiteral("사용자 이름"), user_);
+	form->addRow(QStringLiteral("Username"), user_);
 	pass_ = new QLineEdit(this);
 	pass_->setEchoMode(QLineEdit::Password);
-	pass_->setPlaceholderText(hasPassword ? QStringLiteral("저장됨 · 바꿀 때만 입력 (키체인)") : QString());
-	form->addRow(QStringLiteral("비밀번호"), pass_);
+	pass_->setPlaceholderText(hasPassword ? QStringLiteral("Saved in the keychain. Enter only to change") : QString());
+	form->addRow(QStringLiteral("Password"), pass_);
 	root->addLayout(form);
-	root->addWidget(help(QStringLiteral("서버가 RTMP 인증을 요구할 때만 넣으세요. 대부분의 방송 플랫폼은 필요 없습니다."), this));
+	root->addWidget(help(QStringLiteral("Enter only if the server requires RTMP authentication. Most platforms do not need it."), this));
 	auto *buttons = new QDialogButtonBox(this);
-	buttons->addButton(QStringLiteral("확인"), QDialogButtonBox::AcceptRole)->setDefault(true);
-	buttons->addButton(QStringLiteral("취소"), QDialogButtonBox::RejectRole);
+	buttons->addButton(QStringLiteral("OK"), QDialogButtonBox::AcceptRole)->setDefault(true);
+	buttons->addButton(QStringLiteral("Cancel"), QDialogButtonBox::RejectRole);
 	connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 	root->addWidget(buttons);
@@ -1025,7 +1025,7 @@ bool StreamAuthDialog::clearPassword() const
 StreamStatusDialog::StreamStatusDialog(core::Outputs &outputs, QWidget *parent) : QDialog(parent), outputs_(outputs)
 {
 	setAttribute(Qt::WA_DeleteOnClose);
-	setWindowTitle(QStringLiteral("송출 상태"));
+	setWindowTitle(QStringLiteral("Streaming Status"));
 	resize(640, 400);
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(12, 12, 12, 12);
@@ -1036,15 +1036,15 @@ StreamStatusDialog::StreamStatusDialog(core::Outputs &outputs, QWidget *parent) 
 	text_->setLineWrapMode(QPlainTextEdit::NoWrap);
 	root->addWidget(text_, 1);
 	auto *foot = new QHBoxLayout();
-	auto *logs = new QPushButton(QStringLiteral("로그 파일 보기"), this);
+	auto *logs = new QPushButton(QStringLiteral("View Log File"), this);
 	logs->setMinimumWidth(140);
-	logs->setToolTip(QStringLiteral("앱 로그 폴더를 Finder(탐색기)로 엽니다"));
+	logs->setToolTip(QStringLiteral("Opens the log folder of the app"));
 	connect(logs, &QPushButton::clicked, this, []() {
 		QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(core::logging::logDir())));
 	});
 	foot->addWidget(logs);
 	foot->addStretch(1);
-	auto *close = new QPushButton(QStringLiteral("닫기"), this);
+	auto *close = new QPushButton(QStringLiteral("Close"), this);
 	close->setMinimumWidth(140);
 	connect(close, &QPushButton::clicked, this, &QDialog::close);
 	foot->addWidget(close);
@@ -1074,22 +1074,22 @@ void StreamStatusDialog::tick()
 		smp.bytes = cs.totalBytes;
 		smp.ns = now;
 
-		QString line = QStringLiteral("송출 %1 (%2): %3")
+		QString line = QStringLiteral("Stream %1 (%2): %3")
 				       .arg(c ? c->slot + 1 : 0)
 				       .arg(QString::fromStdString(cs.name), QString::fromUtf8(Outputs::stateText(cs.state)));
 		const bool live = cs.state == State::Live || cs.state == State::Reconnecting;
 		if (cs.state == State::Reconnecting)
-			line += QStringLiteral(" (%1초 뒤)").arg(st.retrySeconds);
+			line += QStringLiteral(" (in %1 seconds)").arg(st.retrySeconds);
 		if (live && st.startedNs > 0)
 			line += QStringLiteral("  ·  %1").arg(durationText(now - st.startedNs));
 		if (cs.state == State::Live && smp.kbps > 0)
 			line += QStringLiteral("  ·  %1 kbps").arg(qRound(smp.kbps));
 		if (live) {
 			const double dropPct = cs.totalFrames > 0 ? 100.0 * double(cs.droppedFrames) / double(cs.totalFrames) : 0.0;
-			line += QStringLiteral("  ·  버린 프레임 %1 (%2%)").arg(cs.droppedFrames).arg(dropPct, 0, 'f', 1);
+			line += QStringLiteral("  ·  Dropped %1 (%2%)").arg(cs.droppedFrames).arg(dropPct, 0, 'f', 1);
 		}
 		if (st.reconnects > 0)
-			line += QStringLiteral("  ·  재접속 %1회").arg(st.reconnects);
+			line += QStringLiteral("  ·  Reconnected %1 times").arg(st.reconnects);
 		if (cs.state == State::Error && !st.error.empty())
 			line += QStringLiteral("  —  ") + QString::fromStdString(st.error);
 		lines << line;
@@ -1099,9 +1099,9 @@ void StreamStatusDialog::tick()
 					      QString::fromStdString(Outputs::encoderNameFor(outputs_.effectiveQuality(*c).codec)));
 	}
 	if (stats.empty())
-		lines << QStringLiteral("목적지가 없습니다. 송출 설정에서 정하세요.");
+		lines << QStringLiteral("No destinations. Set them in Streaming Settings.");
 	if (!outputs_.streamLog().empty()) {
-		lines << QString() << QStringLiteral("---- 기록 ----");
+		lines << QString() << QStringLiteral("---- Log ----");
 		for (const std::string &l : outputs_.streamLog())
 			lines << QString::fromStdString(l);
 	}

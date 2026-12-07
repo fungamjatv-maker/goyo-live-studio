@@ -38,7 +38,7 @@ CFStringRef cfString(const std::string &s)
 std::string describe(OSStatus status)
 {
 	CFRef<CFStringRef> msg(SecCopyErrorMessageString(status, nullptr));
-	std::string text = "키체인 오류 " + std::to_string(int(status));
+	std::string text = "Keychain error " + std::to_string(int(status));
 	if (msg.get()) {
 		char buf[512];
 		if (CFStringGetCString(msg.get(), buf, sizeof(buf), kCFStringEncodingUTF8))
@@ -74,7 +74,7 @@ bool store(const std::string &key, const std::string &value, std::string &error)
 	CFDictionarySetValue(update.get(), kSecValueData, data.get());
 	OSStatus status = SecItemUpdate(query.get(), update.get());
 	if (status == errSecItemNotFound) {
-		CFRef<CFStringRef> label(cfString("GOYO LIVE STUDIO 스트림 키"));
+		CFRef<CFStringRef> label(cfString("GOYO LIVE STUDIO stream key"));
 		CFDictionarySetValue(query.get(), kSecValueData, data.get());
 		CFDictionarySetValue(query.get(), kSecAttrLabel, label.get());
 		status = SecItemAdd(query.get(), nullptr);

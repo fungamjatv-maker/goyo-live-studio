@@ -40,7 +40,7 @@ uint32_t fromQColor(const QColor &c)
 TitleEditor::TitleEditor(core::Studio &studio, core::Input *input, QWidget *parent)
 	: QDialog(parent), studio_(studio), input_(input)
 {
-	setWindowTitle(QStringLiteral("자막 편집 – %1").arg(QString::fromStdString(input->name())));
+	setWindowTitle(QStringLiteral("Title Editor - %1").arg(QString::fromStdString(input->name())));
 	resize(980, 560);
 	original_ = input_->settings();
 	working_ = obs_data_create();
@@ -52,7 +52,7 @@ TitleEditor::TitleEditor(core::Studio &studio, core::Input *input, QWidget *pare
 
 	// ---- 왼쪽: 템플릿 목록 ----
 	auto *left = new QVBoxLayout();
-	left->addWidget(new QLabel(QStringLiteral("템플릿"), this));
+	left->addWidget(new QLabel(QStringLiteral("Template"), this));
 	list_ = new QListWidget(this);
 	list_->setObjectName(QStringLiteral("TitleList"));
 	list_->setFixedWidth(230);
@@ -74,12 +74,12 @@ TitleEditor::TitleEditor(core::Studio &studio, core::Input *input, QWidget *pare
 	preview_->monitor().setInput(input_);
 	right->addWidget(preview_, 0, Qt::AlignLeft);
 
-	auto *fieldsBox = new QGroupBox(QStringLiteral("글자"), this);
+	auto *fieldsBox = new QGroupBox(QStringLiteral("Text"), this);
 	fieldsForm_ = new QFormLayout(fieldsBox);
 	fieldsForm_->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 	right->addWidget(fieldsBox);
 
-	auto *colorsBox = new QGroupBox(QStringLiteral("색"), this);
+	auto *colorsBox = new QGroupBox(QStringLiteral("Colour"), this);
 	auto *colors = new QHBoxLayout(colorsBox);
 	auto swatch = [this, colorsBox, colors](const QString &label, const char *key) {
 		auto *b = new QPushButton(label, colorsBox);
@@ -88,16 +88,16 @@ TitleEditor::TitleEditor(core::Studio &studio, core::Input *input, QWidget *pare
 		colors->addWidget(b);
 		return b;
 	};
-	accent_ = swatch(QStringLiteral("강조"), "accent");
-	accentText_ = swatch(QStringLiteral("강조 위 글자"), "accent_text");
-	bar_ = swatch(QStringLiteral("띠"), "bar");
-	barText_ = swatch(QStringLiteral("띠 위 글자"), "bar_text");
+	accent_ = swatch(QStringLiteral("Accent"), "accent");
+	accentText_ = swatch(QStringLiteral("Text on Accent"), "accent_text");
+	bar_ = swatch(QStringLiteral("Bar"), "bar");
+	barText_ = swatch(QStringLiteral("Text on Bar"), "bar_text");
 	colors->addStretch(1);
 	right->addWidget(colorsBox);
 
 	auto *buttons = new QDialogButtonBox(this);
-	buttons->addButton(QStringLiteral("확인"), QDialogButtonBox::AcceptRole);
-	buttons->addButton(QStringLiteral("취소"), QDialogButtonBox::RejectRole);
+	buttons->addButton(QStringLiteral("OK"), QDialogButtonBox::AcceptRole);
+	buttons->addButton(QStringLiteral("Cancel"), QDialogButtonBox::RejectRole);
 	connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 	right->addStretch(1);

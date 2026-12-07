@@ -97,18 +97,18 @@ CameraForm::CameraForm(obs_data_t *current, QWidget *parent) : QWidget(parent), 
 		form->addRow(label, c);
 		return c;
 	};
-	camera_ = row(QStringLiteral("카메라"), "Camera");
-	input_ = row(QStringLiteral("입력"), "CameraInput");
-	input_->setToolTip(QStringLiteral("캡처 카드의 영상 단자 (SDI, HDMI …)"));
-	size_ = row(QStringLiteral("해상도"), "CameraSize");
-	rate_ = row(QStringLiteral("프레임 수"), "CameraRate");
-	interlaced_ = new QCheckBox(QStringLiteral("인터레이스"), this);
-	interlaced_->setToolTip(QStringLiteral("50i·59.94i 신호의 가로 줄무늬를 없앱니다. 프로그레시브(p·PsF) 신호면 끄세요"));
+	camera_ = row(QStringLiteral("Camera"), "Camera");
+	input_ = row(QStringLiteral("Input"), "CameraInput");
+	input_->setToolTip(QStringLiteral("Video connector of the capture card (SDI, HDMI ...)"));
+	size_ = row(QStringLiteral("Resolution"), "CameraSize");
+	rate_ = row(QStringLiteral("Frame Rate"), "CameraRate");
+	interlaced_ = new QCheckBox(QStringLiteral("Interlaced"), this);
+	interlaced_->setToolTip(QStringLiteral("Removes the interlacing lines of 50i and 59.94i sources. Turn off for progressive (p, PsF) sources"));
 	form->addRow(QString(), interlaced_);
-	pixel_ = row(QStringLiteral("영상 형식"), "CameraPixel");
-	audio_ = row(QStringLiteral("오디오 장치"), "CameraAudio");
-	audioInput_ = row(QStringLiteral("오디오 입력"), "CameraAudioInput");
-	audioFormat_ = row(QStringLiteral("오디오 형식"), "CameraAudioFormat");
+	pixel_ = row(QStringLiteral("Video Format"), "CameraPixel");
+	audio_ = row(QStringLiteral("Audio Device"), "CameraAudio");
+	audioInput_ = row(QStringLiteral("Audio Input"), "CameraAudioInput");
+	audioFormat_ = row(QStringLiteral("Audio Format"), "CameraAudioFormat");
 
 	// ---- 장치 목록 ----
 	const bool dlOnly = current && str(current, Input::kCameraEngine) == QLatin1String("decklink");
@@ -125,16 +125,16 @@ CameraForm::CameraForm(obs_data_t *current, QWidget *parent) : QWidget(parent), 
 		const QString id = dlOnly ? kDl + str(current, "device_hash") : kAv + str(current, "device");
 		if (id.size() > 3 && camera_->findData(id) < 0) {
 			const QString name = str(current, "device_name");
-			camera_->insertItem(0, QStringLiteral("%1 (연결 안 됨)").arg(name.isEmpty() ? QStringLiteral("카메라") : name), id);
+			camera_->insertItem(0, QStringLiteral("%1 (not connected)").arg(name.isEmpty() ? QStringLiteral("Camera") : name), id);
 		}
 		camera_->setCurrentIndex(std::max(0, camera_->findData(id)));
 	}
 	if (camera_->count() == 0)
-		unavailable(camera_, QStringLiteral("연결된 카메라가 없습니다"));
+		unavailable(camera_, QStringLiteral("No cameras connected"));
 
 	// ---- 오디오 장치 (vMix: Built In Audio · None · 컴퓨터의 모든 오디오 장치) ----
-	audio_->addItem(QStringLiteral("내장 오디오"), QStringLiteral("builtin"));
-	audio_->addItem(QStringLiteral("없음"), QStringLiteral("none"));
+	audio_->addItem(QStringLiteral("Built in Audio"), QStringLiteral("builtin"));
+	audio_->addItem(QStringLiteral("None"), QStringLiteral("none"));
 	for (const devices::Device &d : devices::audioInputs())
 		audio_->addItem(QString::fromStdString(d.name), QString::fromStdString(d.id));
 	if (current) {
@@ -142,11 +142,11 @@ CameraForm::CameraForm(obs_data_t *current, QWidget *parent) : QWidget(parent), 
 		if (id.isEmpty())
 			id = QStringLiteral("none");
 		if (audio_->findData(id) < 0)
-			audio_->addItem(QStringLiteral("연결 안 된 오디오 장치"), id);
+			audio_->addItem(QStringLiteral("Audio device not connected"), id);
 		audio_->setCurrentIndex(audio_->findData(id));
 		interlaced_->setChecked(obs_data_get_bool(current, Input::kCameraInterlaced));
 	}
-	audio_->setToolTip(QStringLiteral("내장 오디오: 카메라·캡처 카드에 들어 있는 마이크나 HDMI 소리"));
+	audio_->setToolTip(QStringLiteral("Built in Audio: the microphone or HDMI audio of the camera or capture card"));
 
 	connect(camera_, &QComboBox::currentIndexChanged, this, &CameraForm::fillDevice);
 	connect(size_, &QComboBox::currentIndexChanged, this, &CameraForm::fillRates);
@@ -177,7 +177,7 @@ void CameraForm::fillDevice()
 		// DeckLink는 해상도와 프레임 수가 한 항목이다 ("1080i59.94")
 		fillChoices(input_, d->videoInputs, current_, "video_connection", 0);
 		fillChoices(size_, d->modes, current_, "mode_id", -1);
-		unavailable(rate_, QStringLiteral("해상도에 포함"));
+		unavailable(rate_, QStringLiteral("Set by Resolution"));
 		fillChoices(pixel_, d->pixelFormats, current_, "pixel_format", 0);
 		fillChoices(audioInput_, d->audioInputs, current_, "audio_connection", 0);
 		fillChoices(audioFormat_, d->channels, current_, "channel_format", SPEAKERS_STEREO);
@@ -185,14 +185,14 @@ void CameraForm::fillDevice()
 		return;
 	}
 	unavailable(input_);
-	unavailable(audioInput_, QStringLiteral("기본값"));
-	unavailable(audioFormat_, QStringLiteral("기본값"));
+	unavailable(audioInput_, QStringLiteral("Default"));
+	unavailable(audioFormat_, QStringLiteral("Default"));
 	if (id.startsWith(kAv))
 		formats_ = devices::cameraFormats(id.mid(kAv.size()).toStdString());
 	if (formats_.empty()) {
-		unavailable(size_, QStringLiteral("자동"));
-		unavailable(rate_, QStringLiteral("자동"));
-		unavailable(pixel_, QStringLiteral("기본값"));
+		unavailable(size_, QStringLiteral("Auto"));
+		unavailable(rate_, QStringLiteral("Auto"));
+		unavailable(pixel_, QStringLiteral("Default"));
 		return;
 	}
 	std::vector<QSize> sizes;
@@ -275,7 +275,7 @@ void CameraForm::fillPixels()
 	const QString want = pixel_->isEnabled() && pixel_->currentIndex() >= 0 ? pixel_->currentData().toString()
 										: str(current_, "goyo_video_format");
 	pixel_->clear();
-	pixel_->addItem(QStringLiteral("기본값"), QString());
+	pixel_->addItem(QStringLiteral("Default"), QString());
 	for (const devices::CameraFormat &f : formats_) {
 		const QString name = QString::fromStdString(f.pixel);
 		if (QSize(f.width, f.height) == size_->currentData().toSize() && matchRate(f, rate_->currentData().toSize()) &&
@@ -294,7 +294,7 @@ QString CameraForm::cameraName() const
 QString CameraForm::collect(obs_data_t *s) const
 {
 	if (!camera_->isEnabled())
-		return QStringLiteral("연결된 카메라가 없습니다. 카메라를 연결하고 이 창을 다시 여세요.");
+		return QStringLiteral("There are no cameras connected. Connect a camera and open this window again.");
 	obs_data_set_bool(s, Input::kCameraInterlaced, interlaced_->isChecked());
 	const QString audio = audio_->currentData().toString();
 	obs_data_set_string(s, Input::kCameraAudio, audio.toUtf8().constData());
@@ -350,13 +350,13 @@ CameraDialog::CameraDialog(core::Studio &studio, core::Input *input, QWidget *pa
 	  studio_(studio),
 	  input_(input)
 {
-	setWindowTitle(QStringLiteral("카메라 설정 · %1").arg(QString::fromStdString(input->name())));
+	setWindowTitle(QStringLiteral("Camera Settings - %1").arg(QString::fromStdString(input->name())));
 	resize(560, 480);
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(14, 14, 14, 12);
 	root->setSpacing(10);
 	auto *top = new QHBoxLayout();
-	top->addWidget(new QLabel(QStringLiteral("이름"), this));
+	top->addWidget(new QLabel(QStringLiteral("Name"), this));
 	name_ = new QLineEdit(QString::fromStdString(input->name()), this);
 	top->addSpacing(40);
 	top->addWidget(name_, 1);
@@ -368,10 +368,10 @@ CameraDialog::CameraDialog(core::Studio &studio, core::Input *input, QWidget *pa
 	// 단추 순서는 vMix와 같게 확인 · 취소 (QDialogButtonBox는 Mac에서 순서를 바꾼다)
 	auto *bottom = new QHBoxLayout();
 	bottom->addStretch(1);
-	auto *ok = new QPushButton(QStringLiteral("확인"), this);
+	auto *ok = new QPushButton(QStringLiteral("OK"), this);
 	ok->setDefault(true);
 	ok->setMinimumWidth(100);
-	auto *cancel = new QPushButton(QStringLiteral("취소"), this);
+	auto *cancel = new QPushButton(QStringLiteral("Cancel"), this);
 	cancel->setAutoDefault(false);
 	cancel->setMinimumWidth(100);
 	bottom->addWidget(ok);

@@ -30,11 +30,11 @@ const char *keyerText(int value)
 {
 	switch (value) {
 	case 1:
-		return "외부 키";
+		return "External Key";
 	case 2:
-		return "내부 키";
+		return "Internal Key";
 	default:
-		return "끔";
+		return "Off";
 	}
 }
 
@@ -61,13 +61,13 @@ struct ExternalOutputs::DeckLink {
 	{
 		output = obs_output_create(kDeckLinkOutputId, "goyo_decklink_output", settings, nullptr);
 		if (!output) {
-			error = "DeckLink 출력을 만들 수 없습니다";
+			error = "Unable to create the DeckLink output";
 			return false;
 		}
 		// 장치 모드 크기는 플러그인이 정한다 (모드를 못 찾으면 nullptr)
 		const video_scale_info *conversion = obs_output_get_video_conversion(output);
 		if (!conversion) {
-			error = "선택한 DeckLink 장치나 모드를 쓸 수 없습니다";
+			error = "The selected DeckLink device or mode is not available";
 			output = nullptr;
 			return false;
 		}
@@ -105,7 +105,7 @@ struct ExternalOutputs::DeckLink {
 		obs_output_set_media(output, videoQueue, obs_get_audio());
 		if (!obs_output_start(output)) {
 			const char *last = obs_output_get_last_error(output);
-			error = last && *last ? last : "DeckLink 출력을 시작하지 못했습니다";
+			error = last && *last ? last : "Unable to start the DeckLink output";
 			stop();
 			return false;
 		}
@@ -222,7 +222,7 @@ struct ExternalOutputs::DeckLink {
 			blog(LOG_WARNING, "[external] DeckLink 출력이 멈춤 (code %lld)", code);
 			o->deckLink_.reset();
 			o->deckLinkActive_ = false;
-			o->deckLinkError_ = code == OBS_OUTPUT_SUCCESS ? "" : "DeckLink 출력이 멈췄습니다";
+			o->deckLinkError_ = code == OBS_OUTPUT_SUCCESS ? "" : "The DeckLink output stopped";
 			o->notify();
 		});
 	}
@@ -247,14 +247,14 @@ struct ExternalOutputs::Ndi {
 		obs_data_set_string(settings, "ndi_name", name.c_str());
 		output = obs_output_create(ndi::kOutputId, "goyo_ndi", settings, nullptr);
 		if (!output) {
-			error = "NDI 출력을 만들 수 없습니다";
+			error = "Unable to create the NDI output";
 			return false;
 		}
 		obs_output_set_media(output, obs_get_video(), obs_get_audio());
 		sigStop.Connect(obs_output_get_signal_handler(output), "stop", &Ndi::onStop, this);
 		if (!obs_output_start(output)) {
 			const char *last = obs_output_get_last_error(output);
-			error = last && *last ? last : "NDI 출력을 시작하지 못했습니다";
+			error = last && *last ? last : "Unable to start the NDI output";
 			sigStop.Disconnect();
 			output = nullptr;
 			return false;
@@ -274,7 +274,7 @@ struct ExternalOutputs::Ndi {
 			blog(LOG_WARNING, "[external] NDI 출력이 멈춤 (code %lld)", code);
 			o->ndi_.reset();
 			o->ndiActive_ = false;
-			o->ndiError_ = code == OBS_OUTPUT_SUCCESS ? "" : "NDI 출력이 멈췄습니다";
+			o->ndiError_ = code == OBS_OUTPUT_SUCCESS ? "" : "The NDI output stopped";
 			o->notify();
 		});
 	}
@@ -387,11 +387,11 @@ bool ExternalOutputs::startDeckLink(std::string &error)
 	if (deckLinkActive_)
 		return true;
 	if (!deckLinkAvailable()) {
-		error = "DeckLink 드라이버(Blackmagic Desktop Video)가 설치되어 있지 않습니다";
+		error = "The DeckLink driver (Blackmagic Desktop Video) is not installed";
 		return false;
 	}
 	if (settings_.deviceHash.empty() || settings_.modeId < 0) {
-		error = "외부 출력 설정에서 DeckLink 장치와 모드를 고르세요";
+		error = "Select a DeckLink device and mode in Settings - External Output";
 		return false;
 	}
 	OBSDataAutoRelease settings = obs_data_create();

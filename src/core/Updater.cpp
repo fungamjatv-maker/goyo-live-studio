@@ -83,7 +83,7 @@ bool run(const QString &program, const QStringList &args, QString *error, int ti
 	p.start(program, args);
 	if (!p.waitForFinished(timeoutMs) || p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
 		if (error)
-			*error = QStringLiteral("%1 실패: %2").arg(QFileInfo(program).fileName(),
+			*error = QStringLiteral("%1 failed: %2").arg(QFileInfo(program).fileName(),
 								  QString::fromUtf8(p.readAll()).trimmed());
 		return false;
 	}
@@ -230,7 +230,7 @@ void Updater::check()
 	available_ = false;
 	const QUrl url = feedUrl();
 	if (url.isEmpty() || !url.isValid()) {
-		emitChecked(false, false, QStringLiteral("업데이트 주소가 정해지지 않았습니다"));
+		emitChecked(false, false, QStringLiteral("No update address has been set"));
 		return;
 	}
 	QNetworkRequest request(url);
@@ -249,13 +249,13 @@ void Updater::finishCheck()
 		return;
 	reply->deleteLater();
 	if (reply->error() != QNetworkReply::NoError) {
-		emitChecked(false, false, QStringLiteral("업데이트 정보를 읽지 못했습니다: %1").arg(reply->errorString()));
+		emitChecked(false, false, QStringLiteral("Unable to read the update information: %1").arg(reply->errorString()));
 		return;
 	}
 	QJsonParseError parseError;
 	const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll(), &parseError);
 	if (!doc.isObject()) {
-		emitChecked(false, false, QStringLiteral("업데이트 정보 형식이 잘못됐습니다: %1").arg(parseError.errorString()));
+		emitChecked(false, false, QStringLiteral("Invalid update information: %1").arg(parseError.errorString()));
 		return;
 	}
 	const QJsonObject root = doc.object();
@@ -265,13 +265,13 @@ void Updater::finishCheck()
 	info.date = root.value(QStringLiteral("date")).toString();
 	info.notes = root.value(QStringLiteral("notes")).toString();
 	if (QVersionNumber::fromString(info.version).isNull()) {
-		emitChecked(false, false, QStringLiteral("업데이트 정보에 버전이 없습니다"));
+		emitChecked(false, false, QStringLiteral("The update information has no version"));
 		return;
 	}
 	const QJsonObject asset = root.value(QStringLiteral("assets")).toObject().value(platformKey()).toObject();
 	if (asset.isEmpty()) {
 		emitChecked(false, false,
-			     QStringLiteral("이 컴퓨터(%1)용 업데이트 파일이 없습니다 (새 버전 %2)").arg(platformKey(), info.version));
+			     QStringLiteral("No update file for this computer (%1). New version: %2").arg(platformKey(), info.version));
 		return;
 	}
 	// 상대 주소는 "요청한" 정보 파일 주소 기준으로 푼다. GitHub releases/latest/download/… 는 다른 서버로
@@ -280,7 +280,7 @@ void Updater::finishCheck()
 	info.sha256 = asset.value(QStringLiteral("sha256")).toString().trimmed().toLower().toLatin1();
 	info.size = qint64(asset.value(QStringLiteral("size")).toDouble());
 	if (info.sha256.size() != 64 || !info.url.isValid()) {
-		emitChecked(false, false, QStringLiteral("업데이트 정보에 파일 주소나 SHA-256이 없습니다"));
+		emitChecked(false, false, QStringLiteral("The update information has no file address or SHA-256"));
 		return;
 	}
 #if defined(Q_OS_MACOS)
@@ -297,7 +297,7 @@ void Updater::finishCheck()
 		if (QOperatingSystemVersion::current().version() < need) {
 			available_ = false;
 			emitChecked(false, false,
-				     QStringLiteral("새 버전 %1은(는) OS %2 이상이 필요합니다").arg(info.version, info.minimumOs));
+				     QStringLiteral("Version %1 requires OS %2 or later").arg(info.version, info.minimumOs));
 			return;
 		}
 	}
@@ -324,7 +324,7 @@ void Updater::download(const UpdateInfo &info)
 		const QString err = file_->errorString();
 		delete file_;
 		file_ = nullptr;
-		emitDownloaded(false, QStringLiteral("임시 파일을 만들지 못했습니다: %1").arg(err));
+		emitDownloaded(false, QStringLiteral("Unable to create a temporary file: %1").arg(err));
 		return;
 	}
 	hash_ = new QCryptographicHash(QCryptographicHash::Sha256);
@@ -369,11 +369,11 @@ void Updater::finishDownload()
 
 	QString error;
 	if (reply->error() != QNetworkReply::NoError)
-		error = QStringLiteral("내려받기 실패: %1").arg(reply->errorString());
+		error = QStringLiteral("Download failed: %1").arg(reply->errorString());
 	else if (info_.size > 0 && written != info_.size)
-		error = QStringLiteral("파일 크기가 다릅니다 (받은 %1, 정보 %2 바이트)").arg(written).arg(info_.size);
+		error = QStringLiteral("File size mismatch (received %1, expected %2 bytes)").arg(written).arg(info_.size);
 	else if (digest != info_.sha256)
-		error = QStringLiteral("파일 검사(SHA-256)가 맞지 않습니다. 파일이 손상됐거나 바뀌었습니다");
+		error = QStringLiteral("The file check (SHA-256) failed. The file is damaged or has been changed");
 	if (!error.isEmpty()) {
 		QFile::remove(downloadPath_);
 		blog(LOG_WARNING, "[update] %s", qUtf8Printable(error));
@@ -410,7 +410,7 @@ bool Updater::stage(QString *error)
 {
 #if defined(Q_OS_MACOS)
 	if (downloadPath_.isEmpty() || !QFileInfo::exists(downloadPath_)) {
-		*error = QStringLiteral("내려받은 파일이 없습니다");
+		*error = QStringLiteral("The downloaded file is missing");
 		return false;
 	}
 	const QString staging = cacheDir() + QStringLiteral("/staging");
@@ -426,22 +426,22 @@ bool Updater::stage(QString *error)
 			break;
 		}
 	if (app.isEmpty()) {
-		*error = QStringLiteral("압축 파일 안에 앱(.app)이 없습니다");
+		*error = QStringLiteral("The archive does not contain an app (.app)");
 		return false;
 	}
 	if (plistValue(app, QStringLiteral("CFBundleIdentifier")) != QLatin1String(kBundleId)) {
-		*error = QStringLiteral("다른 프로그램의 파일입니다 (번들 id가 다름)");
+		*error = QStringLiteral("The file belongs to another program (different bundle id)");
 		return false;
 	}
 	const QString version = plistValue(app, QStringLiteral("CFBundleShortVersionString"));
 	if (compareVersions(version, info_.version) != 0) {
-		*error = QStringLiteral("파일 안의 버전(%1)이 업데이트 정보(%2)와 다릅니다").arg(version, info_.version);
+		*error = QStringLiteral("The version in the file (%1) does not match the update information (%2)").arg(version, info_.version);
 		return false;
 	}
 	// 서명이 깨지지 않았는지 (지금은 ad-hoc 서명. 배포 서명을 쓰면 서명자도 확인하게 바꿀 것)
 	if (!run(QStringLiteral("/usr/bin/codesign"),
 		 {QStringLiteral("--verify"), QStringLiteral("--deep"), QStringLiteral("--strict"), app}, error)) {
-		*error = QStringLiteral("앱 서명 검사 실패: ") + *error;
+		*error = QStringLiteral("App signature check failed: ") + *error;
 		return false;
 	}
 	run(QStringLiteral("/usr/bin/xattr"), {QStringLiteral("-dr"), QStringLiteral("com.apple.quarantine"), app}, nullptr);
@@ -450,7 +450,7 @@ bool Updater::stage(QString *error)
 	return true;
 #else
 	Q_UNUSED(error)
-	*error = QStringLiteral("이 플랫폼의 업데이트 설치는 아직 지원하지 않습니다");
+	*error = QStringLiteral("Installing updates is not yet supported on this platform");
 	return false;
 #endif
 }
@@ -460,21 +460,21 @@ bool Updater::canInstall(QString *reason)
 #if defined(Q_OS_MACOS)
 	const QString app = bundlePath();
 	if (app.isEmpty()) {
-		*reason = QStringLiteral("앱 번들 위치를 알 수 없습니다");
+		*reason = QStringLiteral("Unable to find the app bundle");
 		return false;
 	}
 	if (app.contains(QStringLiteral("/AppTranslocation/"))) {
-		*reason = QStringLiteral("앱이 임시 위치에서 실행 중입니다. 응용 프로그램 폴더로 옮긴 뒤 다시 실행하세요");
+		*reason = QStringLiteral("The app is running from a temporary location. Move it to the Applications folder and start it again");
 		return false;
 	}
 	const QFileInfo parent(QFileInfo(app).absolutePath());
 	if (!parent.isWritable() || !QFileInfo(app).isWritable()) {
-		*reason = QStringLiteral("앱이 있는 폴더(%1)에 쓸 권한이 없습니다").arg(parent.absoluteFilePath());
+		*reason = QStringLiteral("No permission to write to the folder containing the app (%1)").arg(parent.absoluteFilePath());
 		return false;
 	}
 	return true;
 #else
-	*reason = QStringLiteral("이 플랫폼의 업데이트 설치는 아직 지원하지 않습니다");
+	*reason = QStringLiteral("Installing updates is not yet supported on this platform");
 	return false;
 #endif
 }
@@ -487,7 +487,7 @@ bool Updater::launchSwap(const QString &newApp, const QString &reopen, QString *
 	const QString script = cacheDir() + QStringLiteral("/goyo-update.sh");
 	QFile f(script);
 	if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-		*error = QStringLiteral("도우미 파일을 만들지 못했습니다: %1").arg(f.errorString());
+		*error = QStringLiteral("Unable to create the update helper: %1").arg(f.errorString());
 		return false;
 	}
 	f.write(kSwapScript);
@@ -501,7 +501,7 @@ bool Updater::launchSwap(const QString &newApp, const QString &reopen, QString *
 				  log,
 				  reopen};
 	if (!QProcess::startDetached(QStringLiteral("/bin/bash"), args)) {
-		*error = QStringLiteral("도우미를 실행하지 못했습니다");
+		*error = QStringLiteral("Unable to start the update helper");
 		return false;
 	}
 	blog(LOG_INFO, "[update] 도우미 실행: %s → %s (기록 %s)", qUtf8Printable(newApp), qUtf8Printable(bundlePath()),
@@ -512,7 +512,7 @@ bool Updater::launchSwap(const QString &newApp, const QString &reopen, QString *
 bool Updater::launchInstaller(const QString &reopen, QString *error)
 {
 	if (stagedApp_.isEmpty() || !QFileInfo::exists(stagedApp_)) {
-		*error = QStringLiteral("설치 준비가 되지 않았습니다");
+		*error = QStringLiteral("The update is not ready to install");
 		return false;
 	}
 	if (!launchSwap(stagedApp_, reopen, error))
@@ -538,7 +538,7 @@ QString Updater::backupVersion()
 bool Updater::launchRollback(const QString &reopen, QString *error)
 {
 	if (!hasBackup()) {
-		*error = QStringLiteral("보관된 이전 버전이 없습니다");
+		*error = QStringLiteral("There is no previous version to restore");
 		return false;
 	}
 	const QString to = backupVersion();

@@ -31,9 +31,9 @@ void SlideImporter::next()
 	cancel_ = false;
 	const QString path = jobs_.front().path;
 
-	progress_ = new QProgressDialog(QStringLiteral("PowerPoint에서 슬라이드를 가져오는 중입니다…\n%1")
+	progress_ = new QProgressDialog(QStringLiteral("Importing slides from PowerPoint...\n%1")
 						.arg(QFileInfo(path).fileName()),
-					QStringLiteral("취소"), 0, 0, window_);
+					QStringLiteral("Cancel"), 0, 0, window_);
 	progress_->setWindowTitle(QStringLiteral("PowerPoint"));
 	progress_->setWindowModality(Qt::NonModal);
 	progress_->setMinimumDuration(400); // 이미 가져온 파일은 바로 끝나므로 창을 띄우지 않는다

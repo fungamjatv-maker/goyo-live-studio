@@ -62,7 +62,7 @@ public:
 	{
 		setFixedHeight(6);
 		setCursor(Qt::PointingHandCursor);
-		setToolTip(QStringLiteral("누르면 그 위치로 이동"));
+		setToolTip(QStringLiteral("Click to seek"));
 	}
 
 	void update(int64_t time, int64_t duration)
@@ -157,21 +157,21 @@ QString colorTagLabel(core::Input::ColorTag tag)
 	using T = core::Input::ColorTag;
 	switch (tag) {
 	case T::Red:
-		return QStringLiteral("빨강");
+		return QStringLiteral("Red");
 	case T::Green:
-		return QStringLiteral("초록");
+		return QStringLiteral("Green");
 	case T::Orange:
-		return QStringLiteral("주황");
+		return QStringLiteral("Orange");
 	case T::Purple:
-		return QStringLiteral("보라");
+		return QStringLiteral("Purple");
 	case T::Aqua:
-		return QStringLiteral("청록");
+		return QStringLiteral("Light Blue");
 	case T::Blue:
-		return QStringLiteral("파랑");
+		return QStringLiteral("Blue");
 	case T::None:
 		break;
 	}
-	return QStringLiteral("없음");
+	return QStringLiteral("None");
 }
 
 QString categoryName(const core::Studio &studio, core::Input::ColorTag tag)
@@ -211,7 +211,7 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 	title_ = new QLabel(header_);
 	title_->setObjectName(QStringLiteral("TileTitle"));
 	title_->setCursor(Qt::PointingHandCursor);
-	title_->setToolTip(QStringLiteral("이름을 누르면 입력 설정"));
+	title_->setToolTip(QStringLiteral("Click the name for Input Settings"));
 	title_->setMinimumWidth(10);
 	title_->installEventFilter(this);
 	hl->addWidget(title_, 1);
@@ -228,7 +228,7 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 	display_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 	display_->monitor().setInput(input);
 	display_->installEventFilter(this);
-	display_->setToolTip(QStringLiteral("누르면 프리뷰 · 끌어서 순서 변경, PREVIEW/PROGRAM으로 보내기, 색 탭에 놓아 분류"));
+	display_->setToolTip(QStringLiteral("Click to Preview. Drag to reorder, to send to Preview or Output, or to a colour tab"));
 	bl->addWidget(display_, 1);
 	level_ = new LevelMeter(Qt::Vertical, body);
 	bl->addWidget(level_);
@@ -246,28 +246,28 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 	auto *r1 = new QHBoxLayout(row1);
 	r1->setContentsMargins(2, 2, 2, 1);
 	r1->setSpacing(2);
-	auto *close = tileButton(QStringLiteral("닫기"), "tileAction", QStringLiteral("입력 닫기 (삭제)"), row1);
+	auto *close = tileButton(QStringLiteral("Close"), "tileAction", QStringLiteral("Close Input"), row1);
 	go_ = tileButton(QStringLiteral("Quick Play"), "tileAction",
-			 QStringLiteral("이 입력을 지금 선택된 전환 효과로 프로그램에 보내기 (프리뷰는 그대로)"), row1);
-	cut_ = tileButton(QStringLiteral("Cut"), "tileAction", QStringLiteral("이 입력을 프로그램으로 즉시 전환"), row1);
+			 QStringLiteral("Send this input to Output with the selected transition (Preview is unchanged)"), row1);
+	cut_ = tileButton(QStringLiteral("Cut"), "tileAction", QStringLiteral("Cut this input directly to Output"), row1);
 	// vMix: 실시간 입력은 Loop 자리에 일시정지 단추 (Live Pause, D-062)
 	loop_ = input->isLive()
 			? tileButton(QStringLiteral("❚❚"), "tileAction",
-				     QStringLiteral("화면 일시정지 / 다시 시작 (소리와 개별 녹화는 계속)"), row1)
-			: tileButton(QStringLiteral("Loop"), "tileAction", QStringLiteral("반복 재생 켜기/끄기"), row1);
+				     QStringLiteral("Pause / Resume the picture (audio and MultiCorder continue)"), row1)
+			: tileButton(QStringLiteral("Loop"), "tileAction", QStringLiteral("Loop On / Off"), row1);
 	loop_->setCheckable(true);
 	auto *more = new QToolButton(row1);
 	more->setObjectName(QStringLiteral("TileMore"));
 	more->setText(QStringLiteral("▸"));
-	more->setToolTip(QStringLiteral("더 보기: 오버레이 5~8, 이름 바꾸기, 분류 색 …"));
+	more->setToolTip(QStringLiteral("More: Overlays 5-8, rename, category ..."));
 	more->setFocusPolicy(Qt::NoFocus);
 	r1->addWidget(close, 3);
 	r1->addWidget(go_, 5);
 	r1->addWidget(cut_, 3);
 	r1->addWidget(loop_, 3);
 	if (input->isSlideshow()) {
-		slidePrev_ = tileButton(QStringLiteral("◀"), "tileAction", QStringLiteral("이전 슬라이드"), row1);
-		slideNext_ = tileButton(QStringLiteral("▶"), "tileAction", QStringLiteral("다음 슬라이드 (Space · Enter)"), row1);
+		slidePrev_ = tileButton(QStringLiteral("◀"), "tileAction", QStringLiteral("Previous Picture"), row1);
+		slideNext_ = tileButton(QStringLiteral("▶"), "tileAction", QStringLiteral("Next slide (Space or Enter)"), row1);
 		slidePos_ = new QLabel(header_);
 		slidePos_->setObjectName(QStringLiteral("TileSlidePos"));
 		r1->addWidget(slidePrev_, 2);
@@ -289,12 +289,12 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 	r2->setSpacing(2);
 	for (int i = 0; i < 4; ++i) {
 		auto *b = tileButton(QString::number(i + 1), "overlay",
-				     QStringLiteral("오버레이 %1번 채널에 올리기/내리기").arg(i + 1), row2);
+				     QStringLiteral("Overlay %1 On / Off").arg(i + 1), row2);
 		r2->addWidget(b, 1);
 		overlays_[i] = b;
 		connect(b, &QPushButton::clicked, this, [this, i]() { studio_.overlays().toggle(i, input_); });
 	}
-	audio_ = tileButton(QStringLiteral("Audio"), "tileAudio", QStringLiteral("오디오 켜기/끄기"), row2);
+	audio_ = tileButton(QStringLiteral("Audio"), "tileAudio", QStringLiteral("Audio On / Off"), row2);
 	audio_->setCheckable(true);
 	r2->addWidget(audio_, 4);
 	gear_ = new QToolButton(row2);
@@ -362,8 +362,8 @@ void InputTile::refresh()
 	const core::Input::ColorTag tag = input_->colorTag();
 	setProp(gear_, "tag", QString::fromLatin1(core::Input::colorTagKey(tag)));
 	gear_->setToolTip(tag == core::Input::ColorTag::None
-				  ? QStringLiteral("입력 설정")
-				  : QStringLiteral("입력 설정 · 분류: %1").arg(categoryName(studio_, tag)));
+				  ? QStringLiteral("Input Settings")
+				  : QStringLiteral("Input Settings. Category: %1").arg(categoryName(studio_, tag)));
 
 	const bool hasAudio = input_->hasAudio();
 	const bool audioOn = hasAudio && !input_->isMuted();
@@ -398,7 +398,7 @@ void InputTile::tick()
 	if (slidePos_) {
 		const int count = input_->slideCount();
 		const QString text = count > 0 ? QStringLiteral("%1 / %2").arg(input_->slideIndex() + 1).arg(count)
-					       : QStringLiteral("슬라이드 없음");
+					       : QStringLiteral("No slides");
 		if (slidePos_->text() != text)
 			slidePos_->setText(text);
 	}
@@ -511,28 +511,28 @@ void InputTile::contextMenuEvent(QContextMenuEvent *event)
 void InputTile::showMenu(const QPoint &globalPos)
 {
 	QMenu menu(this);
-	menu.addAction(QStringLiteral("프리뷰로 보내기"), this, [this]() { select(); });
-	menu.addAction(QStringLiteral("프로그램으로 CUT"), this,
+	menu.addAction(QStringLiteral("Preview"), this, [this]() { select(); });
+	menu.addAction(QStringLiteral("Cut"), this,
 		       [this]() { studio_.switcher().sendToProgram(input_, core::Switcher::Effect::Cut); });
 	menu.addSeparator();
 	// 타일에는 오버레이 1~4만 있다 (vMix와 같음). 5~8은 여기서
-	QMenu *more = menu.addMenu(QStringLiteral("오버레이 5~8"));
+	QMenu *more = menu.addMenu(QStringLiteral("Overlays 5-8"));
 	for (int i = 4; i < core::Overlays::kCount; ++i) {
-		QAction *a = more->addAction(QStringLiteral("오버레이 %1").arg(i + 1));
+		QAction *a = more->addAction(QStringLiteral("Overlay %1").arg(i + 1));
 		a->setCheckable(true);
 		a->setChecked(studio_.overlays().input(i) == input_);
 		connect(a, &QAction::triggered, this, [this, i]() { studio_.overlays().toggle(i, input_); });
 	}
 	menu.addSeparator();
-	menu.addAction(QStringLiteral("설정…"), this, [this]() { emit settingsRequested(input_); });
-	menu.addAction(QStringLiteral("이름 바꾸기…"), this, [this]() { emit renameRequested(input_); });
+	menu.addAction(QStringLiteral("Input Settings"), this, [this]() { emit settingsRequested(input_); });
+	menu.addAction(QStringLiteral("Rename"), this, [this]() { emit renameRequested(input_); });
 	// vMix: 입력 분류 색 (입력 창 왼쪽 위 색 탭과 같은 색)
-	QMenu *colors = menu.addMenu(QStringLiteral("분류 색"));
+	QMenu *colors = menu.addMenu(QStringLiteral("Category"));
 	for (int i = 0; i < core::Input::kColorTagCount; ++i) {
 		const auto tag = core::Input::ColorTag(i);
 		QPixmap swatch(12, 12);
 		swatch.fill(colorTagColor(tag));
-		QAction *a = colors->addAction(QIcon(swatch), i == 0 ? QStringLiteral("분류 없음") : categoryName(studio_, tag));
+		QAction *a = colors->addAction(QIcon(swatch), i == 0 ? QStringLiteral("None") : categoryName(studio_, tag));
 		a->setCheckable(true);
 		a->setChecked(input_->colorTag() == tag);
 		connect(a, &QAction::triggered, this, [this, tag]() { studio_.setColorTag(input_, tag); });
@@ -541,25 +541,25 @@ void InputTile::showMenu(const QPoint &globalPos)
 	}
 	if (input_->isSlideshow()) {
 		menu.addSeparator();
-		menu.addAction(QStringLiteral("슬라이드쇼 설정…"), this, [this]() { emit settingsRequested(input_); });
-		QAction *autoPlay = menu.addAction(QStringLiteral("자동 넘김"));
+		menu.addAction(QStringLiteral("SlideShow Settings"), this, [this]() { emit settingsRequested(input_); });
+		QAction *autoPlay = menu.addAction(QStringLiteral("Auto Advance"));
 		autoPlay->setCheckable(true);
 		autoPlay->setChecked(input_->isSlideAuto());
 		connect(autoPlay, &QAction::triggered, this, [this](bool on) { input_->setSlideAuto(on); });
-		menu.addAction(QStringLiteral("다음 슬라이드"), this, [this]() { input_->nextSlide(); });
-		menu.addAction(QStringLiteral("이전 슬라이드"), this, [this]() { input_->previousSlide(); });
+		menu.addAction(QStringLiteral("Next Picture"), this, [this]() { input_->nextSlide(); });
+		menu.addAction(QStringLiteral("Previous Picture"), this, [this]() { input_->previousSlide(); });
 		if (input_->kind() == core::Input::Kind::PowerPoint)
-			menu.addAction(QStringLiteral("발표 파일 다시 불러오기"), this,
+			menu.addAction(QStringLiteral("Reload Presentation"), this,
 				       [this]() { emit reloadSlidesRequested(input_); });
 		else
-			menu.addAction(QStringLiteral("사진 폴더 다시 읽기"), this, [this]() { input_->refreshSlides(); });
+			menu.addAction(QStringLiteral("Refresh Photos"), this, [this]() { input_->refreshSlides(); });
 	}
 	if (input_->isMedia()) {
 		menu.addSeparator();
-		menu.addAction(QStringLiteral("처음부터 재생"), this, [this]() { input_->restart(); });
+		menu.addAction(QStringLiteral("Restart"), this, [this]() { input_->restart(); });
 	}
 	menu.addSeparator();
-	menu.addAction(QStringLiteral("닫기 (삭제)"), this, [this]() { emit removeRequested(input_); });
+	menu.addAction(QStringLiteral("Close"), this, [this]() { emit removeRequested(input_); });
 	menu.exec(globalPos);
 }
 

@@ -27,7 +27,7 @@ std::wstring target(const std::string &key)
 
 std::string describe(DWORD code)
 {
-	return "자격 증명 관리자 오류 " + std::to_string(unsigned(code));
+	return "Credential Manager error " + std::to_string(unsigned(code));
 }
 
 } // namespace

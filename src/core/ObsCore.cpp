@@ -58,15 +58,15 @@ const char *videoErrorText(int code)
 {
 	switch (code) {
 	case OBS_VIDEO_MODULE_NOT_FOUND:
-		return "그래픽 모듈을 찾을 수 없습니다";
+		return "Graphics module not found";
 	case OBS_VIDEO_NOT_SUPPORTED:
-		return "이 그래픽 장치에서 지원하지 않는 설정입니다";
+		return "These settings are not supported by this graphics device";
 	case OBS_VIDEO_INVALID_PARAM:
-		return "비디오 설정 값이 올바르지 않습니다";
+		return "Invalid video settings";
 	case OBS_VIDEO_CURRENTLY_ACTIVE:
-		return "출력이 진행 중이라 비디오를 다시 설정할 수 없습니다";
+		return "Video cannot be changed while an output is active";
 	default:
-		return "비디오 초기화에 실패했습니다";
+		return "Unable to initialise video";
 	}
 }
 
@@ -90,8 +90,8 @@ StartupResult ObsCore::startup(const VideoSettings &video, const AudioSettings &
 	const std::string pluginConfig = configPath("plugin_config");
 	os_mkdirs(pluginConfig.c_str());
 
-	if (!obs_startup("ko-KR", pluginConfig.c_str(), nullptr)) {
-		result.error = "libobs 시작에 실패했습니다";
+	if (!obs_startup("en-US", pluginConfig.c_str(), nullptr)) {
+		result.error = "Unable to start libobs";
 		logging::stop();
 		return result;
 	}
@@ -104,7 +104,7 @@ StartupResult ObsCore::startup(const VideoSettings &video, const AudioSettings &
 	ai.samples_per_sec = audio.sampleRate;
 	ai.speakers = audio.channels == 1 ? SPEAKERS_MONO : SPEAKERS_STEREO;
 	if (!obs_reset_audio2(&ai)) {
-		result.error = "오디오 초기화에 실패했습니다";
+		result.error = "Unable to initialise audio";
 		shutdown();
 		return result;
 	}

@@ -137,7 +137,7 @@ obs_data_t *Input::defaultSettings(Kind kind)
 		obs_data_set_int(font, "size", 96);
 		obs_data_set_int(font, "flags", 1); // OBS_FONT_BOLD
 		obs_data_set_obj(s, "font", font);
-		obs_data_set_string(s, "text", "타이틀");
+		obs_data_set_string(s, "text", "Title");
 		obs_data_set_int(s, "color1", 0xFFFFFFFF);
 		obs_data_set_int(s, "color2", 0xFFFFFFFF);
 		obs_data_set_bool(s, "outline", true);

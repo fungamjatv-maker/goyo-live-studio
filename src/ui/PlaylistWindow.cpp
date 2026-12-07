@@ -43,7 +43,7 @@ enum Column { ColNumber, ColInput, ColLength, ColUntilEnd, ColEffect, ColCount }
 
 PlaylistWindow::PlaylistWindow(core::Studio &studio, QWidget *parent) : QDialog(parent), studio_(studio)
 {
-	setWindowTitle(QStringLiteral("플레이리스트"));
+	setWindowTitle(QStringLiteral("PlayList"));
 	resize(720, 460);
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(14, 12, 14, 12);
@@ -62,8 +62,8 @@ PlaylistWindow::PlaylistWindow(core::Studio &studio, QWidget *parent) : QDialog(
 	// ---- 항목 표 ----
 	table_ = new QTableWidget(0, ColCount, this);
 	table_->setObjectName(QStringLiteral("PlaylistTable"));
-	table_->setHorizontalHeaderLabels({QStringLiteral("#"), QStringLiteral("입력"), QStringLiteral("길이"),
-					   QStringLiteral("끝까지"), QStringLiteral("전환")});
+	table_->setHorizontalHeaderLabels({QStringLiteral("#"), QStringLiteral("Input"), QStringLiteral("Duration"),
+					   QStringLiteral("To End"), QStringLiteral("Transition")});
 	table_->verticalHeader()->hide();
 	// macOS 기본 스타일이 표 머리글을 흰색으로 그려서 머리글 위젯에 직접 지정한다
 	table_->horizontalHeader()->setStyleSheet(QStringLiteral(
@@ -85,9 +85,9 @@ PlaylistWindow::PlaylistWindow(core::Studio &studio, QWidget *parent) : QDialog(
 
 	// ---- 편집 버튼 ----
 	auto *editRow = new QHBoxLayout();
-	add_ = new QPushButton(theme::icon(QStringLiteral("plus")), QStringLiteral("입력 추가"), this);
+	add_ = new QPushButton(theme::icon(QStringLiteral("plus")), QStringLiteral("Add Input"), this);
 	connect(add_, &QPushButton::clicked, this, &PlaylistWindow::showAddMenu);
-	auto *remove = new QPushButton(theme::icon(QStringLiteral("trash")), QStringLiteral("삭제"), this);
+	auto *remove = new QPushButton(theme::icon(QStringLiteral("trash")), QStringLiteral("Delete"), this);
 	connect(remove, &QPushButton::clicked, this, [this]() {
 		const int row = selectedRow();
 		if (row >= 0) {
@@ -95,7 +95,7 @@ PlaylistWindow::PlaylistWindow(core::Studio &studio, QWidget *parent) : QDialog(
 			emit edited();
 		}
 	});
-	auto *up = new QPushButton(QStringLiteral("▲ 위로"), this);
+	auto *up = new QPushButton(QStringLiteral("▲ Up"), this);
 	connect(up, &QPushButton::clicked, this, [this]() {
 		const int row = selectedRow();
 		if (row > 0) {
@@ -104,7 +104,7 @@ PlaylistWindow::PlaylistWindow(core::Studio &studio, QWidget *parent) : QDialog(
 			emit edited();
 		}
 	});
-	auto *down = new QPushButton(QStringLiteral("▼ 아래로"), this);
+	auto *down = new QPushButton(QStringLiteral("▼ Down"), this);
 	connect(down, &QPushButton::clicked, this, [this]() {
 		const int row = selectedRow();
 		if (row >= 0 && row + 1 < table_->rowCount()) {
@@ -113,8 +113,8 @@ PlaylistWindow::PlaylistWindow(core::Studio &studio, QWidget *parent) : QDialog(
 			emit edited();
 		}
 	});
-	loop_ = new QCheckBox(QStringLiteral("반복"), this);
-	loop_->setToolTip(QStringLiteral("마지막 항목 다음에 처음으로"));
+	loop_ = new QCheckBox(QStringLiteral("Loop"), this);
+	loop_->setToolTip(QStringLiteral("Return to the first entry after the last"));
 	connect(loop_, &QCheckBox::toggled, this, [this](bool on) {
 		if (building_)
 			return;
@@ -131,7 +131,7 @@ PlaylistWindow::PlaylistWindow(core::Studio &studio, QWidget *parent) : QDialog(
 
 	// ---- 재생 버튼 ----
 	auto *playRow = new QHBoxLayout();
-	auto *prev = new QPushButton(QStringLiteral("◀◀ 이전"), this);
+	auto *prev = new QPushButton(QStringLiteral("◀◀ Previous"), this);
 	connect(prev, &QPushButton::clicked, this, [this]() { studio_.playlist().previous(); });
 	startStop_ = new QPushButton(this);
 	startStop_->setObjectName(QStringLiteral("PlaylistStart"));
@@ -143,10 +143,10 @@ PlaylistWindow::PlaylistWindow(core::Studio &studio, QWidget *parent) : QDialog(
 		else
 			p.start(std::max(0, selectedRow()));
 	});
-	auto *next = new QPushButton(QStringLiteral("다음 ▶▶"), this);
+	auto *next = new QPushButton(QStringLiteral("Next ▶▶"), this);
 	connect(next, &QPushButton::clicked, this, [this]() { studio_.playlist().next(); });
-	auto *close = new QPushButton(QStringLiteral("닫기"), this);
-	close->setToolTip(QStringLiteral("창을 닫아도 플레이리스트는 계속 진행됩니다"));
+	auto *close = new QPushButton(QStringLiteral("Close"), this);
+	close->setToolTip(QStringLiteral("The PlayList continues after this window is closed"));
 	connect(close, &QPushButton::clicked, this, &QDialog::hide);
 	playRow->addWidget(prev);
 	playRow->addWidget(startStop_);
@@ -176,7 +176,7 @@ void PlaylistWindow::showAddMenu()
 		});
 	}
 	if (menu.isEmpty())
-		menu.addAction(QStringLiteral("입력이 없습니다"))->setEnabled(false);
+		menu.addAction(QStringLiteral("Input not found"))->setEnabled(false);
 	menu.exec(add_->mapToGlobal(QPoint(0, add_->height())));
 }
 
@@ -219,11 +219,11 @@ void PlaylistWindow::rebuildTable()
 		length->setRange(0.5, 3600.0);
 		length->setDecimals(1);
 		length->setButtonSymbols(QAbstractSpinBox::NoButtons);
-		length->setSuffix(QStringLiteral(" 초"));
+		length->setSuffix(QStringLiteral(" seconds"));
 		length->setSingleStep(1.0);
 		length->setValue(double(e.durationMs) / 1000.0);
 		length->setEnabled(!(media && e.untilEnd));
-		length->setToolTip(media && e.untilEnd ? QStringLiteral("영상 끝까지 재생") : QStringLiteral("보여 줄 시간"));
+		length->setToolTip(media && e.untilEnd ? QStringLiteral("Play to the end of the video") : QStringLiteral("Time to display"));
 		connect(length, &QDoubleSpinBox::valueChanged, this, [this, r](double sec) {
 			if (building_)
 				return;
@@ -237,7 +237,7 @@ void PlaylistWindow::rebuildTable()
 		auto *untilEnd = new QCheckBox(table_);
 		untilEnd->setChecked(media && e.untilEnd);
 		untilEnd->setEnabled(media);
-		untilEnd->setToolTip(media ? QStringLiteral("영상이 끝나면 다음으로") : QStringLiteral("미디어 입력만"));
+		untilEnd->setToolTip(media ? QStringLiteral("Next when the video ends") : QStringLiteral("Video inputs only"));
 		connect(untilEnd, &QCheckBox::toggled, this, [this, r, length](bool on) {
 			if (building_)
 				return;
@@ -296,16 +296,16 @@ void PlaylistWindow::tickProgress()
 {
 	const Playlist &p = studio_.playlist();
 	const bool running = p.isRunning();
-	startStop_->setText(running ? QStringLiteral("■ 정지") : QStringLiteral("▶ 시작"));
+	startStop_->setText(running ? QStringLiteral("■ Stop") : QStringLiteral("▶ Start"));
 	startStop_->setProperty("tone", running ? QStringLiteral("live") : QString());
 	startStop_->style()->unpolish(startStop_);
 	startStop_->style()->polish(startStop_);
 	const int n = int(p.entries().size());
 	if (!running) {
-		status_->setText(n == 0 ? QStringLiteral("항목이 없습니다. 입력 추가로 항목을 넣으세요.")
-					: QStringLiteral("정지 · 항목 %1개%2 · 두 번 누르면 그 항목부터 재생")
+		status_->setText(n == 0 ? QStringLiteral("The PlayList is empty. Add inputs to it.")
+					: QStringLiteral("Stopped, %1 entries%2. Double click an entry to start from it")
 						  .arg(n)
-						  .arg(p.loop() ? QStringLiteral(" · 반복") : QString()));
+						  .arg(p.loop() ? QStringLiteral(", Loop") : QString()));
 		progress_->setValue(0);
 		return;
 	}
@@ -313,7 +313,7 @@ void PlaylistWindow::tickProgress()
 	const int64_t elapsed = p.elapsedMs();
 	const int64_t length = p.lengthMs(i);
 	const core::Input *in = p.entries()[size_t(i)].input;
-	status_->setText(QStringLiteral("재생 중 %1/%2 · %3 · %4 / %5")
+	status_->setText(QStringLiteral("Playing %1/%2, %3, %4 / %5")
 				 .arg(i + 1)
 				 .arg(n)
 				 .arg(inputLabel(in))

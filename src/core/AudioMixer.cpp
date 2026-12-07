@@ -270,7 +270,7 @@ void AudioMixer::addSends(Input *input)
 		send->content = input->content();
 		send->speakers = oai.speakers;
 		send->sampleRate = oai.samples_per_sec;
-		static const char *suffix[kSendCount] = {" → BUS A", " → BUS B", " → 헤드폰"};
+		static const char *suffix[kSendCount] = {" → BUS A", " → BUS B", " → Headphones"};
 		const std::string name = input->name() + suffix[i];
 		send->source = obs_source_create_private(kBusSendId, name.c_str(), nullptr);
 		if (!send->source) {

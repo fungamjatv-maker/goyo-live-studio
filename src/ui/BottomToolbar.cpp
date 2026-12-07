@@ -125,7 +125,7 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	// ---- 입력 추가: vMix처럼 "입력 선택" 창을 연다 (D-061) ----
 	auto *add = new QToolButton(this);
 	add->setObjectName(QStringLiteral("AddInput"));
-	add->setText(QStringLiteral("입력 추가"));
+	add->setText(QStringLiteral("Add Input"));
 	add->setIcon(theme::icon(QStringLiteral("plus"), Qt::white));
 	add->setIconSize(QSize(14, 14));
 	add->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -135,28 +135,28 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	l->addWidget(add);
 
 	QToolButton *recordGear = nullptr;
-	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("record")), QStringLiteral("녹화"), record_, recordGear), 1);
+	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("record")), QStringLiteral("Record"), record_, recordGear), 1);
 	record_->setObjectName(QStringLiteral("RecordButton"));
-	recordGear->setToolTip(QStringLiteral("녹화 설정"));
+	recordGear->setToolTip(QStringLiteral("Recording Setup"));
 	connect(record_, &QPushButton::clicked, this, &BottomToolbar::recordClicked);
 	connect(recordGear, &QToolButton::clicked, this, &BottomToolbar::recordSettingsRequested);
 
 	// ---- 외부 출력 (7단계): 누르면 설정에서 켠 출력(전체화면·DeckLink)을 함께 켜고 끈다 ----
 	QToolButton *externalGear = nullptr;
 	QToolButton *externalDrop = nullptr;
-	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("monitor")), QStringLiteral("외부 출력"), external_,
+	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("monitor")), QStringLiteral("External"), external_,
 				 externalGear, &externalDrop),
 		     1);
 	external_->setObjectName(QStringLiteral("ExternalButton"));
 	externalMenu_ = new QMenu(externalDrop);
 	externalDrop->setMenu(externalMenu_);
-	externalDrop->setToolTip(QStringLiteral("출력별 켜기·끄기"));
-	externalGear->setToolTip(QStringLiteral("외부 출력 설정"));
+	externalDrop->setToolTip(QStringLiteral("Turn individual outputs on or off"));
+	externalGear->setToolTip(QStringLiteral("External Output Settings"));
 	connect(external_, &QPushButton::clicked, this, &BottomToolbar::externalClicked);
 	connect(externalGear, &QToolButton::clicked, this, &BottomToolbar::externalSettingsRequested);
 	QToolButton *streamGear = nullptr;
 	QToolButton *streamDrop = nullptr;
-	QWidget *streamGroup = activeGroup(this, theme::icon(QStringLiteral("broadcast")), QStringLiteral("방송 송출"), stream_,
+	QWidget *streamGroup = activeGroup(this, theme::icon(QStringLiteral("broadcast")), QStringLiteral("Stream"), stream_,
 					   streamGear, &streamDrop);
 	{
 		// 목적지 1~4 단추: 큰 버튼은 모두 시작·정지, 번호 단추는 그 목적지만 (vMix 개별 송출)
@@ -180,45 +180,45 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	stream_->setObjectName(QStringLiteral("StreamButton"));
 	streamMenu_ = new QMenu(streamDrop);
 	streamDrop->setMenu(streamMenu_);
-	streamDrop->setToolTip(QStringLiteral("모두 시작·정지, 목적지별 시작·정지, 상태 보기"));
-	streamGear->setToolTip(QStringLiteral("송출 설정"));
+	streamDrop->setToolTip(QStringLiteral("Start All Streams, start or stop each destination, view status"));
+	streamGear->setToolTip(QStringLiteral("Streaming Settings"));
 	connect(stream_, &QPushButton::clicked, this, &BottomToolbar::streamClicked);
 	connect(streamGear, &QToolButton::clicked, this, &BottomToolbar::streamSettingsRequested);
 	// ---- 개별 녹화 (ISO, D-048): 누르면 고른 입력을 모두 따로 녹화·정지, 톱니로 입력 고르기 ----
 	QToolButton *isoGear = nullptr;
-	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("camera")), QStringLiteral("개별 녹화"), iso_, isoGear), 1);
+	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("camera")), QStringLiteral("MultiCorder"), iso_, isoGear), 1);
 	iso_->setObjectName(QStringLiteral("IsoButton"));
-	isoGear->setToolTip(QStringLiteral("개별 녹화 설정 (녹화할 입력 고르기)"));
+	isoGear->setToolTip(QStringLiteral("MultiCorder Settings (select inputs to record)"));
 	connect(iso_, &QPushButton::clicked, this, &BottomToolbar::isoClicked);
 	connect(isoGear, &QToolButton::clicked, this, &BottomToolbar::isoSettingsRequested);
 	// ---- 플레이리스트 (9단계): 누르면 시작·정지, 톱니로 플레이리스트 창 ----
 	QToolButton *playlistGear = nullptr;
-	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("playlist")), QStringLiteral("플레이리스트"), playlist_,
+	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("playlist")), QStringLiteral("PlayList"), playlist_,
 				 playlistGear),
 		     1);
 	playlist_->setObjectName(QStringLiteral("PlaylistButton"));
-	playlistGear->setToolTip(QStringLiteral("플레이리스트 창"));
+	playlistGear->setToolTip(QStringLiteral("PlayList Window"));
 	connect(playlist_, &QPushButton::clicked, this, &BottomToolbar::playlistClicked);
 	connect(playlistGear, &QToolButton::clicked, this, &BottomToolbar::playlistSettingsRequested);
 	// ---- 타이틀 (8단계): 누르면 자막 편집, ▼ 자막 입력 목록·새 자막 ----
 	QToolButton *titleGear = nullptr;
 	QToolButton *titleDrop = nullptr;
 	QPushButton *title = nullptr;
-	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("text")), QStringLiteral("타이틀"), title, titleGear,
+	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("text")), QStringLiteral("Title"), title, titleGear,
 				 &titleDrop),
 		     1);
-	title->setToolTip(QStringLiteral("자막 편집 (프리뷰의 자막, 없으면 새 자막 템플릿)"));
+	title->setToolTip(QStringLiteral("Edit Title (the title in Preview, or add a new title)"));
 	titleMenu_ = new QMenu(titleDrop);
 	titleDrop->setMenu(titleMenu_);
-	titleDrop->setToolTip(QStringLiteral("자막 입력 고르기"));
-	titleGear->setToolTip(QStringLiteral("새 자막 템플릿"));
+	titleDrop->setToolTip(QStringLiteral("Select Title Input"));
+	titleGear->setToolTip(QStringLiteral("New Title"));
 	connect(title, &QPushButton::clicked, this, &BottomToolbar::titleClicked);
 	connect(titleGear, &QToolButton::clicked, this, [this]() { emit addInputRequested(int(Kind::Template)); });
 	// ---- 매크로 (10단계): 누르면 매크로 목록(실행), 톱니로 매크로 창 ----
 	QToolButton *macroGear = nullptr;
-	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("macro")), QStringLiteral("매크로"), macro_, macroGear), 1);
+	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("macro")), QStringLiteral("Macros"), macro_, macroGear), 1);
 	macro_->setObjectName(QStringLiteral("MacroButton"));
-	macroGear->setToolTip(QStringLiteral("매크로 창"));
+	macroGear->setToolTip(QStringLiteral("Macros Window"));
 	connect(macro_, &QPushButton::clicked, this,
 		[this]() { emit macroClicked(macro_->mapToGlobal(QPoint(0, 0))); });
 	connect(macroGear, &QToolButton::clicked, this, &BottomToolbar::macroSettingsRequested);

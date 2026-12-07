@@ -51,19 +51,19 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 	{
 		QLabel *pill = nullptr;
 		layout->addWidget(clockBox(QStringLiteral("NowBox"), pill, nowTime_, 66)); // ON AIR 칸과 같은 높이·간격
-		pill->setText(QStringLiteral("현재 시간"));
-		nowTime_->setToolTip(QStringLiteral("이 컴퓨터의 현재 시각"));
+		pill->setText(QStringLiteral("Time"));
+		nowTime_->setToolTip(QStringLiteral("Current time of this computer"));
 	}
 
 	// QUICK PLAY: 마지막으로 고른 효과(FADE/WIPE)로 자동 전환
 	quickPlay_ = new QPushButton(QStringLiteral("Quick Play"), this);
 	quickPlay_->setProperty("role", "transition");
-	quickPlay_->setToolTip(QStringLiteral("마지막으로 사용한 효과로 자동 전환"));
+	quickPlay_->setToolTip(QStringLiteral("Transition with the last used effect"));
 	layout->addWidget(quickPlay_);
 
 	cut_ = new QPushButton(QStringLiteral("Cut"), this);
 	cut_->setProperty("role", "transition");
-	cut_->setToolTip(QStringLiteral("프리뷰를 프로그램으로 즉시 전환"));
+	cut_->setToolTip(QStringLiteral("Cut Preview to Output"));
 	layout->addWidget(cut_);
 
 	// FADE ▼
@@ -71,8 +71,8 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 	{
 		auto *menu = new QMenu(fade_);
 		auto *group = new QActionGroup(menu);
-		auto *cross = menu->addAction(QStringLiteral("크로스 페이드"));
-		auto *black = menu->addAction(QStringLiteral("검정 경유 페이드"));
+		auto *cross = menu->addAction(QStringLiteral("Cross Fade"));
+		auto *black = menu->addAction(QStringLiteral("Fade through Black"));
 		for (QAction *a : {cross, black}) {
 			a->setCheckable(true);
 			group->addAction(a);
@@ -91,7 +91,7 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 	// MERGE ▼ (이후 단계)
 	merge_ = splitButton(QStringLiteral("Merge"));
 	merge_->setEnabled(false);
-	merge_->setToolTip(QStringLiteral("Merge (이후 단계에서 구현)"));
+	merge_->setToolTip(QStringLiteral("Merge (not available yet)"));
 	layout->addWidget(merge_);
 
 	// WIPE ▼
@@ -100,10 +100,10 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 		auto *menu = new QMenu(wipe_);
 		auto *group = new QActionGroup(menu);
 		const std::pair<QString, Switcher::WipeStyle> styles[] = {
-			{QStringLiteral("왼쪽 → 오른쪽"), Switcher::WipeStyle::LeftToRight},
-			{QStringLiteral("위 → 아래"), Switcher::WipeStyle::TopToBottom},
-			{QStringLiteral("대각선"), Switcher::WipeStyle::Diagonal},
-			{QStringLiteral("원형"), Switcher::WipeStyle::Iris},
+			{QStringLiteral("Left to Right"), Switcher::WipeStyle::LeftToRight},
+			{QStringLiteral("Top to Bottom"), Switcher::WipeStyle::TopToBottom},
+			{QStringLiteral("Diagonal"), Switcher::WipeStyle::Diagonal},
+			{QStringLiteral("Iris"), Switcher::WipeStyle::Iris},
 		};
 		for (const auto &[label, style] : styles) {
 			QAction *a = menu->addAction(label);
@@ -120,14 +120,14 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 	ftb_ = new QPushButton(QStringLiteral("FTB"), this);
 	ftb_->setObjectName(QStringLiteral("FTB"));
 	ftb_->setProperty("role", "transition");
-	ftb_->setToolTip(QStringLiteral("검은 화면으로 페이드 / 다시 누르면 복귀"));
+	ftb_->setToolTip(QStringLiteral("Fade To Black. Click again to return"));
 	layout->addWidget(ftb_);
 
 	duration_ = new QComboBox(this);
 	for (int ms : kDurations)
 		duration_->addItem(QStringLiteral("%1 ms").arg(ms), ms);
 	duration_->setCurrentIndex(duration_->findData(sw.durationMs()));
-	duration_->setToolTip(QStringLiteral("전환 시간"));
+	duration_->setToolTip(QStringLiteral("Duration"));
 	layout->addWidget(duration_);
 
 	layout->addSpacing(4);
@@ -138,7 +138,7 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 	for (int i = 0; i < 8; ++i) {
 		auto *b = new QPushButton(QString::number(i + 1), this);
 		b->setProperty("role", "number");
-		b->setToolTip(QStringLiteral("%1번 입력을 프리뷰로").arg(i + 1));
+		b->setToolTip(QStringLiteral("Preview input %1").arg(i + 1));
 		grid->addWidget(b, i / 4, i % 4);
 		numbers_[i] = b;
 		connect(b, &QPushButton::clicked, this, [this, i]() {
@@ -155,7 +155,7 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 	tbar_->setFixedHeight(44);
 	tbar_->setPageStep(0); // 트랙 클릭으로 값이 튀지 않게 (끌어서만 조작)
 	tbar_->setFocusPolicy(Qt::NoFocus);
-	tbar_->setToolTip(QStringLiteral("T-bar: 끌어서 수동 전환"));
+	tbar_->setToolTip(QStringLiteral("T-Bar: drag for a manual transition"));
 	layout->addWidget(tbar_);
 
 	layout->addStretch(1);
@@ -294,8 +294,8 @@ void TransitionPanel::setOnAir(bool live, int64_t startedNs)
 	onAirSinceNs_ = live ? startedNs : 0;
 	if (changed) {
 		onAirPill_->setText(live ? QStringLiteral("● ON AIR") : QStringLiteral("OFF AIR"));
-		onAirBox_->setToolTip(live ? QStringLiteral("방송 송출 중: 송출을 시작한 뒤 지난 시간")
-					   : QStringLiteral("방송 송출 전"));
+		onAirBox_->setToolTip(live ? QStringLiteral("Streaming: time since the start")
+					   : QStringLiteral("Not streaming"));
 		onAirBox_->setProperty("live", live);
 		for (QWidget *w : {static_cast<QWidget *>(onAirBox_), static_cast<QWidget *>(onAirPill_),
 				   static_cast<QWidget *>(onAirTime_)})

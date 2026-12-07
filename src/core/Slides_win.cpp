@@ -43,14 +43,14 @@ bool exportImpl(const QString &presentation, const QString &folder, uint32_t wid
 		if (cancel || waited > 10 * 60 * 1000) {
 			p.kill();
 			p.waitForFinished();
-			error = "PowerPoint가 응답하지 않습니다 (10분).";
+			error = "PowerPoint is not responding (10 minutes).";
 			return false;
 		}
 	}
 	if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
 		blog(LOG_WARNING, "[slides] powershell: %s", p.readAllStandardError().constData());
-		error = "PowerPoint에서 파일을 열거나 내보내지 못했습니다. PowerPoint가 설치되어 있는지 확인하고, 열려 있는 "
-			"PowerPoint 창을 저장하고 닫은 뒤 다시 시도하세요.";
+		error = "PowerPoint was unable to open or export the file. Please check that PowerPoint is installed, save and close any open "
+			"copy of PowerPoint and try again.";
 		return false;
 	}
 	const QRegularExpression re(QStringLiteral("^slide(\\d+)\\.png$"), QRegularExpression::CaseInsensitiveOption);

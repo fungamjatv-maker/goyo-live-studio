@@ -16,32 +16,32 @@ using V = Macros::Value;
 using A = Macros::Action;
 
 const std::vector<Macros::ActionInfo> kActions = {
-	{A::Preview, "preview", "프리뷰로", true, V::None, 0},
-	{A::Program, "program", "프로그램으로", true, V::Effect, int(Switcher::Effect::Fade)},
-	{A::Cut, "cut", "CUT (프리뷰 → 프로그램)", false, V::None, 0},
-	{A::Auto, "auto", "자동 전환 (프리뷰 → 프로그램)", false, V::Effect, int(Switcher::Effect::Fade)},
-	{A::FadeToBlack, "ftb", "FTB 켜기/끄기", false, V::None, 0},
-	{A::OverlayIn, "overlay_in", "오버레이 올리기", true, V::Channel, 0},
-	{A::OverlayOut, "overlay_out", "오버레이 내리기", false, V::Channel, 0},
-	{A::OverlayToggle, "overlay_toggle", "오버레이 켜기/끄기", true, V::Channel, 0},
-	{A::RecordStart, "record_start", "녹화 시작", false, V::None, 0},
-	{A::RecordStop, "record_stop", "녹화 정지", false, V::None, 0},
-	{A::IsoStart, "iso_start", "개별 녹화 시작", false, V::None, 0},
-	{A::IsoStop, "iso_stop", "개별 녹화 정지", false, V::None, 0},
-	{A::StreamStart, "stream_start", "방송 송출 시작", false, V::None, 0},
-	{A::StreamStop, "stream_stop", "방송 송출 정지", false, V::None, 0},
-	{A::PlaylistStart, "playlist_start", "플레이리스트 시작", false, V::None, 0},
-	{A::PlaylistStop, "playlist_stop", "플레이리스트 정지", false, V::None, 0},
-	{A::PlaylistNext, "playlist_next", "플레이리스트 다음", false, V::None, 0},
-	{A::MediaPlay, "media_play", "미디어 재생", true, V::None, 0},
-	{A::MediaPause, "media_pause", "미디어 일시정지", true, V::None, 0},
-	{A::MediaRestart, "media_restart", "미디어 처음부터", true, V::None, 0},
-	{A::SlideNext, "slide_next", "다음 슬라이드", true, V::None, 0},
-	{A::SlidePrevious, "slide_previous", "이전 슬라이드", true, V::None, 0},
-	{A::Mute, "mute", "음소거", true, V::None, 0},
-	{A::Unmute, "unmute", "음소거 해제", true, V::None, 0},
-	{A::Volume, "volume", "볼륨", true, V::Percent, 100},
-	{A::Wait, "wait", "기다리기", false, V::Ms, 1000},
+	{A::Preview, "preview", "Preview Input", true, V::None, 0},
+	{A::Program, "program", "Active Input", true, V::Effect, int(Switcher::Effect::Fade)},
+	{A::Cut, "cut", "Cut", false, V::None, 0},
+	{A::Auto, "auto", "Transition (last effect)", false, V::Effect, int(Switcher::Effect::Fade)},
+	{A::FadeToBlack, "ftb", "Fade To Black", false, V::None, 0},
+	{A::OverlayIn, "overlay_in", "Overlay Input In", true, V::Channel, 0},
+	{A::OverlayOut, "overlay_out", "Overlay Input Out", false, V::Channel, 0},
+	{A::OverlayToggle, "overlay_toggle", "Overlay Input", true, V::Channel, 0},
+	{A::RecordStart, "record_start", "Start Recording", false, V::None, 0},
+	{A::RecordStop, "record_stop", "Stop Recording", false, V::None, 0},
+	{A::IsoStart, "iso_start", "Start MultiCorder", false, V::None, 0},
+	{A::IsoStop, "iso_stop", "Stop MultiCorder", false, V::None, 0},
+	{A::StreamStart, "stream_start", "Start Streaming", false, V::None, 0},
+	{A::StreamStop, "stream_stop", "Stop Streaming", false, V::None, 0},
+	{A::PlaylistStart, "playlist_start", "Start PlayList", false, V::None, 0},
+	{A::PlaylistStop, "playlist_stop", "Stop PlayList", false, V::None, 0},
+	{A::PlaylistNext, "playlist_next", "Next PlayList Entry", false, V::None, 0},
+	{A::MediaPlay, "media_play", "Play", true, V::None, 0},
+	{A::MediaPause, "media_pause", "Pause", true, V::None, 0},
+	{A::MediaRestart, "media_restart", "Restart", true, V::None, 0},
+	{A::SlideNext, "slide_next", "Next Picture", true, V::None, 0},
+	{A::SlidePrevious, "slide_previous", "Previous Picture", true, V::None, 0},
+	{A::Mute, "mute", "Audio Off", true, V::None, 0},
+	{A::Unmute, "unmute", "Audio On", true, V::None, 0},
+	{A::Volume, "volume", "Set Volume", true, V::Percent, 100},
+	{A::Wait, "wait", "Wait", false, V::Ms, 1000},
 };
 
 } // namespace
@@ -230,7 +230,7 @@ void Macros::execute(const Run &run, const Step &step)
 	};
 	Input *in = step.input;
 	if (ai.needsInput && !in) {
-		fail("입력이 없습니다");
+		fail("Input not found");
 		return;
 	}
 	const auto effect = [&]() {
@@ -287,7 +287,7 @@ void Macros::execute(const Run &run, const Step &step)
 		break;
 	case Action::StreamStart:
 		if (studio_.outputs().channels().empty())
-			fail("송출 채널이 없습니다");
+			fail("Streaming destination not found");
 		else if (!studio_.outputs().isStreaming() && !studio_.outputs().startStreaming(error))
 			fail(error);
 		else if (!error.empty())
@@ -298,7 +298,7 @@ void Macros::execute(const Run &run, const Step &step)
 		break;
 	case Action::PlaylistStart:
 		if (!studio_.playlist().isRunning() && !studio_.playlist().start(0))
-			fail("플레이리스트 항목이 없습니다");
+			fail("The PlayList is empty");
 		break;
 	case Action::PlaylistStop:
 		studio_.playlist().stop();
@@ -311,7 +311,7 @@ void Macros::execute(const Run &run, const Step &step)
 	case Action::MediaRestart:
 		// 일시정지·재생은 실시간 입력에도 쓴다 (vMix Live Pause, D-062)
 		if (!(step.action == Action::MediaRestart ? in->isMedia() : in->canPause())) {
-			fail("미디어 입력이 아닙니다");
+			fail("Not a media input");
 			break;
 		}
 		if (step.action == Action::MediaRestart) {
@@ -324,7 +324,7 @@ void Macros::execute(const Run &run, const Step &step)
 	case Action::SlideNext:
 	case Action::SlidePrevious:
 		if (!in->isSlideshow()) {
-			fail("PowerPoint·사진 입력이 아닙니다");
+			fail("Not a PowerPoint or Photos input");
 			break;
 		}
 		if (step.action == Action::SlideNext)

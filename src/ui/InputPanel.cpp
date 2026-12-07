@@ -60,7 +60,7 @@ InputPanel::InputPanel(core::Studio &studio, QWidget *parent) : QWidget(parent),
 	pin_->setIconSize(QSize(13, 13));
 	pin_->setFocusPolicy(Qt::NoFocus);
 	pin_->setCheckable(true);
-	pin_->setToolTip(QStringLiteral("입력 창을 따로 떼어 낸 창으로"));
+	pin_->setToolTip(QStringLiteral("Pop out the inputs"));
 	// 클릭·접근성 토글 모두 받도록 toggled (setDetached는 신호를 막고 표시만 바꿈)
 	connect(pin_, &QToolButton::toggled, this, [this](bool on) { emit detachRequested(on); });
 	bl->addWidget(pin_);
@@ -77,13 +77,13 @@ InputPanel::InputPanel(core::Studio &studio, QWidget *parent) : QWidget(parent),
 			b->setProperty("tag", QStringLiteral("search"));
 			b->setIcon(theme::icon(QStringLiteral("search"), QColor(0xd0d4de)));
 			b->setIconSize(QSize(12, 12));
-			b->setToolTip(QStringLiteral("검색: 이름에 검색어가 들어간 입력만 보기"));
+			b->setToolTip(QStringLiteral("Search: show only inputs containing the text"));
 		} else if (i == 0) {
 			b->setProperty("tag", QStringLiteral("all"));
 			// 회색 전체 탭은 기본으로 "전체" 글자를 보인다
-			b->setText(QStringLiteral("전체"));
+			b->setText(QStringLiteral("All"));
 			b->setProperty("named", true);
-			b->setToolTip(QStringLiteral("전체 입력 보기 (타일을 여기에 놓으면 분류 해제)"));
+			b->setToolTip(QStringLiteral("Show all inputs (drop an input here to clear its category)"));
 		} else {
 			const auto tag = core::Input::ColorTag(i);
 			b->setProperty("tag", QString::fromLatin1(core::Input::colorTagKey(tag)));
@@ -154,10 +154,10 @@ InputPanel::InputPanel(core::Studio &studio, QWidget *parent) : QWidget(parent),
 	// 빈 곳(타일 밖) 조작: 두 번 누르기·오른쪽 클릭 = 입력 선택 창
 	scroll_->viewport()->installEventFilter(this);
 	grid_->installEventFilter(this);
-	grid_->setToolTip(QStringLiteral("빈 곳을 두 번 누르거나 오른쪽 클릭: 입력 추가 · 파일을 끌어다 놓기: 입력 생성"));
+	grid_->setToolTip(QStringLiteral("Double click or right click an empty area to add an input. Drop files here to create inputs"));
 
-	emptyHint_ = new QLabel(QStringLiteral("빈 곳을 두 번 누르거나 오른쪽 클릭해 입력을 추가하세요\n"
-					       "Finder에서 영상·이미지 파일을 여기로 끌어다 놓아도 됩니다"),
+	emptyHint_ = new QLabel(QStringLiteral("Double click or right click here to add an input\n"
+					       "or drop video and image files here"),
 				scroll_->viewport());
 	emptyHint_->setObjectName(QStringLiteral("InputEmptyHint"));
 	emptyHint_->setAlignment(Qt::AlignCenter);
@@ -214,7 +214,7 @@ void InputPanel::refreshTabs()
 			b->style()->unpolish(b);
 			b->style()->polish(b);
 		}
-		b->setToolTip(QStringLiteral("%1 분류만 보기\n타일을 여기에 끌어다 놓으면 이 분류로 지정 · 오른쪽 클릭: 분류 이름 바꾸기")
+		b->setToolTip(QStringLiteral("Show %1 inputs only\nDrop an input here to set its category. Right click to rename the category")
 				      .arg(categoryName(studio_, tag)));
 	}
 }
@@ -278,10 +278,10 @@ void InputPanel::selectTab(int tab)
 		line_->style()->unpolish(line_);
 		line_->style()->polish(line_);
 	}
-	filterLabel_->setText(tab == kSearchTab ? QStringLiteral("검색: “%1”").arg(query_) : QString());
+	filterLabel_->setText(tab == kSearchTab ? QStringLiteral("Search: \"%1\"").arg(query_) : QString());
 	tabs_[kSearchTab]->setToolTip(tab == kSearchTab
-					      ? QStringLiteral("검색어: “%1” (다시 누르면 바꾸기)").arg(query_)
-					      : QStringLiteral("검색: 이름에 검색어가 들어간 입력만 보기"));
+					      ? QStringLiteral("Search: \"%1\" (click to change)").arg(query_)
+					      : QStringLiteral("Search: show only inputs containing the text"));
 	relayout();
 }
 
@@ -289,11 +289,11 @@ void InputPanel::askSearch()
 {
 	// vMix: 검색 탭을 누르면 검색어를 묻고, 이름이 맞는 입력만 보인다
 	QInputDialog dialog(this);
-	dialog.setWindowTitle(QStringLiteral("입력 검색"));
-	dialog.setLabelText(QStringLiteral("입력 이름에 들어간 글자:"));
+	dialog.setWindowTitle(QStringLiteral("Search Inputs"));
+	dialog.setLabelText(QStringLiteral("Input name contains:"));
 	dialog.setTextValue(query_);
-	dialog.setOkButtonText(QStringLiteral("검색"));
-	dialog.setCancelButtonText(QStringLiteral("취소"));
+	dialog.setOkButtonText(QStringLiteral("Search"));
+	dialog.setCancelButtonText(QStringLiteral("Cancel"));
 	const bool ok = dialog.exec() == QDialog::Accepted;
 	const QString text = dialog.textValue().trimmed();
 	if (!ok || text.isEmpty()) {
@@ -320,8 +320,8 @@ void InputPanel::setDetached(bool detached)
 	detached_ = detached;
 	const QSignalBlocker block(pin_);
 	pin_->setChecked(detached);
-	pin_->setToolTip(detached ? QStringLiteral("입력 창을 메인 창으로 되돌리기")
-				  : QStringLiteral("입력 창을 따로 떼어 낸 창으로"));
+	pin_->setToolTip(detached ? QStringLiteral("Return the inputs to the main window")
+				  : QStringLiteral("Pop out the inputs"));
 }
 
 int InputPanel::columnsFor(int viewportWidth)
@@ -351,14 +351,14 @@ void InputPanel::relayout()
 		++index;
 	}
 	if (studio_.inputs().empty())
-		emptyHint_->setText(QStringLiteral("빈 곳을 두 번 누르거나 오른쪽 클릭해 입력을 추가하세요\n"
-						   "Finder에서 영상·이미지 파일을 여기로 끌어다 놓아도 됩니다"));
+		emptyHint_->setText(QStringLiteral("Double click or right click here to add an input\n"
+						   "or drop video and image files here"));
 	else if (tab_ == kSearchTab)
-		emptyHint_->setText(QStringLiteral("“%1”이(가) 들어간 입력이 없습니다\n회색 탭을 누르면 전체 입력이 보입니다")
+		emptyHint_->setText(QStringLiteral("No inputs containing \"%1\"\nClick the first tab to show all inputs")
 					    .arg(query_));
 	else
-		emptyHint_->setText(QStringLiteral("%1 분류에 입력이 없습니다\n"
-						   "타일을 이 색 탭에 끌어다 놓거나, 회색 탭을 눌러 전체 입력을 보세요")
+		emptyHint_->setText(QStringLiteral("No inputs in category %1\n"
+						   "Drop an input on this colour tab, or click the first tab to show all inputs")
 					    .arg(categoryName(studio_, core::Input::ColorTag(tab_))));
 	emptyHint_->setVisible(index == 0);
 	resizeTiles();

@@ -154,15 +154,15 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 	title_->setObjectName(QStringLiteral("MonitorTitle"));
 	hl->addWidget(title_, 1);
 	if (isPreview) {
-		auto *safe = iconButton(QStringLiteral("safe-area"), QStringLiteral("세이프 영역 표시"), header, 15);
+		auto *safe = iconButton(QStringLiteral("safe-area"), QStringLiteral("Safe Areas"), header, 15);
 		safe->setCheckable(true);
 		hl->addWidget(safe);
 		connect(safe, &QToolButton::toggled, this,
 			[this](bool on) { display_->monitor().setSafeAreasVisible(on); });
 	}
 	auto *external = iconButton(QStringLiteral("monitor"),
-				    isPreview ? QStringLiteral("프리뷰 화면을 외부 모니터로 출력")
-					      : QStringLiteral("프로그램 화면을 외부 모니터로 출력"),
+				    isPreview ? QStringLiteral("Show Preview on an external display")
+					      : QStringLiteral("Show Output on an external display"),
 				    header, 15);
 	connect(external, &QToolButton::clicked, this,
 		[this, external]() { emit projectorRequested(external->mapToGlobal(QPoint(0, external->height()))); });
@@ -205,7 +205,7 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 	timecode_->setObjectName(QStringLiteral("Timecode"));
 	fl->addWidget(timecode_);
 
-	restart_ = iconButton(QStringLiteral("restart"), QStringLiteral("처음부터"), footer, 14);
+	restart_ = iconButton(QStringLiteral("restart"), QStringLiteral("Restart"), footer, 14);
 	fl->addWidget(restart_);
 	connect(restart_, &QToolButton::clicked, this, [this]() {
 		if (input_ && input_->isSlideshow()) {
@@ -216,14 +216,14 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 		}
 		updateTransport();
 	});
-	previous_ = iconButton(QStringLiteral("previous"), QStringLiteral("이전 슬라이드"), footer, 14);
+	previous_ = iconButton(QStringLiteral("previous"), QStringLiteral("Previous Picture"), footer, 14);
 	fl->addWidget(previous_);
 	connect(previous_, &QToolButton::clicked, this, [this]() {
 		if (input_)
 			input_->previousSlide();
 		updateTransport();
 	});
-	next_ = iconButton(QStringLiteral("next"), QStringLiteral("다음 슬라이드 (Space · Enter)"), footer, 14);
+	next_ = iconButton(QStringLiteral("next"), QStringLiteral("Next slide (Space or Enter)"), footer, 14);
 	fl->addWidget(next_);
 	connect(next_, &QToolButton::clicked, this, [this]() {
 		if (input_)
@@ -242,10 +242,10 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 
 	levels_ = new LevelMeter(footer);
 	levels_->setFixedWidth(80);
-	levels_->setToolTip(QStringLiteral("L / R 레벨"));
+	levels_->setToolTip(QStringLiteral("L / R Level"));
 	fl->addWidget(levels_);
 
-	mute_ = iconButton(QStringLiteral("speaker"), QStringLiteral("음소거"), footer, 15);
+	mute_ = iconButton(QStringLiteral("speaker"), QStringLiteral("Audio Off"), footer, 15);
 	mute_->setCheckable(true);
 	fl->addWidget(mute_);
 	connect(mute_, &QToolButton::toggled, this, [this](bool muted) {
@@ -259,7 +259,7 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 	volume_->setObjectName(QStringLiteral("Volume"));
 	volume_->setRange(0, 100);
 	volume_->setFixedWidth(70);
-	volume_->setToolTip(QStringLiteral("입력 볼륨"));
+	volume_->setToolTip(QStringLiteral("Input Volume"));
 	fl->addWidget(volume_);
 	connect(volume_, &QSlider::valueChanged, this, [this](int v) {
 		if (input_)
@@ -346,7 +346,7 @@ void MonitorPanel::updateTitle()
 				.arg(input_->number())
 				.arg(QString::fromStdString(input_->name()).toHtmlEscaped()) +
 			(input_->isInteractive() && input_->isKeyboardEnabled()
-				 ? QStringLiteral("&nbsp;&nbsp;<span style='color:#ffd54a'>⌨ 키보드 사용 중</span>")
+				 ? QStringLiteral("&nbsp;&nbsp;<span style='color:#ffd54a'>⌨ Keyboard Enabled</span>")
 				 : QString()));
 }
 
@@ -376,12 +376,12 @@ void MonitorPanel::updateTransport()
 	if (look != transportLook_) {
 		transportLook_ = look;
 		playPause_->setIcon(theme::icon(running ? QStringLiteral("pause") : QStringLiteral("play"), Qt::white));
-		playPause_->setToolTip(live      ? QStringLiteral("화면 일시정지 / 다시 시작 (소리와 개별 녹화는 계속)")
-				       : !slides ? QStringLiteral("일시정지 / 재생")
-				       : running ? QStringLiteral("자동 넘김 멈추기")
-						 : QStringLiteral("자동 넘김 시작 (간격은 입력 설정에서)"));
-		position_->setToolTip(slides ? QStringLiteral("슬라이드 위치 (누르거나 끌어서 이동)")
-					     : QStringLiteral("재생 위치 (누르거나 끌어서 이동)"));
+		playPause_->setToolTip(live      ? QStringLiteral("Pause / Resume the picture (audio and MultiCorder continue)")
+				       : !slides ? QStringLiteral("Play / Pause")
+				       : running ? QStringLiteral("Stop Auto Advance")
+						 : QStringLiteral("Start Auto Advance (interval in Input Settings)"));
+		position_->setToolTip(slides ? QStringLiteral("Slide position (click or drag)")
+					     : QStringLiteral("Position (click or drag)"));
 		timecode_->setProperty("slides", slides);
 		timecode_->style()->unpolish(timecode_);
 		timecode_->style()->polish(timecode_);
@@ -397,7 +397,7 @@ void MonitorPanel::updateTransport()
 			position_->setValue(index);
 		}
 		timecode_->setText(count > 0 ? QStringLiteral("%1 / %2").arg(index + 1).arg(count)
-					     : QStringLiteral("슬라이드 없음"));
+					     : QStringLiteral("No slides"));
 		return;
 	}
 	const int64_t now = media ? input_->mediaTimeMs() : 0;
@@ -530,19 +530,19 @@ void MonitorPanel::showBrowserMenu(const QPoint &globalPos)
 {
 	core::Input *in = input_;
 	QMenu menu(this);
-	QAction *kb = menu.addAction(QStringLiteral("키보드 사용"));
+	QAction *kb = menu.addAction(QStringLiteral("Keyboard Enabled"));
 	kb->setCheckable(true);
 	kb->setChecked(in->isKeyboardEnabled());
-	kb->setToolTip(QStringLiteral("켜면 글쇠가 웹페이지로 가고 프로그램 단축키는 멈춥니다"));
+	kb->setToolTip(QStringLiteral("Sends keys to the web page instead of the shortcuts of this program"));
 	connect(kb, &QAction::toggled, this, [this, in](bool on) {
 		if (input_ != in)
 			return;
 		in->setKeyboardEnabled(on);
 		setKeyboard(on);
 	});
-	menu.addAction(QStringLiteral("새로 고침"), this, [in]() { in->reloadPage(); });
+	menu.addAction(QStringLiteral("Reload"), this, [in]() { in->reloadPage(); });
 	menu.addSeparator();
-	menu.addAction(QStringLiteral("속성… (주소 바꾸기)"), this, [this, in]() { emit settingsRequested(in); });
+	menu.addAction(QStringLiteral("Properties (change URL)"), this, [this, in]() { emit settingsRequested(in); });
 	menu.exec(globalPos);
 }
 

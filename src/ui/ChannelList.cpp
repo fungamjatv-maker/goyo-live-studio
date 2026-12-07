@@ -73,7 +73,7 @@ public:
 
 		if (full) {
 			enabled_ = new QCheckBox(this);
-			enabled_->setToolTip(QStringLiteral("‘방송 송출’ 버튼으로 함께 시작"));
+			enabled_->setToolTip(QStringLiteral("Start together with the Stream button"));
 			QObject::connect(enabled_, &QCheckBox::toggled, this, [this](bool on) {
 				const core::Outputs::Channel *c = studio_.outputs().channel(id_);
 				if (!c || c->enabled == on)
@@ -116,7 +116,7 @@ public:
 				if (st == State::Idle || st == State::Error) {
 					std::string error;
 					if (!studio_.outputs().startChannel(id_, error) && !error.empty())
-						QMessageBox::warning(window(), QStringLiteral("방송 송출"),
+						QMessageBox::warning(window(), QStringLiteral("Stream"),
 								     QString::fromStdString(error));
 				} else {
 					studio_.outputs().stopChannel(id_);
@@ -128,7 +128,7 @@ public:
 		gear_->setProperty("role", "channelGear");
 		gear_->setIcon(theme::icon(QStringLiteral("gear")));
 		gear_->setIconSize(QSize(15, 15));
-		gear_->setToolTip(QStringLiteral("채널 설정"));
+		gear_->setToolTip(QStringLiteral("Destination Settings"));
 		QObject::connect(gear_, &QToolButton::clicked, this, [this]() {
 			if (onEdit)
 				onEdit(id_);
@@ -139,7 +139,7 @@ public:
 			remove_->setProperty("role", "channelGear");
 			remove_->setIcon(theme::icon(QStringLiteral("trash"), theme::kTextDim));
 			remove_->setIconSize(QSize(15, 15));
-			remove_->setToolTip(QStringLiteral("채널 삭제"));
+			remove_->setToolTip(QStringLiteral("Delete Destination"));
 			QObject::connect(remove_, &QToolButton::clicked, this, [this]() {
 				if (onRemove)
 					onRemove(id_);
@@ -173,10 +173,10 @@ public:
 		switch (st.state) {
 		case State::Idle:
 			if (!hasKey()) {
-				text = QStringLiteral("키 없음");
+				text = QStringLiteral("No key");
 				tone = QStringLiteral("warn");
 			} else if (!c->enabled) {
-				text = QStringLiteral("사용 안 함");
+				text = QStringLiteral("Disabled");
 				tone = QStringLiteral("off");
 			}
 			break;
@@ -190,7 +190,7 @@ public:
 			break;
 		case State::Reconnecting:
 			if (st.retrySeconds > 0)
-				text += QStringLiteral(" (%1초 뒤)").arg(st.retrySeconds);
+				text += QStringLiteral(" (in %1 seconds)").arg(st.retrySeconds);
 			tone = QStringLiteral("warn");
 			break;
 		case State::Error:
@@ -215,7 +215,7 @@ public:
 			}
 			enabled_->setEnabled(!busy);
 			remove_->setEnabled(!busy);
-			toggle_->setText(busy ? QStringLiteral("정지") : QStringLiteral("시작"));
+			toggle_->setText(busy ? QStringLiteral("Stop") : QStringLiteral("Start"));
 			toggle_->setProperty("live", busy);
 			repolish(toggle_);
 			error_->setText(QString::fromStdString(st.error));
@@ -273,11 +273,11 @@ ChannelList::ChannelList(core::Studio &studio, bool full, QWidget *parent)
 	if (full) {
 		auto *head = new QHBoxLayout();
 		head->setSpacing(6);
-		auto *add = new QPushButton(theme::icon(QStringLiteral("plus"), Qt::white), QStringLiteral("채널 추가"), this);
+		auto *add = new QPushButton(theme::icon(QStringLiteral("plus"), Qt::white), QStringLiteral("Add Destination"), this);
 		add->setProperty("role", "channelAdd");
 		connect(add, &QPushButton::clicked, this, &ChannelList::addChannel);
 		head->addWidget(add);
-		auto *settings = new QPushButton(theme::icon(QStringLiteral("gear")), QStringLiteral("송출 설정"), this);
+		auto *settings = new QPushButton(theme::icon(QStringLiteral("gear")), QStringLiteral("Streaming Settings"), this);
 		settings->setProperty("role", "busSelect");
 		connect(settings, &QPushButton::clicked, this, &ChannelList::editStreamSettings);
 		head->addWidget(settings);
@@ -299,8 +299,8 @@ ChannelList::ChannelList(core::Studio &studio, bool full, QWidget *parent)
 	rows_ = new QVBoxLayout(body);
 	rows_->setContentsMargins(0, 0, 0, 0);
 	rows_->setSpacing(full ? 6 : 0);
-	empty_ = new QLabel(full ? QStringLiteral("송출 채널이 없습니다.\n‘채널 추가’로 YouTube, 치지직, RTMP/SRT 서버를 넣으세요.")
-				 : QStringLiteral("송출 채널 없음 · ‘송출 채널’ 탭에서 추가"),
+	empty_ = new QLabel(full ? QStringLiteral("There are no streaming destinations.\nClick Add Destination to add YouTube, CHZZK or an RTMP/SRT server.")
+				 : QStringLiteral("No streaming destinations"),
 			    body);
 	empty_->setObjectName(QStringLiteral("InputEmptyHint"));
 	empty_->setAlignment(Qt::AlignCenter);
@@ -341,7 +341,7 @@ void ChannelList::refresh()
 	for (ChannelRow *row : rowWidgets_)
 		row->refresh();
 	if (encoder_) {
-		const QString enc = QStringLiteral("인코더: %1").arg(QString::fromStdString(studio_.outputs().videoEncoderName()));
+		const QString enc = QStringLiteral("Encoder: %1").arg(QString::fromStdString(studio_.outputs().videoEncoderName()));
 		encoder_->setToolTip(enc);
 		encoder_->setText(encoder_->fontMetrics().elidedText(enc, Qt::ElideRight, encoder_->maximumWidth()));
 	}
@@ -352,10 +352,10 @@ void ChannelList::removeChannel(const std::string &id)
 	const core::Outputs::Channel *c = studio_.outputs().channel(id);
 	if (!c)
 		return;
-	if (!askConfirm(window(), QStringLiteral("송출 채널 삭제"),
-			QStringLiteral("‘%1’ 채널을 삭제할까요?\n키체인에 저장된 스트림 키도 함께 지웁니다.")
+	if (!askConfirm(window(), QStringLiteral("Delete Destination"),
+			QStringLiteral("Delete the destination '%1'?\nThe stream key saved in the keychain is also deleted.")
 				.arg(QString::fromStdString(c->name)),
-			QStringLiteral("삭제")))
+			QStringLiteral("Delete")))
 		return;
 	studio_.outputs().removeChannel(id);
 	refresh();

@@ -58,7 +58,7 @@ std::vector<Device> cameras()
 	for (const QCameraDevice &cam : QMediaDevices::videoInputs())
 		out.push_back({cam.id().toStdString(), cam.description().toStdString()});
 	if (testCamera)
-		out.push_back({kTestCameraId, "시험 카메라"});
+		out.push_back({kTestCameraId, "Test Camera"});
 	return out;
 }
 

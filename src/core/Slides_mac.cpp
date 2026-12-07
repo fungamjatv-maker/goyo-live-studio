@@ -61,7 +61,7 @@ bool renderPdf(const QString &pdfPath, const QString &folder, uint32_t width, ui
 	if (url)
 		CFRelease(url);
 	if (!doc) {
-		error = "PowerPoint가 만든 PDF를 열 수 없습니다.";
+		error = "Unable to open the PDF created by PowerPoint.";
 		return false;
 	}
 	const size_t pages = CGPDFDocumentGetNumberOfPages(doc);
@@ -117,7 +117,7 @@ bool renderPdf(const QString &pdfPath, const QString &folder, uint32_t width, ui
 	CGColorSpaceRelease(rgb);
 	CGPDFDocumentRelease(doc);
 	if (!ok)
-		error = "슬라이드 그림을 저장하지 못했습니다.";
+		error = "Unable to save the slide images.";
 	return ok;
 }
 
@@ -127,26 +127,26 @@ bool exportImpl(const QString &presentation, const QString &folder, uint32_t wid
 		const std::atomic<bool> &cancel, std::string &error)
 {
 	if (!appInstalled()) {
-		error = "Microsoft PowerPoint가 설치되어 있어야 합니다.";
+		error = "Microsoft PowerPoint must be installed.";
 		return false;
 	}
 	// PowerPoint에 넘기는 파일은 임시 폴더에 둔다 (끝나면 폴더째 지워짐).
 	QTemporaryDir work(QStringLiteral("/private/tmp/goyo-slides-XXXXXX"));
 	if (!work.isValid()) {
-		error = "임시 폴더를 만들 수 없습니다.";
+		error = "Unable to create a temporary folder.";
 		return false;
 	}
 	const QString copyName = QStringLiteral("goyo-%1.%2").arg(QFileInfo(folder).fileName(), QFileInfo(presentation).suffix().toLower());
 	const QString copy = work.filePath(copyName);
 	if (!QFile::copy(presentation, copy)) {
-		error = "발표 파일을 읽을 수 없습니다.";
+		error = "Unable to read the presentation file.";
 		return false;
 	}
 	const QString pdf = work.filePath(QStringLiteral("presentation.pdf"));
 	{
 		QFile f(pdf); // PowerPoint 샌드박스: 이미 있는 파일에만 쓸 수 있다
 		if (!f.open(QIODevice::WriteOnly)) {
-			error = "임시 PDF 파일을 만들 수 없습니다.";
+			error = "Unable to create a temporary PDF file.";
 			return false;
 		}
 	}
@@ -159,7 +159,7 @@ bool exportImpl(const QString &presentation, const QString &folder, uint32_t wid
 		if (cancel || waited > 10 * 60 * 1000) {
 			p.kill();
 			p.waitForFinished();
-			error = "PowerPoint가 응답하지 않습니다 (10분).";
+			error = "PowerPoint is not responding (10 minutes).";
 			return false;
 		}
 	}
@@ -167,15 +167,15 @@ bool exportImpl(const QString &presentation, const QString &folder, uint32_t wid
 	if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
 		blog(LOG_WARNING, "[slides] osascript: %s", err.toUtf8().constData());
 		if (err.contains(QStringLiteral("-1743")))
-			error = "PowerPoint 제어 권한이 없습니다. 시스템 설정 > 개인정보 보호 및 보안 > 자동화에서 "
-				"GOYO Live Studio의 Microsoft PowerPoint를 켜 주세요.";
+			error = "GOYO Live Studio is not allowed to control PowerPoint. Enable Microsoft PowerPoint for GOYO Live Studio in "
+				"System Settings > Privacy & Security > Automation.";
 		else
-			error = "PowerPoint에서 파일을 열거나 저장하지 못했습니다. 열려 있는 PowerPoint 창을 저장하고 닫은 뒤 "
-				"다시 시도하세요.";
+			error = "PowerPoint was unable to open or save the file. Please save and close any open copy of PowerPoint "
+				"and try again.";
 		return false;
 	}
 	if (QFileInfo(pdf).size() == 0) {
-		error = "PowerPoint가 PDF를 저장하지 못했습니다.";
+		error = "PowerPoint was unable to save the PDF.";
 		return false;
 	}
 	return renderPdf(pdf, folder, width, height, cancel, error);

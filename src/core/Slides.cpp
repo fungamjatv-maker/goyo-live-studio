@@ -61,7 +61,7 @@ ExportResult exportPresentation(const std::string &presentation, const std::atom
 	ExportResult r;
 	const QString pres = QString::fromStdString(presentation);
 	if (!QFileInfo::exists(pres)) {
-		r.error = "발표 파일을 찾을 수 없습니다.";
+		r.error = "Presentation file not found.";
 		return r;
 	}
 	obs_video_info ovi = {};
@@ -81,7 +81,7 @@ ExportResult exportPresentation(const std::string &presentation, const std::atom
 	}
 	QDir(folder).removeRecursively();
 	if (!QDir().mkpath(folder)) {
-		r.error = "슬라이드 폴더를 만들 수 없습니다.";
+		r.error = "Unable to create the slide folder.";
 		return r;
 	}
 	blog(LOG_INFO, "[slides] 내보내기 시작: %s → %s (%ux%u)", presentation.c_str(), folder.toUtf8().constData(),
@@ -95,7 +95,7 @@ ExportResult exportPresentation(const std::string &presentation, const std::atom
 	}
 	const std::vector<std::string> files = imagesInFolder(folder.toStdString());
 	if (files.empty()) {
-		r.error = "슬라이드 그림이 만들어지지 않았습니다.";
+		r.error = "No slide images were created.";
 		QDir(folder).removeRecursively();
 		return r;
 	}

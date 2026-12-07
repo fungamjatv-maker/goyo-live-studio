@@ -103,7 +103,7 @@ AudioSettingsDialog::AudioSettingsDialog(core::Studio &studio, core::Input *inpu
 {
 	setObjectName(QStringLiteral("AudioSettings"));
 	setAttribute(Qt::WA_DeleteOnClose);
-	setWindowTitle(QStringLiteral("오디오 설정 — %1  %2")
+	setWindowTitle(QStringLiteral("Audio Settings - %1 %2")
 			       .arg(input->number())
 			       .arg(QString::fromStdString(input->name())));
 	setMinimumSize(860, 440);
@@ -121,7 +121,7 @@ AudioSettingsDialog::AudioSettingsDialog(core::Studio &studio, core::Input *inpu
 	tabs_->setObjectName(QStringLiteral("AudioTabs"));
 	tabs_->setFixedWidth(128);
 	tabs_->setFocusPolicy(Qt::NoFocus);
-	for (const QString &t : {QStringLiteral("일반"), QStringLiteral("채널 믹서"), QStringLiteral("버스 믹서")})
+	for (const QString &t : {QStringLiteral("General"), QStringLiteral("Channel Mixer"), QStringLiteral("Bus Mixer")})
 		tabs_->addItem(t);
 	body->addWidget(tabs_);
 
@@ -132,9 +132,9 @@ AudioSettingsDialog::AudioSettingsDialog(core::Studio &studio, core::Input *inpu
 	auto *ml = new QHBoxLayout(meters);
 	ml->setContentsMargins(10, 10, 10, 10);
 	ml->setSpacing(8);
-	ml->addWidget(meterColumn(QStringLiteral("처리 전"), "pre", preMeter_, preL_, preR_));
-	ml->addWidget(meterColumn(QStringLiteral("처리 후"), "post", postMeter_, postL_, postR_));
-	meters->setToolTip(QStringLiteral("처리 전: 들어온 소리 그대로\n처리 후: 채널·게인 등을 거친 소리 (입력 페이더 앞)"));
+	ml->addWidget(meterColumn(QStringLiteral("Pre"), "pre", preMeter_, preL_, preR_));
+	ml->addWidget(meterColumn(QStringLiteral("Post"), "post", postMeter_, postL_, postR_));
+	meters->setToolTip(QStringLiteral("Pre: audio as received\nPost: after channel and gain processing (before the input fader)"));
 	body->addWidget(meters);
 
 	// ---- 탭 내용 ----
@@ -157,28 +157,28 @@ AudioSettingsDialog::AudioSettingsDialog(core::Studio &studio, core::Input *inpu
 	hpButton_ = new QToolButton(foot);
 	hpButton_->setObjectName(QStringLiteral("AudioHp"));
 	hpButton_->setIcon(theme::icon(QStringLiteral("headphones"), QColor(0x5f, 0xe0, 0x7c)));
-	hpButton_->setToolTip(QStringLiteral("헤드폰에서 이 입력: 눌러서 최대 ↔ 끄기"));
+	hpButton_->setToolTip(QStringLiteral("Headphones: click to switch between full volume and off"));
 	fl->addWidget(hpButton_);
 	hpSlider_ = new QSlider(Qt::Horizontal, foot);
 	hpSlider_->setObjectName(QStringLiteral("Volume"));
 	hpSlider_->setRange(0, kFaderSteps);
 	hpSlider_->setFixedWidth(110);
 	hpSlider_->setFocusPolicy(Qt::NoFocus);
-	hpSlider_->setToolTip(QStringLiteral("이 입력의 헤드폰 볼륨 (방송·녹화 소리와 상관없음)"));
+	hpSlider_->setToolTip(QStringLiteral("Headphones volume of this input (recording and streaming are not affected)"));
 	fl->addWidget(hpSlider_);
 	hpValue_ = new QLabel(foot);
 	hpValue_->setObjectName(QStringLiteral("AudioSmall"));
 	hpValue_->setFixedWidth(58);
 	fl->addWidget(hpValue_);
 	fl->addSpacing(12);
-	visible_ = new QCheckBox(QStringLiteral("믹서에 보이기"), foot);
+	visible_ = new QCheckBox(QStringLiteral("Visible in Mixer"), foot);
 	fl->addWidget(visible_);
 	fl->addSpacing(14);
-	pfl_ = new QCheckBox(QStringLiteral("솔로 PFL"), foot);
-	pfl_->setToolTip(QStringLiteral("솔로(S)로 들을 때 입력 페이더 앞 소리로 (끄면 페이더 뒤 AFL)"));
+	pfl_ = new QCheckBox(QStringLiteral("Solo PFL"), foot);
+	pfl_->setToolTip(QStringLiteral("Solo (S) listens before the input fader (off = AFL, after the fader)"));
 	fl->addWidget(pfl_);
 	fl->addStretch(1);
-	auto *close = new QPushButton(QStringLiteral("닫기"), foot);
+	auto *close = new QPushButton(QStringLiteral("Close"), foot);
 	close->setObjectName(QStringLiteral("AudioClose"));
 	close->setDefault(true);
 	fl->addWidget(close);
@@ -244,63 +244,63 @@ QWidget *AudioSettingsDialog::buildGeneral()
 	g->setColumnStretch(1, 1);
 	int row = 0;
 
-	g->addWidget(fieldLabel(QStringLiteral("형식"), page), row, 0);
+	g->addWidget(fieldLabel(QStringLiteral("Format"), page), row, 0);
 	format_ = new QLabel(page);
 	format_->setObjectName(QStringLiteral("AudioFormat"));
 	g->addWidget(format_, row++, 1, 1, 3);
 
-	g->addWidget(fieldLabel(QStringLiteral("채널"), page), row, 0);
+	g->addWidget(fieldLabel(QStringLiteral("Channel"), page), row, 0);
 	channel_ = new QComboBox(page);
-	channel_->addItem(QStringLiteral("스테레오 (전체)"), int(core::ChannelMode::Stereo));
-	channel_->addItem(QStringLiteral("왼쪽만 (모노)"), int(core::ChannelMode::MonoLeft));
-	channel_->addItem(QStringLiteral("오른쪽만 (모노)"), int(core::ChannelMode::MonoRight));
-	channel_->addItem(QStringLiteral("좌우 따로 조정 (마이크 2개)"), int(core::ChannelMode::SeparateMono));
+	channel_->addItem(QStringLiteral("Stereo (All)"), int(core::ChannelMode::Stereo));
+	channel_->addItem(QStringLiteral("Left only (Mono)"), int(core::ChannelMode::MonoLeft));
+	channel_->addItem(QStringLiteral("Right only (Mono)"), int(core::ChannelMode::MonoRight));
+	channel_->addItem(QStringLiteral("Separate Left and Right (2 microphones)"), int(core::ChannelMode::SeparateMono));
 	g->addWidget(channel_, row++, 1, 1, 3);
 	channelHint_ = new QLabel(page);
 	channelHint_->setObjectName(QStringLiteral("AudioHint"));
 	channelHint_->setWordWrap(true);
 	g->addWidget(channelHint_, row++, 1, 1, 3);
 
-	g->addWidget(fieldLabel(QStringLiteral("게인"), page), row, 0);
+	g->addWidget(fieldLabel(QStringLiteral("Gain"), page), row, 0);
 	gain_ = new QSlider(Qt::Horizontal, page);
 	gain_->setObjectName(QStringLiteral("AudioSlider"));
 	gain_->setRange(0, int(core::AudioOptions::kMaxGainDb) * kGainSteps);
 	gain_->setPageStep(10);
 	gain_->setTickPosition(QSlider::TicksBelow);
 	gain_->setTickInterval(3 * kGainSteps);
-	gain_->setToolTip(QStringLiteral("소리 키우기 0 ~ +24 dB"));
+	gain_->setToolTip(QStringLiteral("Increase volume by 0 to +24 dB"));
 	g->addWidget(gain_, row, 1);
 	gainValue_ = new QLabel(page);
 	gainValue_->setObjectName(QStringLiteral("AudioValue"));
 	gainValue_->setFixedWidth(76);
 	gainValue_->setAlignment(Qt::AlignCenter);
 	g->addWidget(gainValue_, row, 2);
-	auto *gainReset = new QPushButton(QStringLiteral("초기화"), page);
+	auto *gainReset = new QPushButton(QStringLiteral("Reset"), page);
 	g->addWidget(gainReset, row++, 3);
 
-	autoGain_ = new QCheckBox(QStringLiteral("자동 게인 (소리 크기 자동 맞춤)"), page);
-	autoGain_->setToolTip(QStringLiteral("말소리 크기를 따라가며 -12 ~ +24 dB 사이로 자동 조절 (게인 뒤에 적용)"));
+	autoGain_ = new QCheckBox(QStringLiteral("Automatic Gain Control"), page);
+	autoGain_->setToolTip(QStringLiteral("Follows the speech level and adjusts between -12 and +24 dB (applied after Gain)"));
 	g->addWidget(autoGain_, row, 1);
 	autoGainValue_ = new QLabel(page);
 	autoGainValue_->setObjectName(QStringLiteral("AudioSmall"));
 	g->addWidget(autoGainValue_, row++, 2, 1, 2);
 
-	g->addWidget(fieldLabel(QStringLiteral("지연"), page), row, 0);
+	g->addWidget(fieldLabel(QStringLiteral("Delay"), page), row, 0);
 	delay_ = new QSlider(Qt::Horizontal, page);
 	delay_->setObjectName(QStringLiteral("AudioSlider"));
 	delay_->setRange(0, core::AudioOptions::kMaxDelayMs);
 	delay_->setPageStep(10);
-	delay_->setToolTip(QStringLiteral("이 입력 소리만 늦추기 (영상보다 소리가 빠를 때)"));
+	delay_->setToolTip(QStringLiteral("Delays the audio of this input only (when audio is earlier than video)"));
 	g->addWidget(delay_, row, 1);
 	delayBox_ = new QSpinBox(page);
 	delayBox_->setRange(0, core::AudioOptions::kMaxDelayMs);
 	delayBox_->setSuffix(QStringLiteral(" ms"));
 	delayBox_->setFixedWidth(76);
 	g->addWidget(delayBox_, row, 2);
-	auto *delayReset = new QPushButton(QStringLiteral("초기화"), page);
+	auto *delayReset = new QPushButton(QStringLiteral("Reset"), page);
 	g->addWidget(delayReset, row++, 3);
 
-	auto *note = new QLabel(QStringLiteral("처리 순서: 채널 → 채널 믹서(L·R) → 게인 → 자동 게인 → 입력 페이더"), page);
+	auto *note = new QLabel(QStringLiteral("Processing order: Channel → Channel Mixer (L/R) → Gain → Automatic Gain Control → Fader"), page);
 	note->setObjectName(QStringLiteral("AudioHint"));
 	g->addWidget(note, row++, 1, 1, 3);
 	g->setRowStretch(row, 1);
@@ -359,8 +359,8 @@ QWidget *AudioSettingsDialog::buildChannelMixer()
 	}
 	row->addStretch(1);
 	v->addLayout(row, 1);
-	auto *note = new QLabel(QStringLiteral("스테레오 그대로 L·R 볼륨을 따로 정합니다. 채널마다 미터가 있습니다.\n"
-					      "(입력 페이더·게인과 따로, 처리 순서에서 게인 앞)"),
+	auto *note = new QLabel(QStringLiteral("Sets the L and R volume separately while keeping stereo.\n"
+					      "(independent of the fader and gain, applied before Gain)"),
 				page);
 	note->setObjectName(QStringLiteral("AudioHint"));
 	v->addWidget(note);
@@ -375,7 +375,7 @@ QWidget *AudioSettingsDialog::buildBusMixer()
 	auto *row = new QHBoxLayout();
 	row->setSpacing(30);
 	static const char *names[3] = {"M", "A", "B"};
-	static const char *tips[3] = {"MASTER (방송·녹화)", "BUS A", "BUS B"};
+	static const char *tips[3] = {"Master", "BUS A", "BUS B"};
 	const uint32_t bits[3] = {core::Input::BusMaster, core::Input::BusA, core::Input::BusB};
 	for (int b = 0; b < 3; ++b) {
 		auto *col = new QVBoxLayout();
@@ -385,7 +385,7 @@ QWidget *AudioSettingsDialog::buildBusMixer()
 		t->setToolTip(QString::fromUtf8(tips[b]));
 		col->addWidget(t, 0, Qt::AlignHCenter);
 		busFader_[b] = vFader(page);
-		busFader_[b]->setToolTip(QStringLiteral("이 입력을 %1(으)로 보내는 양").arg(QString::fromUtf8(tips[b])));
+		busFader_[b]->setToolTip(QStringLiteral("Amount of this input sent to %1").arg(QString::fromUtf8(tips[b])));
 		col->addWidget(busFader_[b], 1, Qt::AlignHCenter);
 		busValue_[b] = new QLabel(page);
 		busValue_[b]->setObjectName(QStringLiteral("AudioSmall"));
@@ -395,7 +395,7 @@ QWidget *AudioSettingsDialog::buildBusMixer()
 		busOn_[b]->setProperty("role", "stripBus");
 		busOn_[b]->setCheckable(true);
 		busOn_[b]->setFixedSize(30, 24);
-		busOn_[b]->setToolTip(QStringLiteral("%1(으)로 보내기 켜기/끄기").arg(QString::fromUtf8(tips[b])));
+		busOn_[b]->setToolTip(QStringLiteral("Send to %1 On / Off").arg(QString::fromUtf8(tips[b])));
 		col->addWidget(busOn_[b], 0, Qt::AlignHCenter);
 		row->addLayout(col);
 		connect(busFader_[b], &QSlider::valueChanged, this, [this, b](int val) {
@@ -411,7 +411,7 @@ QWidget *AudioSettingsDialog::buildBusMixer()
 	}
 	row->addStretch(1);
 	v->addLayout(row, 1);
-	auto *note = new QLabel(QStringLiteral("입력마다 버스로 보내는 양을 따로 정합니다. 아래 단추는 믹서의 M·A·B와 같습니다."), page);
+	auto *note = new QLabel(QStringLiteral("Sets how much of this input is sent to each bus. The buttons match M, A and B in the mixer."), page);
 	note->setObjectName(QStringLiteral("AudioHint"));
 	v->addWidget(note);
 	return page;
@@ -438,24 +438,24 @@ void AudioSettingsDialog::refresh()
 
 	obs_audio_info oai = {};
 	if (obs_get_audio_info(&oai))
-		format_->setText(QStringLiteral("%1 Hz · 32비트 실수 · %2채널")
+		format_->setText(QStringLiteral("%1 Hz 32 Bit Float %2 Channels")
 					 .arg(oai.samples_per_sec)
 					 .arg(get_audio_channels(oai.speakers)));
 
 	channel_->setCurrentIndex(std::max(0, channel_->findData(int(o.channel))));
 	switch (o.channel) {
 	case core::ChannelMode::Stereo:
-		channelHint_->setText(QStringLiteral("왼쪽·오른쪽을 그대로. L·R 볼륨은 \"채널 믹서\"에서 따로"));
+		channelHint_->setText(QStringLiteral("Left and right as received. Use Channel Mixer for separate L and R volume"));
 		break;
 	case core::ChannelMode::MonoLeft:
-		channelHint_->setText(QStringLiteral("왼쪽 소리만 좌우 양쪽으로 (오른쪽은 버림)"));
+		channelHint_->setText(QStringLiteral("Left channel on both sides (right is discarded)"));
 		break;
 	case core::ChannelMode::MonoRight:
-		channelHint_->setText(QStringLiteral("오른쪽 소리만 좌우 양쪽으로 (왼쪽은 버림)"));
+		channelHint_->setText(QStringLiteral("Right channel on both sides (left is discarded)"));
 		break;
 	case core::ChannelMode::SeparateMono:
-		channelHint_->setText(QStringLiteral("왼쪽·오른쪽에 꽂은 마이크 2개를 따로 조정해 양쪽에서 들리게. "
-						     "믹서 스트립에 L·R 페이더가 나옵니다"));
+		channelHint_->setText(QStringLiteral("Adjusts two microphones on left and right separately and plays both on both sides. "
+						     "The mixer shows L and R faders"));
 		break;
 	}
 	gain_->setValue(int(std::lround(o.gainDb * kGainSteps)));
@@ -468,8 +468,8 @@ void AudioSettingsDialog::refresh()
 	for (int c = 0; c < 2; ++c) {
 		chFader_[c]->setValue(sliderFromMul(o.channelGain[c]));
 		chValue_[c]->setText(dbText(o.channelGain[c]));
-		chTag_[c]->setText(c == 0 ? (separate ? QStringLiteral("L 마이크") : QStringLiteral("L"))
-					  : (separate ? QStringLiteral("R 마이크") : QStringLiteral("R")));
+		chTag_[c]->setText(c == 0 ? (separate ? QStringLiteral("L Microphone") : QStringLiteral("L"))
+					  : (separate ? QStringLiteral("R Microphone") : QStringLiteral("R")));
 	}
 	// 한쪽만 쓰는 채널에서는 안 쓰는 쪽 볼륨을 흐리게
 	chFader_[0]->setEnabled(o.channel != core::ChannelMode::MonoRight);
@@ -514,7 +514,7 @@ void AudioSettingsDialog::tick()
 		}
 		holdTicks_ = 0;
 		const core::AudioOptions &o = input_->audioOptions();
-		autoGainValue_->setText(o.autoGain ? QStringLiteral("지금 %1%2 dB")
+		autoGainValue_->setText(o.autoGain ? QStringLiteral("Now %1%2 dB")
 								.arg(input_->autoGainDb() >= 0 ? QStringLiteral("+") : QString())
 								.arg(double(input_->autoGainDb()), 0, 'f', 1)
 						   : QString());

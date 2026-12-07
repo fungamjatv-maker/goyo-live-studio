@@ -15,13 +15,13 @@ namespace goyo::ui {
 CategoriesDialog::CategoriesDialog(const Labels &labels, core::Input::ColorTag focus, QWidget *parent)
 	: QDialog(parent)
 {
-	setWindowTitle(QStringLiteral("입력 분류"));
+	setWindowTitle(QStringLiteral("Input Categories"));
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(16, 14, 16, 12);
 	root->setSpacing(10);
 
-	auto *help = new QLabel(QStringLiteral("분류 색마다 이름을 붙이면 입력 창 위 색 탭에 이름이 보입니다.\n"
-					       "비워 두면 색만 표시됩니다."),
+	auto *help = new QLabel(QStringLiteral("Names are shown on the colour tabs above the inputs.\n"
+					       "Leave a name blank to show the colour only."),
 				this);
 	help->setObjectName(QStringLiteral("DialogHelp"));
 	root->addWidget(help);
@@ -36,7 +36,7 @@ CategoriesDialog::CategoriesDialog(const Labels &labels, core::Input::ColorTag f
 		swatch->setStyleSheet(QStringLiteral("background-color: %1; border-radius: 3px;")
 					      .arg(colorTagColor(tag).name()));
 		auto *edit = new QLineEdit(QString::fromStdString(labels[i]), this);
-		edit->setPlaceholderText(QStringLiteral("%1 (이름 없음)").arg(colorTagLabel(tag)));
+		edit->setPlaceholderText(QStringLiteral("%1 (no name)").arg(colorTagLabel(tag)));
 		edit->setMaxLength(24);
 		edit->setMinimumWidth(220);
 		grid->addWidget(swatch, i - 1, 0);
@@ -46,8 +46,8 @@ CategoriesDialog::CategoriesDialog(const Labels &labels, core::Input::ColorTag f
 	root->addLayout(grid);
 
 	auto *buttons = new QDialogButtonBox(this);
-	buttons->addButton(QStringLiteral("취소"), QDialogButtonBox::RejectRole);
-	QPushButton *ok = buttons->addButton(QStringLiteral("확인"), QDialogButtonBox::AcceptRole);
+	buttons->addButton(QStringLiteral("Cancel"), QDialogButtonBox::RejectRole);
+	QPushButton *ok = buttons->addButton(QStringLiteral("OK"), QDialogButtonBox::AcceptRole);
 	ok->setDefault(true);
 	connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);

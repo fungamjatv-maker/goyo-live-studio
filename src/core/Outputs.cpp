@@ -192,21 +192,21 @@ std::string stopCodeText(long long code)
 {
 	switch (code) {
 	case OBS_OUTPUT_BAD_PATH:
-		return "주소가 잘못되었습니다";
+		return "Invalid address";
 	case OBS_OUTPUT_CONNECT_FAILED:
-		return "서버에 연결할 수 없습니다";
+		return "Unable to connect to the server";
 	case OBS_OUTPUT_INVALID_STREAM:
-		return "스트림 키나 주소를 서버가 받지 않았습니다";
+		return "The server rejected the stream key or address";
 	case OBS_OUTPUT_DISCONNECTED:
-		return "연결이 끊겼고 재접속에 실패했습니다";
+		return "Disconnected and unable to reconnect";
 	case OBS_OUTPUT_UNSUPPORTED:
-		return "이 서버가 지원하지 않는 형식입니다";
+		return "Format not supported by this server";
 	case OBS_OUTPUT_NO_SPACE:
-		return "디스크 공간이 부족합니다";
+		return "Not enough disk space";
 	case OBS_OUTPUT_ENCODE_ERROR:
-		return "인코딩 오류";
+		return "Encoding error";
 	default:
-		return "출력 오류 (" + std::to_string(code) + ")";
+		return "Output error (" + std::to_string(code) + ")";
 	}
 }
 
@@ -596,7 +596,7 @@ std::string Outputs::encoderNameFor(const std::string &codec)
 {
 	const char *id = pickVideoEncoder(codec);
 	if (!id)
-		return "없음";
+		return "None";
 	const char *name = obs_encoder_get_display_name(id);
 	return name ? name : id;
 }
@@ -626,7 +626,7 @@ std::string Outputs::qualitySummary(const StreamSettings &s)
 	obs_video_info ovi = {};
 	const bool have = obs_get_video_info(&ovi) && ovi.fps_den > 0;
 	std::string size = s.height > 0 ? std::to_string(s.height) + "p"
-					: (have ? std::to_string(ovi.output_height) + "p" : "출력 크기");
+					: (have ? std::to_string(ovi.output_height) + "p" : "Output Size");
 	if (have) {
 		const double out = double(ovi.fps_num) / ovi.fps_den;
 		const double div = s.fps > 0 ? std::max(1.0, std::round(out / s.fps)) : 1.0;
@@ -635,11 +635,11 @@ std::string Outputs::qualitySummary(const StreamSettings &s)
 	char mbps[16];
 	std::snprintf(mbps, sizeof(mbps), "%g", s.videoBitrate / 1000.0);
 	if (s.aspect == "vertical")
-		size = "세로 " + size;
+		size = "Vertical " + size;
 	else if (s.aspect == "square")
-		size = "정사각형 " + size;
+		size = "Square " + size;
 	if (s.sourceInput > 0)
-		size = std::to_string(s.sourceInput) + "번 입력 · " + size;
+		size = "Input " + std::to_string(s.sourceInput) + " · " + size;
 	return size + " · " + mbps + " Mbps · " + (s.codec == "hevc" ? "HEVC" : s.codec == "av1" ? "AV1" : "H.264");
 }
 
@@ -647,17 +647,17 @@ const char *Outputs::stateText(State state)
 {
 	switch (state) {
 	case State::Idle:
-		return "준비됨";
+		return "Ready";
 	case State::Starting:
-		return "연결 중";
+		return "Connecting";
 	case State::Live:
-		return "송출 중";
+		return "Streaming";
 	case State::Reconnecting:
-		return "재접속 중";
+		return "Reconnecting";
 	case State::Stopping:
-		return "멈추는 중";
+		return "Stopping";
 	case State::Error:
-		return "오류";
+		return "Error";
 	}
 	return "";
 }
@@ -704,7 +704,7 @@ std::string Outputs::videoEncoderName() const
 	if (!id && recordVideo_)
 		id = obs_encoder_get_id(recordVideo_);
 	if (!id)
-		return "없음";
+		return "None";
 	const char *name = obs_encoder_get_display_name(id);
 	return name ? name : id;
 }
@@ -905,7 +905,7 @@ void Outputs::setChannelState(const std::string &id, State state, const std::str
 	std::string line = std::string("[") + stamp + "] " + (c ? std::to_string(c->slot + 1) + " " + c->name : id) + ": " +
 			   stateText(state);
 	if (state == State::Reconnecting && retry > 0)
-		line += " (" + std::to_string(retry) + "초 뒤)";
+		line += " (in " + std::to_string(retry) + " seconds)";
 	if (!error.empty())
 		line += " — " + error;
 	streamLog_.push_back(line);
@@ -940,12 +940,12 @@ Outputs::EncoderSet *Outputs::ensureStreamEncoders(const StreamSettings &q, std:
 
 	const char *vid = pickVideoEncoder(q.codec);
 	if (!vid) {
-		error = "이 컴퓨터에서 쓸 수 있는 " + codecLabel(q.codec) + " 인코더가 없습니다";
+		error = "No encoder available on this computer for " + codecLabel(q.codec);
 		return nullptr;
 	}
 	const char *aid = pickAudioEncoder();
 	if (!aid) {
-		error = "사용할 수 있는 AAC 인코더가 없습니다";
+		error = "No AAC encoder available";
 		return nullptr;
 	}
 	auto set = std::make_unique<EncoderSet>();
@@ -954,7 +954,7 @@ Outputs::EncoderSet *Outputs::ensureStreamEncoders(const StreamSettings &q, std:
 	const std::string n = std::to_string(++serial);
 	set->video = obs_video_encoder_create(vid, ("goyo_stream_video_" + n).c_str(), nullptr, nullptr);
 	if (!set->video) {
-		error = "영상 인코더를 만들 수 없습니다: " + std::string(vid);
+		error = "Unable to create the video encoder: " + std::string(vid);
 		return nullptr;
 	}
 	// 영상: 프로그램 그대로면 메인 영상, 자르기·입력 소스면 자기 뷰
@@ -974,7 +974,7 @@ Outputs::EncoderSet *Outputs::ensureStreamEncoders(const StreamSettings &q, std:
 		if (q.sourceInput > 0) {
 			inputSrc = inputSource ? inputSource(q.sourceInput) : nullptr;
 			if (!inputSrc) {
-				error = std::to_string(q.sourceInput) + "번 입력이 없습니다 (품질 창의 영상 소스 확인)";
+				error = "Input " + std::to_string(q.sourceInput) + " not found (check the video source in Streaming Quality)";
 				return nullptr;
 			}
 		}
@@ -994,7 +994,7 @@ Outputs::EncoderSet *Outputs::ensureStreamEncoders(const StreamSettings &q, std:
 		vo.output_height = uint32_t(q.height > 0 ? q.height : bh) & ~1u;
 		videoOut = obs_view_add2(set->view, &vo);
 		if (!videoOut) {
-			error = "자른 화면을 만들 수 없습니다";
+			error = "Unable to create the cropped output";
 			return nullptr;
 		}
 	}
@@ -1003,7 +1003,7 @@ Outputs::EncoderSet *Outputs::ensureStreamEncoders(const StreamSettings &q, std:
 	set->audio = obs_audio_encoder_create(aid, ("goyo_stream_audio_" + n).c_str(), nullptr,
 					      size_t(std::clamp(q.audioTrack, 0, 2)), nullptr);
 	if (!set->audio) {
-		error = "오디오 인코더를 만들 수 없습니다: " + std::string(aid);
+		error = "Unable to create the audio encoder: " + std::string(aid);
 		return nullptr;
 	}
 	obs_encoder_set_audio(set->audio, obs_get_audio());
@@ -1019,7 +1019,7 @@ bool Outputs::startChannel(const std::string &id, std::string &error)
 	const Channel *c = channel(id);
 	Live *live = liveOf(id);
 	if (!c || !live) {
-		error = "채널이 없습니다";
+		error = "Destination not found";
 		return false;
 	}
 	const State st = live->status.state;
@@ -1036,12 +1036,12 @@ bool Outputs::startChannel(const std::string &id, std::string &error)
 	}
 	const bool keyless = server.rfind("srt://", 0) == 0 || server.rfind("rist://", 0) == 0;
 	if (!(keyless && !secret::exists(secretKey(id))) && !secret::load(secretKey(id), key, keyError)) {
-		error = c->name + ": " + (keyError.empty() ? "스트림 키가 없습니다 (채널 설정에서 입력)" : keyError);
+		error = c->name + ": " + (keyError.empty() ? "no stream key (enter it in Streaming Settings)" : keyError);
 		setChannelState(id, State::Error, error);
 		return false;
 	}
 	if (server.empty()) {
-		error = c->name + ": 서버 주소가 없습니다";
+		error = c->name + ": no server address";
 		setChannelState(id, State::Error, error);
 		return false;
 	}
@@ -1072,14 +1072,14 @@ bool Outputs::startChannel(const std::string &id, std::string &error)
 	else
 		obs_service_update(live->service, serviceSettings);
 	if (!live->service) {
-		error = c->name + ": 서비스를 만들 수 없습니다";
+		error = c->name + ": unable to create the service";
 		setChannelState(id, State::Error, error);
 		return false;
 	}
 
 	const char *type = outputTypeFor(live->service);
 	if (!type) {
-		error = c->name + ": 지원하지 않는 주소 형식입니다 (rtmp://, rtmps://, srt://)";
+		error = c->name + ": unsupported address (use rtmp://, rtmps:// or srt://)";
 		setChannelState(id, State::Error, error);
 		return false;
 	}
@@ -1092,7 +1092,7 @@ bool Outputs::startChannel(const std::string &id, std::string &error)
 		const std::string outName = "goyo_stream_" + id;
 		live->output = obs_output_create(type, outName.c_str(), nullptr, nullptr);
 		if (!live->output) {
-			error = c->name + ": 출력을 만들 수 없습니다 (" + type + ")";
+			error = c->name + ": unable to create the output (" + type + ")";
 			setChannelState(id, State::Error, error);
 			return false;
 		}
@@ -1111,7 +1111,7 @@ bool Outputs::startChannel(const std::string &id, std::string &error)
 	setChannelState(id, State::Starting);
 	if (!obs_output_start(live->output)) {
 		const char *last = obs_output_get_last_error(live->output);
-		error = c->name + ": 송출을 시작할 수 없습니다" + (last && *last ? " — " + std::string(last) : "");
+		error = c->name + ": unable to start streaming" + (last && *last ? " — " + std::string(last) : "");
 		setChannelState(id, State::Error, error);
 		return false;
 	}
@@ -1150,7 +1150,7 @@ bool Outputs::startStreaming(std::string &error)
 			errors += (errors.empty() ? "" : "\n") + e;
 	}
 	if (!attempted)
-		errors = "사용으로 켜진 송출 채널이 없습니다";
+		errors = "No streaming destination is enabled";
 	error = errors;
 	return any;
 }
@@ -1213,7 +1213,7 @@ bool Outputs::selectProfile(int index)
 int Outputs::addProfile(const std::string &name, std::string &error)
 {
 	if (isStreaming()) {
-		error = "송출 중에는 프로필을 바꿀 수 없습니다";
+		error = "The profile cannot be changed while streaming";
 		return -1;
 	}
 	// 지금 목적지를 새 ID로 복사하고 스트림 키도 복사 (vMix "Add"는 지금 프로필을 복사)
@@ -1275,7 +1275,7 @@ void Outputs::setProfiles(const std::vector<Profile> &profiles, int active)
 {
 	if (isStreaming())
 		return;
-	profiles_ = profiles.empty() ? std::vector<Profile>{Profile{"기본", {}, {}}} : profiles;
+	profiles_ = profiles.empty() ? std::vector<Profile>{Profile{"Default", {}, {}}} : profiles;
 	activeProfile_ = std::clamp(active, 0, int(profiles_.size()) - 1);
 	streamSettings_ = profiles_[size_t(activeProfile_)].settings;
 	setChannels(profiles_[size_t(activeProfile_)].channels);
@@ -1325,12 +1325,12 @@ bool Outputs::ensureRecordEncoders(std::string &error)
 	if (!recordVideo_) {
 		const char *id = pickVideoEncoder();
 		if (!id) {
-			error = "사용할 수 있는 영상 인코더가 없습니다";
+			error = "No video encoder available";
 			return false;
 		}
 		recordVideo_ = obs_video_encoder_create(id, "goyo_record_video", nullptr, nullptr);
 		if (!recordVideo_) {
-			error = "녹화 영상 인코더를 만들 수 없습니다: " + std::string(id);
+			error = "Unable to create the recording video encoder: " + std::string(id);
 			return false;
 		}
 		obs_encoder_set_video(recordVideo_, obs_get_video());
@@ -1339,12 +1339,12 @@ bool Outputs::ensureRecordEncoders(std::string &error)
 	if (!recordAudio_) {
 		const char *id = pickAudioEncoder();
 		if (!id) {
-			error = "사용할 수 있는 AAC 인코더가 없습니다";
+			error = "No AAC encoder available";
 			return false;
 		}
 		recordAudio_ = obs_audio_encoder_create(id, "goyo_record_audio", nullptr, 0, nullptr);
 		if (!recordAudio_) {
-			error = "녹화 오디오 인코더를 만들 수 없습니다: " + std::string(id);
+			error = "Unable to create the recording audio encoder: " + std::string(id);
 			return false;
 		}
 		obs_encoder_set_audio(recordAudio_, obs_get_audio());
@@ -1363,7 +1363,7 @@ bool Outputs::startRecording(std::string &error)
 
 	const std::string folder = recordFolder();
 	if (os_mkdirs(folder.c_str()) == MKDIR_ERROR) {
-		error = "녹화 폴더를 만들 수 없습니다: " + folder;
+		error = "Unable to create the recording folder: " + folder;
 		return false;
 	}
 	char stamp[32];
@@ -1386,7 +1386,7 @@ bool Outputs::startRecording(std::string &error)
 		recorder_->output = obs_output_create(type, "goyo_record", nullptr, nullptr);
 		if (!recorder_->output) {
 			recorder_.reset();
-			error = std::string("녹화 출력을 만들 수 없습니다: ") + type;
+			error = std::string("Unable to create the recording output: ") + type;
 			return false;
 		}
 		recorder_->connect();
@@ -1402,7 +1402,7 @@ bool Outputs::startRecording(std::string &error)
 	notify();
 	if (!obs_output_start(recorder_->output)) {
 		const char *last = obs_output_get_last_error(recorder_->output);
-		error = "녹화를 시작할 수 없습니다" + (last && *last ? " — " + std::string(last) : std::string());
+		error = "Unable to start recording" + (last && *last ? " — " + std::string(last) : std::string());
 		recordState_ = State::Error;
 		recordError_ = error;
 		notify();
@@ -1432,7 +1432,7 @@ std::string safeFileName(const std::string &name)
 	std::string out;
 	for (char c : name)
 		out += std::strchr("/\\:*?\"<>|", c) ? '_' : c;
-	return out.empty() ? std::string("입력") : out;
+	return out.empty() ? std::string("Input") : out;
 }
 
 } // namespace
@@ -1442,30 +1442,30 @@ bool Outputs::startIso(const std::vector<IsoTarget> &targets, std::string &error
 	if (isIsoRecording())
 		return true;
 	if (isoState() == State::Stopping) {
-		error = "개별 녹화를 멈추는 중입니다";
+		error = "MultiCorder is stopping";
 		return false;
 	}
 	isos_.clear();
 	isoError_.clear();
 	isoStartedNs_ = 0;
 	if (targets.empty()) {
-		error = "개별 녹화할 입력이 없습니다. 개별 녹화 ⚙에서 입력을 고르세요";
+		error = "No inputs selected. Choose inputs in the MultiCorder settings";
 		return false;
 	}
 	const char *videoId = pickVideoEncoder();
 	const char *audioId = pickAudioEncoder();
 	if (!videoId || !audioId) {
-		error = "사용할 수 있는 인코더가 없습니다";
+		error = "No encoder available";
 		return false;
 	}
 	const std::string folder = recordFolder();
 	if (os_mkdirs(folder.c_str()) == MKDIR_ERROR) {
-		error = "녹화 폴더를 만들 수 없습니다: " + folder;
+		error = "Unable to create the recording folder: " + folder;
 		return false;
 	}
 	obs_video_info ovi = {};
 	if (!obs_get_video_info(&ovi)) {
-		error = "영상 설정을 읽을 수 없습니다";
+		error = "Unable to read the video settings";
 		return false;
 	}
 	char stamp[32];
@@ -1498,7 +1498,7 @@ bool Outputs::startIso(const std::vector<IsoTarget> &targets, std::string &error
 		};
 		iso->source = obs_source_get_ref(t.source);
 		if (!iso->source) {
-			fail("입력이 없습니다");
+			fail("Input not found");
 			isos_.push_back(std::move(iso));
 			continue;
 		}
@@ -1509,7 +1509,7 @@ bool Outputs::startIso(const std::vector<IsoTarget> &targets, std::string &error
 		iso->audio = obs_audio_encoder_create(audioId, ("goyo_iso_audio_" + tag).c_str(), nullptr, 0, nullptr);
 		iso->output = obs_output_create(type, ("goyo_iso_" + tag).c_str(), nullptr, nullptr);
 		if (!video || !iso->video || !iso->audio || !iso->output) {
-			fail("녹화를 준비할 수 없습니다");
+			fail("Unable to prepare the recording");
 			iso->destroy();
 			isos_.push_back(std::move(iso));
 			continue;
@@ -1539,7 +1539,7 @@ bool Outputs::startIso(const std::vector<IsoTarget> &targets, std::string &error
 			continue;
 		}
 		const char *last = obs_output_get_last_error(iso->output);
-		const std::string why = "시작할 수 없습니다" + (last && *last ? " — " + std::string(last) : std::string());
+		const std::string why = "Unable to start" + (last && *last ? " — " + std::string(last) : std::string());
 		iso->state = State::Error;
 		iso->error = why;
 		errors += (errors.empty() ? "" : "\n") + std::to_string(iso->number) + " " + iso->name + ": " + why;

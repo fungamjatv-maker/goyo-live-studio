@@ -247,7 +247,7 @@ private:
 	std::vector<Channel> channels_;
 	std::vector<std::unique_ptr<Live>> lives_;
 	StreamSettings streamSettings_;
-	std::vector<Profile> profiles_ = {Profile{"기본", {}, {}}}; // 쓰는 프로필의 목적지·품질은 channels_·streamSettings_가 최신
+	std::vector<Profile> profiles_ = {Profile{"Default", {}, {}}}; // 쓰는 프로필의 목적지·품질은 channels_·streamSettings_가 최신
 	int activeProfile_ = 0;
 	std::vector<std::unique_ptr<EncoderSet>> encoderSets_;
 	std::vector<std::string> streamLog_;

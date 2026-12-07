@@ -120,7 +120,7 @@ bool outputStart(void *data)
 	create.clock_audio = false;
 	s->instance = g_lib->send_create(&create);
 	if (!s->instance) {
-		obs_output_set_last_error(s->output, "NDI 송신기를 만들 수 없습니다");
+		obs_output_set_last_error(s->output, "Unable to create the NDI sender");
 		return false;
 	}
 	const size_t frameBytes = size_t(s->width) * s->height * 3 / 2;
@@ -243,7 +243,7 @@ bool loadRuntime(std::string &error)
 		if (!lib || !lib->initialize()) {
 			// 런타임은 있으나 이 CPU를 지원하지 않거나 버전이 맞지 않음
 			os_dlclose(module);
-			g_error = "NDI 런타임을 초기화하지 못했습니다: " + path;
+			g_error = "Unable to initialise the NDI runtime: " + path;
 			continue;
 		}
 		g_module = module;
@@ -252,7 +252,7 @@ bool loadRuntime(std::string &error)
 		return true;
 	}
 	if (g_error.empty())
-		g_error = std::string("NDI 런타임이 설치되어 있지 않습니다 (") + NDILIB_REDIST_URL + ")";
+		g_error = std::string("The NDI runtime is not installed (") + NDILIB_REDIST_URL + ")";
 	blog(LOG_INFO, "[ndi] %s", g_error.c_str());
 	error = g_error;
 	return false;

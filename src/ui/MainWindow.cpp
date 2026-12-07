@@ -100,7 +100,7 @@ public:
 	{
 		setFixedHeight(6);
 		setCursor(Qt::SizeVerCursor);
-		setToolTip(QStringLiteral("위아래로 끌면 입력 줄 수가 바뀝니다"));
+		setToolTip(QStringLiteral("Drag up or down to change the number of input rows"));
 	}
 	std::function<void(int globalY)> onDrag;
 
@@ -164,7 +164,7 @@ const char *const kRecentKey = "recentProjects";
 
 QString projectFilter()
 {
-	return QStringLiteral("GOYO 프로젝트 (*.%1)").arg(QLatin1String(core::Studio::kProjectExtension));
+	return QStringLiteral("GOYO Preset (*.%1)").arg(QLatin1String(core::Studio::kProjectExtension));
 }
 
 const QStringList kImageSuffixes = {QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"),
@@ -184,33 +184,33 @@ QString defaultName(Kind kind)
 {
 	switch (kind) {
 	case Kind::Camera:
-		return QStringLiteral("카메라");
+		return QStringLiteral("Camera");
 	case Kind::Screen:
-		return QStringLiteral("화면 캡처");
+		return QStringLiteral("Desktop Capture");
 	case Kind::Media:
-		return QStringLiteral("미디어");
+		return QStringLiteral("Video");
 	case Kind::Image:
-		return QStringLiteral("이미지");
+		return QStringLiteral("Image");
 	case Kind::Title:
-		return QStringLiteral("타이틀");
+		return QStringLiteral("Title");
 	case Kind::Srt:
-		return QStringLiteral("SRT 수신");
+		return QStringLiteral("SRT");
 	case Kind::Color:
-		return QStringLiteral("단색");
+		return QStringLiteral("Colour");
 	case Kind::Audio:
-		return QStringLiteral("마이크");
+		return QStringLiteral("Microphone");
 	case Kind::SyncTest:
-		return QStringLiteral("싱크 테스트");
+		return QStringLiteral("Colour Bars");
 	case Kind::Template:
-		return QStringLiteral("자막");
+		return QStringLiteral("Title");
 	case Kind::Browser:
-		return QStringLiteral("브라우저");
+		return QStringLiteral("Browser");
 	case Kind::PowerPoint:
 		return QStringLiteral("PowerPoint");
 	case Kind::Photos:
-		return QStringLiteral("사진");
+		return QStringLiteral("Photos");
 	}
-	return QStringLiteral("입력");
+	return QStringLiteral("Input");
 }
 
 } // namespace
@@ -338,9 +338,9 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	studio_->macros().onChanged = [this]() { refreshMacros(); };
 	// 매크로 실행 중 실패: 매크로 실행(타이머) 안에서 모달 창을 띄우지 않게 미뤄서 비모달로 알린다
 	studio_->macros().onError = [this](const std::string &name, const std::string &error) {
-		const QString text = QStringLiteral("매크로 '%1'\n\n%2").arg(QString::fromStdString(name), QString::fromStdString(error));
+		const QString text = QStringLiteral("Macro '%1'\n\n%2").arg(QString::fromStdString(name), QString::fromStdString(error));
 		QTimer::singleShot(0, this, [this, text]() {
-			auto *box = new QMessageBox(QMessageBox::Warning, QStringLiteral("매크로"), text, QMessageBox::Ok, this);
+			auto *box = new QMessageBox(QMessageBox::Warning, QStringLiteral("Macros"), text, QMessageBox::Ok, this);
 			box->setAttribute(Qt::WA_DeleteOnClose);
 			box->setModal(false);
 			box->show();
@@ -393,8 +393,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(inputs_, &InputPanel::detachRequested, this, [this](bool on) { setInputsDetached(on); });
 	connect(mixer_, &AudioMixerPanel::audioSettingsRequested, this, [this](const QPoint &pos) {
 		QMenu menu(this);
-		mixer_->fillHeadphonesMenu(menu.addMenu(QStringLiteral("헤드폰 장치")));
-		menu.addAction(QStringLiteral("오디오 싱크 보정…"), this, &MainWindow::editAudioSync);
+		mixer_->fillHeadphonesMenu(menu.addMenu(QStringLiteral("Headphones Device")));
+		menu.addAction(QStringLiteral("Audio Delay"), this, &MainWindow::editAudioSync);
 		menu.exec(pos);
 	});
 	connect(toolbar, &BottomToolbar::addInputDialogRequested, this, &MainWindow::openAddInput);
@@ -433,39 +433,39 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(topBar_->fullscreenMenu(), &QMenu::aboutToShow, this, [this]() {
 		QMenu *m = topBar_->fullscreenMenu();
 		m->clear();
-		fillProjectorMenu(m->addMenu(QStringLiteral("프로그램 화면")), ProjectorWindow::Kind::Program);
-		fillProjectorMenu(m->addMenu(QStringLiteral("프리뷰 화면")), ProjectorWindow::Kind::Preview);
+		fillProjectorMenu(m->addMenu(QStringLiteral("Output")), ProjectorWindow::Kind::Program);
+		fillProjectorMenu(m->addMenu(QStringLiteral("Preview")), ProjectorWindow::Kind::Preview);
 		m->addSeparator();
-		QAction *close = m->addAction(QStringLiteral("모든 화면 닫기"), this, &MainWindow::closeAllProjectors);
+		QAction *close = m->addAction(QStringLiteral("Close All Windows"), this, &MainWindow::closeAllProjectors);
 		close->setEnabled(!projectors_.isEmpty());
 	});
 	connect(topBar_->settingsMenu(), &QMenu::aboutToShow, this, [this]() {
 		QMenu *m = topBar_->settingsMenu();
 		m->clear();
-		m->addAction(QStringLiteral("녹화 설정…"), this, &MainWindow::editRecordSettings);
-		m->addAction(QStringLiteral("송출 설정…"), this, [this]() { openStreamDialog(QString()); });
-		m->addAction(QStringLiteral("외부 출력 설정…"), this, &MainWindow::editExternalSettings);
+		m->addAction(QStringLiteral("Recording Setup"), this, &MainWindow::editRecordSettings);
+		m->addAction(QStringLiteral("Streaming Settings"), this, [this]() { openStreamDialog(QString()); });
+		m->addAction(QStringLiteral("External Output"), this, &MainWindow::editExternalSettings);
 		m->addSeparator();
-		QMenu *hp = m->addMenu(QStringLiteral("헤드폰 장치"));
+		QMenu *hp = m->addMenu(QStringLiteral("Headphones Device"));
 		mixer_->fillHeadphonesMenu(hp);
-		m->addAction(QStringLiteral("오디오 싱크 보정…"), this, &MainWindow::editAudioSync);
+		m->addAction(QStringLiteral("Audio Delay"), this, &MainWindow::editAudioSync);
 		m->addSeparator();
-		m->addAction(QStringLiteral("입력 분류 이름…"), this, [this]() { inputs_->editCategories(0); });
-		m->addAction(QStringLiteral("플레이리스트…"), this, &MainWindow::showPlaylistWindow);
-		m->addAction(QStringLiteral("매크로…"), this, &MainWindow::showMacroWindow);
+		m->addAction(QStringLiteral("Input Categories"), this, [this]() { inputs_->editCategories(0); });
+		m->addAction(QStringLiteral("PlayList"), this, &MainWindow::showPlaylistWindow);
+		m->addAction(QStringLiteral("Macros"), this, &MainWindow::showMacroWindow);
 		m->addSeparator();
 		const QString label = updater_->hasAvailable()
-					      ? QStringLiteral("업데이트… (새 버전 %1)").arg(updater_->lastInfo().version)
-					      : QStringLiteral("업데이트…");
+					      ? QStringLiteral("Update (new version %1)").arg(updater_->lastInfo().version)
+					      : QStringLiteral("Update");
 		m->addAction(label, this, [this]() { showUpdateDialog(false); });
 	});
 	connect(topBar_->helpMenu(), &QMenu::aboutToShow, this, [this]() {
 		QMenu *m = topBar_->helpMenu();
 		m->clear();
-		m->addAction(QStringLiteral("로그 폴더 열기"), this, []() {
+		m->addAction(QStringLiteral("Open Log Folder"), this, []() {
 			QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(core::logging::logDir())));
 		});
-		m->addAction(QStringLiteral("크래시 로그 폴더 열기"), this, []() {
+		m->addAction(QStringLiteral("Open Crash Log Folder"), this, []() {
 			QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(core::logging::crashDir())));
 		});
 	});
@@ -475,53 +475,53 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	});
 
 	// ---- 메뉴 막대 (macOS는 화면 맨 위 시스템 메뉴 막대에 표시됨) ----
-	QMenu *fileMenu = menuBar()->addMenu(QStringLiteral("파일"));
-	fileMenu->addAction(QStringLiteral("새로 만들기"), QKeySequence::New, this, &MainWindow::newProject);
-	fileMenu->addAction(QStringLiteral("열기…"), QKeySequence::Open, this, &MainWindow::openProject);
+	QMenu *fileMenu = menuBar()->addMenu(QStringLiteral("File"));
+	fileMenu->addAction(QStringLiteral("New"), QKeySequence::New, this, &MainWindow::newProject);
+	fileMenu->addAction(QStringLiteral("Open"), QKeySequence::Open, this, &MainWindow::openProject);
 	fileMenu->addSeparator();
-	fileMenu->addAction(QStringLiteral("저장"), QKeySequence::Save, this, [this]() { saveProject(); });
-	fileMenu->addAction(QStringLiteral("다른 이름으로 저장…"), QKeySequence::SaveAs, this,
+	fileMenu->addAction(QStringLiteral("Save"), QKeySequence::Save, this, [this]() { saveProject(); });
+	fileMenu->addAction(QStringLiteral("Save As"), QKeySequence::SaveAs, this,
 			    [this]() { saveProjectAs(); });
-	QMenu *inputMenu = menuBar()->addMenu(QStringLiteral("입력"));
-	inputMenu->addAction(QStringLiteral("입력 추가…"), this, &MainWindow::openAddInput);
+	QMenu *inputMenu = menuBar()->addMenu(QStringLiteral("Input"));
+	inputMenu->addAction(QStringLiteral("Add Input"), this, &MainWindow::openAddInput);
 	// 입력 창 색 탭을 오른쪽 클릭한 것과 같음
-	inputMenu->addAction(QStringLiteral("입력 분류 이름…"), this, [this]() { inputs_->editCategories(0); });
+	inputMenu->addAction(QStringLiteral("Input Categories"), this, [this]() { inputs_->editCategories(0); });
 	// 오디오: 헤드폰(모니터) 장치 (믹서의 헤드폰 버튼과 같음)
-	QMenu *audioMenu = menuBar()->addMenu(QStringLiteral("오디오"));
-	QMenu *hpMenu = audioMenu->addMenu(QStringLiteral("헤드폰 장치"));
+	QMenu *audioMenu = menuBar()->addMenu(QStringLiteral("Audio"));
+	QMenu *hpMenu = audioMenu->addMenu(QStringLiteral("Headphones Device"));
 	connect(hpMenu, &QMenu::aboutToShow, this, [this, hpMenu]() { mixer_->fillHeadphonesMenu(hpMenu); });
 	mixer_->fillHeadphonesMenu(hpMenu); // 메뉴 막대는 열기 전에도 항목이 있어야 한다
 	// 싱크 보정: 영상이 늦게 나오는 만큼 소리를 늦춘다 (D-027, 싱크 테스트 입력과 scripts/sync-check.py로 측정)
-	audioMenu->addAction(QStringLiteral("오디오 싱크 보정…"), this, &MainWindow::editAudioSync);
+	audioMenu->addAction(QStringLiteral("Audio Delay"), this, &MainWindow::editAudioSync);
 	// 방송: 녹화·송출 (툴바 버튼과 같음)
-	QMenu *liveMenu = menuBar()->addMenu(QStringLiteral("방송"));
+	QMenu *liveMenu = menuBar()->addMenu(QStringLiteral("Output"));
 	connect(liveMenu, &QMenu::aboutToShow, this, [this, liveMenu]() { fillStreamMenu(liveMenu); });
 	fillStreamMenu(liveMenu);
 	// 외부 출력 (툴바 외부 출력 버튼과 같음)
-	QMenu *externalMenu = menuBar()->addMenu(QStringLiteral("외부 출력"));
+	QMenu *externalMenu = menuBar()->addMenu(QStringLiteral("External"));
 	connect(externalMenu, &QMenu::aboutToShow, this, [this, externalMenu]() { fillExternalMenu(externalMenu); });
 	fillExternalMenu(externalMenu);
 	// 플레이리스트 (툴바 플레이리스트 버튼과 같음)
-	QMenu *playlistMenu = menuBar()->addMenu(QStringLiteral("플레이리스트"));
+	QMenu *playlistMenu = menuBar()->addMenu(QStringLiteral("PlayList"));
 	QAction *playlistToggle = playlistMenu->addAction(QString(), this, &MainWindow::togglePlaylist);
-	playlistMenu->addAction(QStringLiteral("다음 항목"), this, [this]() { studio_->playlist().next(); });
-	playlistMenu->addAction(QStringLiteral("이전 항목"), this, [this]() { studio_->playlist().previous(); });
+	playlistMenu->addAction(QStringLiteral("Next"), this, [this]() { studio_->playlist().next(); });
+	playlistMenu->addAction(QStringLiteral("Previous"), this, [this]() { studio_->playlist().previous(); });
 	playlistMenu->addSeparator();
-	playlistMenu->addAction(QStringLiteral("플레이리스트 창…"), this, &MainWindow::showPlaylistWindow);
+	playlistMenu->addAction(QStringLiteral("PlayList Window"), this, &MainWindow::showPlaylistWindow);
 	// 매크로 (툴바 매크로 버튼과 같음)
-	QMenu *macroMenu = menuBar()->addMenu(QStringLiteral("매크로"));
+	QMenu *macroMenu = menuBar()->addMenu(QStringLiteral("Macros"));
 	connect(macroMenu, &QMenu::aboutToShow, this, [this, macroMenu]() { fillMacroMenu(macroMenu); });
 	fillMacroMenu(macroMenu);
 	connect(playlistMenu, &QMenu::aboutToShow, this, [this, playlistToggle]() {
-		playlistToggle->setText(studio_->playlist().isRunning() ? QStringLiteral("플레이리스트 정지")
-								      : QStringLiteral("플레이리스트 시작"));
+		playlistToggle->setText(studio_->playlist().isRunning() ? QStringLiteral("Stop PlayList")
+								      : QStringLiteral("Start PlayList"));
 	});
 	// 도움말: 로그 폴더 (문제가 생기면 이 파일을 보내 달라고 할 수 있게)
-	QMenu *helpMenu = menuBar()->addMenu(QStringLiteral("도움말"));
-	helpMenu->addAction(QStringLiteral("로그 폴더 열기"), this, []() {
+	QMenu *helpMenu = menuBar()->addMenu(QStringLiteral("Help"));
+	helpMenu->addAction(QStringLiteral("Open Log Folder"), this, []() {
 		QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(core::logging::logDir())));
 	});
-	helpMenu->addAction(QStringLiteral("크래시 로그 폴더 열기"), this, []() {
+	helpMenu->addAction(QStringLiteral("Open Crash Log Folder"), this, []() {
 		QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(core::logging::crashDir())));
 	});
 #ifndef Q_OS_MACOS
@@ -579,12 +579,12 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 			     qUtf8Printable(to), ok ? "성공" : "실패");
 			QTimer::singleShot(800, this, [this, from, to, ok]() {
 				if (ok)
-					QMessageBox::information(this, QStringLiteral("업데이트"),
-								 QStringLiteral("업데이트를 마쳤습니다: %1 → %2").arg(from, to));
+					QMessageBox::information(this, QStringLiteral("Update"),
+								 QStringLiteral("Update complete: %1 → %2").arg(from, to));
 				else
-					QMessageBox::warning(this, QStringLiteral("업데이트"),
-							     QStringLiteral("%1(으)로 바꾸지 못해 %2 버전 그대로입니다.\n"
-									    "기록: 도움말 › 로그 폴더 열기 › update.log")
+					QMessageBox::warning(this, QStringLiteral("Update"),
+							     QStringLiteral("Unable to change to %1. Version %2 is still installed.\n"
+									    "Log: Help > Open Log Folder > update.log")
 								     .arg(to, core::Updater::currentVersion()));
 			});
 		}
@@ -742,7 +742,7 @@ void MainWindow::setMixerDetached(bool detach, bool remember)
 		mixer_->setDetached(true);
 		mixer_->setMinimumHeight(0);
 		mixer_->setMaximumHeight(QWIDGETSIZE_MAX);
-		undockPanel(mixer_, mixerWindow_, QStringLiteral("오디오 믹서"), QStringLiteral("ui/mixerWindowGeometry"), size,
+		undockPanel(mixer_, mixerWindow_, QStringLiteral("Audio Mixer"), QStringLiteral("ui/mixerWindowGeometry"), size,
 			    [this](bool remember) { setMixerDetached(false, remember); });
 	} else {
 		mixer_->setDetached(false);
@@ -760,7 +760,7 @@ void MainWindow::setInputsDetached(bool detach, bool remember)
 	if (detach) {
 		const QSize size(std::max(inputs_->width(), 600), std::max(inputs_->height(), 300));
 		inputs_->setDetached(true);
-		undockPanel(inputs_, inputsWindow_, QStringLiteral("입력"), QStringLiteral("ui/inputsWindowGeometry"), size,
+		undockPanel(inputs_, inputsWindow_, QStringLiteral("Input"), QStringLiteral("ui/inputsWindowGeometry"), size,
 			    [this](bool remember) { setInputsDetached(false, remember); });
 	} else {
 		inputs_->setDetached(false);
@@ -790,11 +790,11 @@ void MainWindow::showUpdateDialog(bool checkNow, bool autoInstall)
 	});
 	connect(&dialog, &UpdateDialog::rollbackRequested, this, [this, &dialog]() {
 		const QString to = core::Updater::backupVersion();
-		if (!askConfirm(&dialog, QStringLiteral("이전 버전으로 되돌리기"),
-				QStringLiteral("%1 버전으로 되돌립니다. 앱을 닫고 바꾼 뒤 다시 실행합니다.\n"
-					       "(지금 버전은 보관되어 다시 되돌릴 수 있습니다)")
+		if (!askConfirm(&dialog, QStringLiteral("Restore Previous Version"),
+				QStringLiteral("Version %1 will be restored. The app closes, is replaced and starts again.\n"
+					       "(The current version is kept so you can switch back)")
 					.arg(to),
-				QStringLiteral("되돌리기")))
+				QStringLiteral("Restore")))
 			return;
 		dialog.accept();
 		QMetaObject::invokeMethod(this, [this]() { installUpdate(true); }, Qt::QueuedConnection);
@@ -809,8 +809,8 @@ bool MainWindow::readyToQuitForUpdate()
 	// 방송·녹화 중에는 설치하지 않는다 (앱이 다시 시작되므로 끊김)
 	core::Outputs &out = studio_->outputs();
 	if (out.isStreaming() || out.isRecording() || out.isIsoRecording()) {
-		QMessageBox::warning(this, QStringLiteral("업데이트"),
-				     QStringLiteral("방송 송출·녹화 중에는 설치할 수 없습니다.\n멈춘 뒤 다시 하세요."));
+		QMessageBox::warning(this, QStringLiteral("Update"),
+				     QStringLiteral("Updates cannot be installed while streaming or recording.\nStop first and try again."));
 		return false;
 	}
 	// 저장하지 않은 프로젝트는 먼저 묻는다 (취소하면 설치 안 함)
@@ -825,7 +825,7 @@ void MainWindow::installUpdate(bool rollback)
 	const bool ok = rollback ? core::Updater::launchRollback(projectPath_, &error)
 				 : updater_->launchInstaller(projectPath_, &error);
 	if (!ok) {
-		QMessageBox::warning(this, QStringLiteral("업데이트"), QStringLiteral("설치하지 못했습니다: %1").arg(error));
+		QMessageBox::warning(this, QStringLiteral("Update"), QStringLiteral("Unable to install: %1").arg(error));
 		return;
 	}
 	// 도우미가 앱이 끝나기를 기다렸다가 바꿔 끼우고 다시 실행한다
@@ -889,12 +889,12 @@ void MainWindow::closeEvent(QCloseEvent *event)
 	core::Outputs &out = studio_->outputs();
 	const bool anyRecording = out.isRecording() || out.isIsoRecording();
 	if (out.isStreaming() || anyRecording) {
-		const QString what = out.isStreaming() && anyRecording ? QStringLiteral("방송 송출과 녹화가")
-				     : out.isStreaming()		       ? QStringLiteral("방송 송출이")
-									       : QStringLiteral("녹화가");
-		if (!askConfirm(this, QStringLiteral("종료"),
-				QStringLiteral("%1 진행 중입니다.\n종료하면 모두 멈춥니다. 종료할까요?").arg(what),
-				QStringLiteral("종료"))) {
+		const QString what = out.isStreaming() && anyRecording ? QStringLiteral("Streaming and recording are")
+				     : out.isStreaming()		       ? QStringLiteral("Streaming is")
+									       : QStringLiteral("Recording is");
+		if (!askConfirm(this, QStringLiteral("Exit"),
+				QStringLiteral("%1 in progress.\nEverything stops if you exit. Exit now?").arg(what),
+				QStringLiteral("Exit"))) {
 			event->ignore();
 			return;
 		}
@@ -1058,7 +1058,7 @@ void MainWindow::runCameraTest()
 		return std::max(l, r);
 	};
 	float db = peak();
-	check("내장 오디오", db > -60.0f, QStringLiteral("%1 dB").arg(db));
+	check("Built in Audio", db > -60.0f, QStringLiteral("%1 dB").arg(db));
 	{
 		// 카메라 설정 창이 저장한 값을 그대로 보여 주는지, 오디오를 없음으로 바꾸면 조용해지는지
 		CameraDialog dlg(*studio_, cam, this);
@@ -1067,7 +1067,7 @@ void MainWindow::runCameraTest()
 		check("설정 창이 저장한 값을 보여 줌", combo("CameraSize")->currentText() == QLatin1String("1280x720") &&
 							     combo("CameraRate")->currentText() == QLatin1String("NTSC 59.94p") &&
 							     combo("CameraPixel")->currentText() == QLatin1String("YUY2"));
-		combo("CameraAudio")->setCurrentText(QStringLiteral("없음"));
+		combo("CameraAudio")->setCurrentText(QStringLiteral("None"));
 		dlg.findChild<QCheckBox *>()->setChecked(true);
 		QApplication::processEvents();
 		dlg.grab().save(dir + QStringLiteral("/settings.png"));
@@ -1075,7 +1075,7 @@ void MainWindow::runCameraTest()
 			if (b->isDefault())
 				b->click();
 	}
-	check("인터레이스", obs_source_get_deinterlace_mode(cam->content()) == OBS_DEINTERLACE_MODE_YADIF);
+	check("Interlaced", obs_source_get_deinterlace_mode(cam->content()) == OBS_DEINTERLACE_MODE_YADIF);
 	wait(300);
 	db = peak();
 	check("오디오 없음", db <= -99.0f, QStringLiteral("%1 dB").arg(db));
@@ -1223,8 +1223,8 @@ void MainWindow::createFromDialog(const AddInputDialog::Request &r)
 				studio_->switcher().setPreview(in);
 			// slideCount()는 소스가 다음 프레임에 설정을 읽은 뒤에야 맞으므로 폴더를 직접 센다
 			if (core::slides::imagesInFolder(folder.toStdString()).empty())
-				QMessageBox::information(this, QStringLiteral("사진"),
-							 QStringLiteral("이 폴더에는 보여 줄 그림이 없습니다:\n%1").arg(folder));
+				QMessageBox::information(this, QStringLiteral("Photos"),
+							 QStringLiteral("There are no images in this folder:\n%1").arg(folder));
 		}
 		return;
 	}
@@ -1240,8 +1240,8 @@ void MainWindow::createFromDialog(const AddInputDialog::Request &r)
 	OBSDataAutoRelease defaults = core::Input::defaultSettings(r.kind);
 	core::Input *in = studio_->createInput(r.kind, name.toStdString(), r.settings ? r.settings.Get() : defaults.Get());
 	if (!in) {
-		QMessageBox::warning(this, QStringLiteral("입력 추가"),
-				     QStringLiteral("%1 입력을 만들 수 없습니다. 필요한 모듈이 로드되었는지 확인하세요.")
+		QMessageBox::warning(this, QStringLiteral("Add Input"),
+				     QStringLiteral("Unable to create the %1 input. Check that the required module is loaded.")
 					     .arg(defaultName(r.kind)));
 		return;
 	}
@@ -1361,8 +1361,8 @@ std::vector<core::Input *> MainWindow::addFiles(const QStringList &paths)
 	if (!added.empty() && !studio_->switcher().preview())
 		studio_->switcher().setPreview(added.front());
 	if (!skipped.isEmpty())
-		QMessageBox::information(this, QStringLiteral("입력 추가"),
-					 QStringLiteral("다음 파일은 입력으로 만들 수 없습니다 (지원하지 않는 형식):\n%1")
+		QMessageBox::information(this, QStringLiteral("Add Input"),
+					 QStringLiteral("These files are not supported:\n%1")
 						 .arg(skipped.join(QLatin1Char('\n'))));
 	return added;
 }
@@ -1505,13 +1505,13 @@ void MainWindow::removeInput(core::Input *input)
 {
 	if (!input)
 		return;
-	QMessageBox box(QMessageBox::Question, QStringLiteral("입력 삭제"),
-			QStringLiteral("%1번 입력 '%2'을(를) 삭제할까요?")
+	QMessageBox box(QMessageBox::Question, QStringLiteral("Close Input"),
+			QStringLiteral("Close input %1 '%2'?")
 				.arg(input->number())
 				.arg(QString::fromStdString(input->name())),
 			QMessageBox::NoButton, this);
-	QPushButton *del = box.addButton(QStringLiteral("삭제"), QMessageBox::DestructiveRole);
-	box.addButton(QStringLiteral("취소"), QMessageBox::RejectRole);
+	QPushButton *del = box.addButton(QStringLiteral("Delete"), QMessageBox::DestructiveRole);
+	box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
 	box.exec();
 	if (box.clickedButton() == del)
 		studio_->removeInput(input);
@@ -1522,7 +1522,7 @@ void MainWindow::renameInput(core::Input *input)
 	if (!input)
 		return;
 	bool ok = false;
-	const QString name = QInputDialog::getText(this, QStringLiteral("이름 바꾸기"), QStringLiteral("입력 이름"),
+	const QString name = QInputDialog::getText(this, QStringLiteral("Rename"), QStringLiteral("Input Name"),
 						   QLineEdit::Normal, QString::fromStdString(input->name()), &ok)
 				     .trimmed();
 	if (ok && !name.isEmpty())
@@ -1549,7 +1549,7 @@ void MainWindow::openProject()
 	const QString dir = projectPath_.isEmpty()
 				    ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
 				    : QFileInfo(projectPath_).absolutePath();
-	const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("프로젝트 열기"), dir, projectFilter());
+	const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Open Preset"), dir, projectFilter());
 	if (!path.isEmpty())
 		openProjectFile(path);
 }
@@ -1561,11 +1561,11 @@ bool MainWindow::openProjectFile(const QString &path)
 	const bool ok = studio_->loadProject(QDir::toNativeSeparators(path).toStdString(), error);
 	loading_ = false;
 	if (!ok) {
-		QMessageBox::warning(this, QStringLiteral("프로젝트 열기"), QString::fromStdString(error));
+		QMessageBox::warning(this, QStringLiteral("Open Preset"), QString::fromStdString(error));
 		return false;
 	}
 	if (!error.empty())
-		QMessageBox::information(this, QStringLiteral("프로젝트 열기"), QString::fromStdString(error));
+		QMessageBox::information(this, QStringLiteral("Open Preset"), QString::fromStdString(error));
 	projectPath_ = path;
 	addRecent(path);
 	setModified(false);
@@ -1583,10 +1583,10 @@ bool MainWindow::saveProject()
 bool MainWindow::saveProjectAs()
 {
 	QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-	QString suggested = dir + QStringLiteral("/새 프로젝트.%1").arg(QLatin1String(core::Studio::kProjectExtension));
+	QString suggested = dir + QStringLiteral("/New Preset.%1").arg(QLatin1String(core::Studio::kProjectExtension));
 	if (!projectPath_.isEmpty())
 		suggested = projectPath_;
-	QString path = QFileDialog::getSaveFileName(this, QStringLiteral("다른 이름으로 저장"), suggested,
+	QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save As"), suggested,
 						    projectFilter());
 	if (path.isEmpty())
 		return false;
@@ -1605,7 +1605,7 @@ bool MainWindow::writeProject(const QString &path)
 {
 	std::string error;
 	if (!studio_->saveProject(QDir::toNativeSeparators(path).toStdString(), error)) {
-		QMessageBox::warning(this, QStringLiteral("저장"), QString::fromStdString(error));
+		QMessageBox::warning(this, QStringLiteral("Save"), QString::fromStdString(error));
 		return false;
 	}
 	setModified(false);
@@ -1617,10 +1617,10 @@ bool MainWindow::maybeSave()
 	if (!modified_ || studio_->inputs().empty())
 		return true;
 	QMessageBox box(QMessageBox::Question, QStringLiteral("GOYO LIVE STUDIO"),
-			QStringLiteral("현재 프로젝트의 변경 내용을 저장할까요?"), QMessageBox::NoButton, this);
-	QPushButton *save = box.addButton(QStringLiteral("저장"), QMessageBox::AcceptRole);
-	QPushButton *discard = box.addButton(QStringLiteral("저장 안 함"), QMessageBox::DestructiveRole);
-	box.addButton(QStringLiteral("취소"), QMessageBox::RejectRole);
+			QStringLiteral("Save changes to the current preset?"), QMessageBox::NoButton, this);
+	QPushButton *save = box.addButton(QStringLiteral("Save"), QMessageBox::AcceptRole);
+	QPushButton *discard = box.addButton(QStringLiteral("Don't Save"), QMessageBox::DestructiveRole);
+	box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
 	box.setDefaultButton(save);
 	box.exec();
 	if (box.clickedButton() == save)
@@ -1636,7 +1636,7 @@ void MainWindow::setModified(bool modified)
 
 void MainWindow::updateTitle()
 {
-	const QString name = projectPath_.isEmpty() ? QStringLiteral("새 프로젝트")
+	const QString name = projectPath_.isEmpty() ? QStringLiteral("New Preset")
 						    : QFileInfo(projectPath_).completeBaseName();
 	topBar_->setProjectName(name, modified_);
 	setWindowTitle(QStringLiteral("%1%2 — GOYO LIVE STUDIO").arg(name, modified_ ? QStringLiteral(" •") : QString()));
@@ -1777,7 +1777,7 @@ void MainWindow::startStreamingForTest(int seconds, bool showDialogs)
 	if (showDialogs) {
 		openStreamDialog(QString());
 		openStreamStatus();
-		auto *quality = new QualityDialog(out.streamSettings(), QStringLiteral("송출 품질 — 1번"), true,
+		auto *quality = new QualityDialog(out.streamSettings(), QStringLiteral("Streaming Quality - 1"), true,
 						  out.inputList ? out.inputList() : std::vector<std::pair<int, std::string>>{}, this);
 		quality->setAttribute(Qt::WA_DeleteOnClose);
 		quality->show();
@@ -1819,7 +1819,7 @@ void MainWindow::toggleRecording()
 	std::string error;
 	// 출력이 시작하다 실패하면(Error 상태) refreshOutputs가 알리므로 여기서는 그 전 단계의 실패만 알린다
 	if (!out.startRecording(error) && out.recordingState() != core::Outputs::State::Error)
-		QMessageBox::warning(this, QStringLiteral("녹화"), QString::fromStdString(error));
+		QMessageBox::warning(this, QStringLiteral("Record"), QString::fromStdString(error));
 }
 
 void MainWindow::toggleIso()
@@ -1833,14 +1833,14 @@ void MainWindow::toggleIso()
 	}
 	std::string error;
 	const bool started = studio_->startIsoRecording(error);
-	if (!started && error.find("개별 녹화 ⚙") != std::string::npos) {
+	if (!started && error.find("MultiCorder Settings") != std::string::npos) {
 		// 고른 입력이 없으면 바로 고르는 창
 		editIsoSettings();
 		return;
 	}
 	if (!error.empty())
-		QMessageBox::warning(this, QStringLiteral("개별 녹화"),
-				     started ? QStringLiteral("일부 입력을 녹화하지 못했습니다.\n\n%1").arg(QString::fromStdString(error))
+		QMessageBox::warning(this, QStringLiteral("MultiCorder"),
+				     started ? QStringLiteral("Some inputs could not be recorded.\n\n%1").arg(QString::fromStdString(error))
 					     : QString::fromStdString(error));
 }
 
@@ -1883,8 +1883,8 @@ void MainWindow::toggleStreaming()
 {
 	core::Outputs &out = studio_->outputs();
 	if (out.isStreaming()) {
-		if (askConfirm(this, QStringLiteral("방송 송출"), QStringLiteral("모든 채널의 송출을 멈출까요?"),
-			       QStringLiteral("송출 정지")))
+		if (askConfirm(this, QStringLiteral("Stream"), QStringLiteral("Stop all streams?"),
+			       QStringLiteral("Stop Streaming")))
 			out.stopStreaming();
 		return;
 	}
@@ -1895,8 +1895,8 @@ void MainWindow::toggleStreaming()
 	std::string error;
 	const bool started = out.startStreaming(error);
 	if (!error.empty())
-		QMessageBox::warning(this, QStringLiteral("방송 송출"),
-				     started ? QStringLiteral("일부 채널을 시작하지 못했습니다.\n\n%1").arg(QString::fromStdString(error))
+		QMessageBox::warning(this, QStringLiteral("Stream"),
+				     started ? QStringLiteral("Some destinations could not be started.\n\n%1").arg(QString::fromStdString(error))
 					     : QString::fromStdString(error));
 }
 
@@ -1915,17 +1915,17 @@ void MainWindow::fillStreamMenu(QMenu *menu)
 
 	const bool recording = out.isRecording() || out.recordingState() == State::Stopping;
 	// vMix 방송 송출 ▾: 모두 시작 / 모두 정지 / 목적지별 시작·정지 / 상태 보기 (D-056)
-	QAction *startAll = menu->addAction(QStringLiteral("모두 시작"), this, [this]() {
+	QAction *startAll = menu->addAction(QStringLiteral("Start All Streams"), this, [this]() {
 		std::string error;
 		const bool started = studio_->outputs().startStreaming(error);
 		if (!error.empty())
-			QMessageBox::warning(this, QStringLiteral("방송 송출"),
-					     started ? QStringLiteral("일부 목적지를 시작하지 못했습니다.\n\n%1")
+			QMessageBox::warning(this, QStringLiteral("Stream"),
+					     started ? QStringLiteral("Some destinations could not be started.\n\n%1")
 							       .arg(QString::fromStdString(error))
 						     : QString::fromStdString(error));
 	});
 	startAll->setEnabled(!out.channels().empty());
-	QAction *stopAll = menu->addAction(QStringLiteral("모두 정지"), this, [this]() { studio_->outputs().stopStreaming(); });
+	QAction *stopAll = menu->addAction(QStringLiteral("Stop All Streams"), this, [this]() { studio_->outputs().stopStreaming(); });
 	stopAll->setEnabled(out.isStreaming());
 	menu->addSeparator();
 	for (const core::Outputs::Channel &c : out.channels()) {
@@ -1936,7 +1936,7 @@ void MainWindow::fillStreamMenu(QMenu *menu)
 						     .arg(number)
 						     .arg(QString::fromStdString(c.name),
 							  QString::fromUtf8(core::Outputs::stateText(st.state)),
-							  busy ? QStringLiteral("정지") : QStringLiteral("시작")));
+							  busy ? QStringLiteral("Stop") : QStringLiteral("Start")));
 		a->setCheckable(true);
 		a->setChecked(busy);
 		const std::string id = c.id;
@@ -1948,23 +1948,23 @@ void MainWindow::fillStreamMenu(QMenu *menu)
 			}
 			std::string error;
 			if (!o.startChannel(id, error) && !error.empty())
-				QMessageBox::warning(this, QStringLiteral("방송 송출"), QString::fromStdString(error));
+				QMessageBox::warning(this, QStringLiteral("Stream"), QString::fromStdString(error));
 		});
 	}
 	if (!out.channels().empty())
 		menu->addSeparator();
-	menu->addAction(QStringLiteral("상태 보기…"), this, &MainWindow::openStreamStatus);
-	menu->addAction(QStringLiteral("송출 설정…"), this, [this]() { openStreamDialog(QString()); });
-	menu->addAction(QStringLiteral("송출 채널 보기"), this, [this]() { mixer_->showChannelsTab(); });
+	menu->addAction(QStringLiteral("View Status"), this, &MainWindow::openStreamStatus);
+	menu->addAction(QStringLiteral("Streaming Settings"), this, [this]() { openStreamDialog(QString()); });
+	menu->addAction(QStringLiteral("View Destinations"), this, [this]() { mixer_->showChannelsTab(); });
 	menu->addSeparator();
-	menu->addAction(recording ? QStringLiteral("녹화 정지") : QStringLiteral("녹화 시작"), this,
+	menu->addAction(recording ? QStringLiteral("Stop Recording") : QStringLiteral("Start Recording"), this,
 			&MainWindow::toggleRecording);
-	menu->addAction(out.isIsoRecording() || out.isoState() == State::Stopping ? QStringLiteral("개별 녹화 정지")
-										   : QStringLiteral("개별 녹화 시작"),
+	menu->addAction(out.isIsoRecording() || out.isoState() == State::Stopping ? QStringLiteral("Stop MultiCorder")
+										   : QStringLiteral("Start MultiCorder"),
 			this, &MainWindow::toggleIso);
-	menu->addAction(QStringLiteral("녹화 설정…"), this, &MainWindow::editRecordSettings);
-	menu->addAction(QStringLiteral("개별 녹화 설정…"), this, &MainWindow::editIsoSettings);
-	menu->addAction(QStringLiteral("녹화 폴더 열기"), this, [this]() {
+	menu->addAction(QStringLiteral("Recording Setup"), this, &MainWindow::editRecordSettings);
+	menu->addAction(QStringLiteral("MultiCorder Settings"), this, &MainWindow::editIsoSettings);
+	menu->addAction(QStringLiteral("Open Recording Folder"), this, [this]() {
 		const QString folder = QString::fromStdString(studio_->outputs().recordFolder());
 		QDir().mkpath(folder);
 		QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
@@ -1984,27 +1984,27 @@ void MainWindow::refreshOutputs()
 	const QString path = QString::fromStdString(out.recordingPath());
 	switch (rs) {
 	case State::Live:
-		toolbar_->setRecordState(QStringLiteral("녹화 중  %1").arg(clockText(out.recordingStartedNs())),
-					 QStringLiteral("live"), QStringLiteral("눌러서 녹화 정지\n%1").arg(path));
+		toolbar_->setRecordState(QStringLiteral("Recording  %1").arg(clockText(out.recordingStartedNs())),
+					 QStringLiteral("live"), QStringLiteral("Click to stop recording\n%1").arg(path));
 		break;
 	case State::Starting:
-		toolbar_->setRecordState(QStringLiteral("녹화 시작 중"), QStringLiteral("warn"), path);
+		toolbar_->setRecordState(QStringLiteral("Starting"), QStringLiteral("warn"), path);
 		break;
 	case State::Stopping:
-		toolbar_->setRecordState(QStringLiteral("녹화 마무리 중"), QStringLiteral("warn"), path);
+		toolbar_->setRecordState(QStringLiteral("Finishing"), QStringLiteral("warn"), path);
 		break;
 	default:
-		toolbar_->setRecordState(QStringLiteral("녹화"), QString(),
-					 rs == State::Error ? QStringLiteral("마지막 녹화 오류: %1")
+		toolbar_->setRecordState(QStringLiteral("Record"), QString(),
+					 rs == State::Error ? QStringLiteral("Last recording error: %1")
 								      .arg(QString::fromStdString(out.recordingError()))
-							    : QStringLiteral("눌러서 녹화 시작 (%1)")
+							    : QStringLiteral("Click to start recording (%1)")
 								      .arg(QString::fromStdString(out.recordFolder())));
 		break;
 	}
 	if (rs == State::Error && lastRecordState_ != int(State::Error))
 		QTimer::singleShot(0, this, [this]() {
-			QMessageBox::warning(this, QStringLiteral("녹화"),
-					     QStringLiteral("녹화가 멈췄습니다.\n%1")
+			QMessageBox::warning(this, QStringLiteral("Record"),
+					     QStringLiteral("Recording stopped.\n%1")
 						     .arg(QString::fromStdString(studio_->outputs().recordingError())));
 		});
 	if (rs == State::Idle && lastRecordState_ == int(State::Stopping) && !path.isEmpty())
@@ -2028,31 +2028,31 @@ void MainWindow::refreshOutputs()
 				++chosen;
 		switch (is) {
 		case State::Live:
-			toolbar_->setIsoState(QStringLiteral("개별 녹화 %1  %2").arg(recording).arg(clockText(out.isoStartedNs())),
+			toolbar_->setIsoState(QStringLiteral("MultiCorder %1  %2").arg(recording).arg(clockText(out.isoStartedNs())),
 					      QStringLiteral("live"),
-					      QStringLiteral("눌러서 개별 녹화 정지\n%1").arg(names.join(QLatin1Char('\n'))));
+					      QStringLiteral("Click to stop MultiCorder\n%1").arg(names.join(QLatin1Char('\n'))));
 			break;
 		case State::Starting:
-			toolbar_->setIsoState(QStringLiteral("개별 녹화 시작 중"), QStringLiteral("warn"), QString());
+			toolbar_->setIsoState(QStringLiteral("Starting"), QStringLiteral("warn"), QString());
 			break;
 		case State::Stopping:
-			toolbar_->setIsoState(QStringLiteral("개별 녹화 마무리 중"), QStringLiteral("warn"), QString());
+			toolbar_->setIsoState(QStringLiteral("Finishing"), QStringLiteral("warn"), QString());
 			break;
 		default:
-			toolbar_->setIsoState(QStringLiteral("개별 녹화"), QString(),
-					      is == State::Error ? QStringLiteral("마지막 개별 녹화 오류:\n%1")
+			toolbar_->setIsoState(QStringLiteral("MultiCorder"), QString(),
+					      is == State::Error ? QStringLiteral("Last MultiCorder error:\n%1")
 									   .arg(QString::fromStdString(out.isoError()))
-					      : chosen ? QStringLiteral("눌러서 고른 입력 %1개를 따로 녹화 (%2)")
+					      : chosen ? QStringLiteral("Click to record the %1 selected input(s) separately (%2)")
 								 .arg(chosen)
 								 .arg(QString::fromStdString(out.recordFolder()))
-						       : QStringLiteral("⚙에서 따로 녹화할 입력을 고르세요"));
+						       : QStringLiteral("Select the inputs to record with the gear button"));
 			break;
 		}
 		// 녹화 도중 오류로 멈춘 입력이 생기면 알린다 (시작 전 실패는 toggleIso가 알림)
 		if (is == State::Error && lastIsoState_ == int(State::Live))
 			QTimer::singleShot(0, this, [this]() {
-				QMessageBox::warning(this, QStringLiteral("개별 녹화"),
-						     QStringLiteral("개별 녹화가 멈췄습니다.\n%1")
+				QMessageBox::warning(this, QStringLiteral("MultiCorder"),
+						     QStringLiteral("MultiCorder stopped.\n%1")
 							     .arg(QString::fromStdString(studio_->outputs().isoError())));
 			});
 		lastIsoState_ = int(is);
@@ -2076,17 +2076,17 @@ void MainWindow::refreshOutputs()
 	// 전환 패널 아래 ON AIR 송출 시간 (D-053). 재접속 중에도 송출은 이어지는 중으로 본다
 	transitions_->setOnAir(live > 0, since);
 	if (busy == 0) {
-		toolbar_->setStreamState(QStringLiteral("방송 송출"), QString(),
-					 out.channels().empty() ? QStringLiteral("눌러서 송출 채널 추가")
-								: QStringLiteral("눌러서 사용 중인 채널 모두 송출 시작"));
+		toolbar_->setStreamState(QStringLiteral("Stream"), QString(),
+					 out.channels().empty() ? QStringLiteral("Click to add a streaming destination")
+								: QStringLiteral("Click to start all enabled streams"));
 	} else if (reconnecting > 0) {
-		toolbar_->setStreamState(QStringLiteral("재접속 중 (%1/%2)").arg(live).arg(busy), QStringLiteral("warn"),
-					 QStringLiteral("연결이 끊긴 채널을 다시 연결하는 중"));
+		toolbar_->setStreamState(QStringLiteral("Reconnecting (%1/%2)").arg(live).arg(busy), QStringLiteral("warn"),
+					 QStringLiteral("Reconnecting dropped destinations"));
 	} else if (live > 0) {
-		toolbar_->setStreamState(QStringLiteral("방송 중  %1  · %2채널").arg(clockText(since)).arg(live),
-					 QStringLiteral("live"), QStringLiteral("눌러서 모든 채널 송출 정지"));
+		toolbar_->setStreamState(QStringLiteral("Streaming  %1  (%2)").arg(clockText(since)).arg(live),
+					 QStringLiteral("live"), QStringLiteral("Click to stop all streams"));
 	} else {
-		toolbar_->setStreamState(QStringLiteral("연결 중…"), QStringLiteral("warn"), QString());
+		toolbar_->setStreamState(QStringLiteral("Connecting"), QStringLiteral("warn"), QString());
 	}
 	// 목적지 1~4 단추 (D-057): 채워진 자리만 보이고, 색 = 상태
 	QStringList states, tips;
@@ -2103,10 +2103,10 @@ void MainWindow::refreshOutputs()
 			   : st.state == State::Error         ? QStringLiteral("error")
 			   : on                               ? QStringLiteral("warn")
 							      : QStringLiteral("idle"));
-		tips << QStringLiteral("%1번 %2 — %3\n눌러서 이 목적지만 %4")
+		tips << QStringLiteral("%1 %2 - %3\nClick to %4 this destination only")
 				.arg(i + 1)
 				.arg(QString::fromStdString(c->name), QString::fromUtf8(core::Outputs::stateText(st.state)),
-				     on ? QStringLiteral("정지") : QStringLiteral("시작"));
+				     on ? QStringLiteral("Stop") : QStringLiteral("Start"));
 	}
 	toolbar_->setStreamDestinations(states, tips);
 }
@@ -2126,7 +2126,7 @@ void MainWindow::toggleStreamDestination(int slot)
 	}
 	std::string error;
 	if (!out.startChannel(c->id, error) && !error.empty())
-		QMessageBox::warning(this, QStringLiteral("방송 송출"), QString::fromStdString(error));
+		QMessageBox::warning(this, QStringLiteral("Stream"), QString::fromStdString(error));
 }
 
 // ---------------------------------------------------------------- 외부 출력 (7단계, D-028)
@@ -2189,19 +2189,19 @@ void MainWindow::fillProjectorMenu(QMenu *menu, ProjectorWindow::Kind kind)
 {
 	const QList<QScreen *> screens = QGuiApplication::screens();
 	for (QScreen *s : screens) {
-		QString label = QStringLiteral("전체화면: %1").arg(ProjectorWindow::screenLabel(s));
+		QString label = QStringLiteral("Fullscreen: %1").arg(ProjectorWindow::screenLabel(s));
 		if (s == screen())
-			label += QStringLiteral(" — 이 창이 있는 화면");
+			label += QStringLiteral(" - display of this window");
 		menu->addAction(label, this, [this, kind, s]() { openProjector(kind, s); });
 	}
-	menu->addAction(QStringLiteral("창으로 띄우기"), this, [this, kind]() { openProjector(kind, nullptr); });
+	menu->addAction(QStringLiteral("Open in Window"), this, [this, kind]() { openProjector(kind, nullptr); });
 	bool any = false;
 	for (const auto &p : projectors_)
 		any = any || (p && p->kind() == kind);
 	if (any) {
 		menu->addSeparator();
-		menu->addAction(kind == ProjectorWindow::Kind::Program ? QStringLiteral("프로그램 출력 창 모두 닫기")
-								       : QStringLiteral("프리뷰 출력 창 모두 닫기"),
+		menu->addAction(kind == ProjectorWindow::Kind::Program ? QStringLiteral("Close All Output Windows")
+								       : QStringLiteral("Close All Preview Windows"),
 				this, [this, kind]() {
 					const auto list = projectors_;
 					for (const auto &p : list)
@@ -2223,8 +2223,8 @@ void MainWindow::startExternal()
 {
 	const core::ExternalOutputs::Settings &s = studio_->external().settings();
 	if (!s.fullscreenEnabled && !s.deckLinkEnabled && !s.ndiEnabled) {
-		QMessageBox::information(this, QStringLiteral("외부 출력"),
-					 QStringLiteral("켜진 외부 출력이 없습니다. 외부 출력 설정에서 고르세요."));
+		QMessageBox::information(this, QStringLiteral("External"),
+					 QStringLiteral("No external outputs are enabled. Select them in the External Output settings."));
 		editExternalSettings();
 		return;
 	}
@@ -2233,14 +2233,14 @@ void MainWindow::startExternal()
 	if (s.deckLinkEnabled && !studio_->external().deckLinkActive()) {
 		std::string error;
 		if (!studio_->external().startDeckLink(error))
-			QMessageBox::warning(this, QStringLiteral("외부 출력"),
-					     QStringLiteral("DeckLink 출력을 시작하지 못했습니다.\n%1").arg(QString::fromStdString(error)));
+			QMessageBox::warning(this, QStringLiteral("External"),
+					     QStringLiteral("Unable to start the DeckLink output.\n%1").arg(QString::fromStdString(error)));
 	}
 	if (s.ndiEnabled && !studio_->external().ndiActive()) {
 		std::string error;
 		if (!studio_->external().startNdi(error))
-			QMessageBox::warning(this, QStringLiteral("외부 출력"),
-					     QStringLiteral("NDI 출력을 시작하지 못했습니다.\n%1").arg(QString::fromStdString(error)));
+			QMessageBox::warning(this, QStringLiteral("External"),
+					     QStringLiteral("Unable to start the NDI output.\n%1").arg(QString::fromStdString(error)));
 	}
 	// 전체화면 창이 앞으로 나와도 조작은 이 창에서 계속하게
 	activateWindow();
@@ -2279,15 +2279,15 @@ void MainWindow::fillExternalMenu(QMenu *menu)
 	menu->clear();
 	core::ExternalOutputs &ext = studio_->external();
 	const core::ExternalOutputs::Settings &s = ext.settings();
-	menu->addAction(externalActive() ? QStringLiteral("외부 출력 끄기") : QStringLiteral("외부 출력 켜기"), this,
+	menu->addAction(externalActive() ? QStringLiteral("Stop External") : QStringLiteral("Start External"), this,
 			&MainWindow::toggleExternal);
 	menu->addSeparator();
 
 	// 출력별 켜기·끄기
 	QScreen *target = externalScreen();
 	QAction *fs = menu->addAction(
-		QStringLiteral("전체화면 출력 — %1")
-			.arg(target ? ProjectorWindow::screenLabel(target) : QStringLiteral("두 번째 화면 없음 (창으로)")),
+		QStringLiteral("Fullscreen - %1")
+			.arg(target ? ProjectorWindow::screenLabel(target) : QStringLiteral("no second display (window)")),
 		this, [this]() {
 			if (externalProjector_)
 				externalProjector_->close();
@@ -2300,8 +2300,8 @@ void MainWindow::fillExternalMenu(QMenu *menu)
 
 	const bool deckLinkReady = core::ExternalOutputs::deckLinkAvailable() && !s.deviceHash.empty();
 	QAction *dl = menu->addAction(
-		deckLinkReady ? QStringLiteral("DeckLink 출력 — %1").arg(QString::fromStdString(s.deviceName))
-			      : QStringLiteral("DeckLink 출력 (설정 필요)"),
+		deckLinkReady ? QStringLiteral("DeckLink - %1").arg(QString::fromStdString(s.deviceName))
+			      : QStringLiteral("DeckLink (setup required)"),
 		this, [this]() {
 			core::ExternalOutputs &e = studio_->external();
 			if (e.deckLinkActive()) {
@@ -2310,8 +2310,8 @@ void MainWindow::fillExternalMenu(QMenu *menu)
 			}
 			std::string error;
 			if (!e.startDeckLink(error))
-				QMessageBox::warning(this, QStringLiteral("외부 출력"),
-						     QStringLiteral("DeckLink 출력을 시작하지 못했습니다.\n%1")
+				QMessageBox::warning(this, QStringLiteral("External"),
+						     QStringLiteral("Unable to start the DeckLink output.\n%1")
 							     .arg(QString::fromStdString(error)));
 		});
 	dl->setCheckable(true);
@@ -2319,8 +2319,8 @@ void MainWindow::fillExternalMenu(QMenu *menu)
 	dl->setEnabled(deckLinkReady || ext.deckLinkActive());
 
 	const bool ndiReady = core::ExternalOutputs::ndiAvailable();
-	QAction *nd = menu->addAction(ndiReady ? QStringLiteral("NDI 출력 — %1").arg(QString::fromStdString(s.ndiName))
-					       : QStringLiteral("NDI 출력 (NDI 런타임 필요)"),
+	QAction *nd = menu->addAction(ndiReady ? QStringLiteral("NDI - %1").arg(QString::fromStdString(s.ndiName))
+					       : QStringLiteral("NDI (NDI runtime required)"),
 				      this, [this]() {
 					      core::ExternalOutputs &e = studio_->external();
 					      if (e.ndiActive()) {
@@ -2329,8 +2329,8 @@ void MainWindow::fillExternalMenu(QMenu *menu)
 					      }
 					      std::string error;
 					      if (!e.startNdi(error))
-						      QMessageBox::warning(this, QStringLiteral("외부 출력"),
-									   QStringLiteral("NDI 출력을 시작하지 못했습니다.\n%1")
+						      QMessageBox::warning(this, QStringLiteral("External"),
+									   QStringLiteral("Unable to start the NDI output.\n%1")
 										   .arg(QString::fromStdString(error)));
 				      });
 	nd->setCheckable(true);
@@ -2338,10 +2338,10 @@ void MainWindow::fillExternalMenu(QMenu *menu)
 	nd->setEnabled(ndiReady || ext.ndiActive());
 
 	menu->addSeparator();
-	fillProjectorMenu(menu->addMenu(QStringLiteral("프로그램 화면 띄우기")), ProjectorWindow::Kind::Program);
-	fillProjectorMenu(menu->addMenu(QStringLiteral("프리뷰 화면 띄우기")), ProjectorWindow::Kind::Preview);
+	fillProjectorMenu(menu->addMenu(QStringLiteral("Show Output")), ProjectorWindow::Kind::Program);
+	fillProjectorMenu(menu->addMenu(QStringLiteral("Show Preview")), ProjectorWindow::Kind::Preview);
 	menu->addSeparator();
-	menu->addAction(QStringLiteral("외부 출력 설정…"), this, &MainWindow::editExternalSettings);
+	menu->addAction(QStringLiteral("External Output"), this, &MainWindow::editExternalSettings);
 }
 
 void MainWindow::refreshExternal()
@@ -2352,22 +2352,22 @@ void MainWindow::refreshExternal()
 	QStringList parts;
 	if (externalProjector_)
 		parts << (externalProjector_->targetScreen()
-				  ? QStringLiteral("전체화면 %1").arg(ProjectorWindow::screenLabel(externalProjector_->targetScreen()))
-				  : QStringLiteral("창"));
+				  ? QStringLiteral("Fullscreen %1").arg(ProjectorWindow::screenLabel(externalProjector_->targetScreen()))
+				  : QStringLiteral("Window"));
 	if (ext.deckLinkActive())
 		parts << QStringLiteral("DeckLink %1").arg(QString::fromStdString(ext.settings().deviceName));
 	if (ext.ndiActive())
 		parts << QStringLiteral("NDI %1").arg(QString::fromStdString(ext.settings().ndiName));
 	if (parts.isEmpty()) {
-		QString tip = QStringLiteral("눌러서 외부 출력 켜기");
+		QString tip = QStringLiteral("Click to start External Output");
 		if (!ext.deckLinkError().empty())
-			tip += QStringLiteral("\n마지막 DeckLink 오류: %1").arg(QString::fromStdString(ext.deckLinkError()));
+			tip += QStringLiteral("\nLast DeckLink error: %1").arg(QString::fromStdString(ext.deckLinkError()));
 		if (!ext.ndiError().empty())
-			tip += QStringLiteral("\n마지막 NDI 오류: %1").arg(QString::fromStdString(ext.ndiError()));
-		toolbar_->setExternalState(QStringLiteral("외부 출력"), QString(), tip);
+			tip += QStringLiteral("\nLast NDI error: %1").arg(QString::fromStdString(ext.ndiError()));
+		toolbar_->setExternalState(QStringLiteral("External"), QString(), tip);
 	} else {
-		toolbar_->setExternalState(QStringLiteral("외부 출력 중"), QStringLiteral("live"),
-					   QStringLiteral("눌러서 끄기\n%1").arg(parts.join(QStringLiteral("\n"))));
+		toolbar_->setExternalState(QStringLiteral("External"), QStringLiteral("live"),
+					   QStringLiteral("Click to stop\n%1").arg(parts.join(QStringLiteral("\n"))));
 	}
 }
 
@@ -2406,12 +2406,12 @@ void MainWindow::fillTitleMenu(QMenu *menu)
 			continue;
 		any = true;
 		core::Input *input = in.get();
-		menu->addAction(QStringLiteral("%1  %2 편집…").arg(input->number()).arg(QString::fromStdString(input->name())),
+		menu->addAction(QStringLiteral("Edit %1  %2").arg(input->number()).arg(QString::fromStdString(input->name())),
 				this, [this, input]() { editTitle(input); });
 	}
 	if (any)
 		menu->addSeparator();
-	menu->addAction(QStringLiteral("새 자막 템플릿…"), this, [this]() { addInput(int(Kind::Template)); });
+	menu->addAction(QStringLiteral("New Title"), this, [this]() { addInput(int(Kind::Template)); });
 }
 
 // ---- 플레이리스트 (9단계, D-031) ----
@@ -2452,12 +2452,12 @@ void MainWindow::refreshPlaylist()
 	const bool running = p.isRunning();
 	if (running) {
 		const int i = p.currentIndex();
-		toolbar_->setPlaylistState(QStringLiteral("플레이리스트 %1/%2").arg(i + 1).arg(p.entries().size()),
-					   QStringLiteral("live"), QStringLiteral("누르면 정지 · 톱니: 플레이리스트 창"));
+		toolbar_->setPlaylistState(QStringLiteral("PlayList %1/%2").arg(i + 1).arg(p.entries().size()),
+					   QStringLiteral("live"), QStringLiteral("Click to stop. Gear: PlayList window"));
 	} else {
-		toolbar_->setPlaylistState(QStringLiteral("플레이리스트"), QString(),
-					   p.entries().empty() ? QStringLiteral("항목이 없습니다 · 톱니: 플레이리스트 창")
-							       : QStringLiteral("누르면 처음부터 시작 · 톱니: 플레이리스트 창"));
+		toolbar_->setPlaylistState(QStringLiteral("PlayList"), QString(),
+					   p.entries().empty() ? QStringLiteral("The PlayList is empty. Gear: PlayList window")
+							       : QStringLiteral("Click to start from the beginning. Gear: PlayList window"));
 	}
 	if (playlistWindow_)
 		playlistWindow_->refresh();
@@ -2533,7 +2533,7 @@ void MainWindow::fillMacroMenu(QMenu *menu)
 		const int id = m.id;
 		const bool running = macros.isRunning(id);
 		QAction *a = menu->addAction(
-			(running ? QStringLiteral("■ %1 (멈춤)") : QStringLiteral("▶ %1")).arg(QString::fromStdString(m.name)), this,
+			(running ? QStringLiteral("■ %1 (stop)") : QStringLiteral("▶ %1")).arg(QString::fromStdString(m.name)), this,
 			[this, id, running]() {
 				if (running)
 					studio_->macros().stop(id);
@@ -2546,11 +2546,11 @@ void MainWindow::fillMacroMenu(QMenu *menu)
 			a->setText(a->text() + QStringLiteral("\t") + key.toString(QKeySequence::NativeText));
 	}
 	if (macros.macros().empty())
-		menu->addAction(QStringLiteral("매크로가 없습니다"))->setEnabled(false);
+		menu->addAction(QStringLiteral("No macros"))->setEnabled(false);
 	menu->addSeparator();
-	QAction *stopAll = menu->addAction(QStringLiteral("모든 매크로 멈춤"), this, [this]() { studio_->macros().stopAll(); });
+	QAction *stopAll = menu->addAction(QStringLiteral("Stop All Macros"), this, [this]() { studio_->macros().stopAll(); });
 	stopAll->setEnabled(macros.anyRunning());
-	menu->addAction(QStringLiteral("매크로 창…"), this, &MainWindow::showMacroWindow);
+	menu->addAction(QStringLiteral("Macros Window"), this, &MainWindow::showMacroWindow);
 }
 
 void MainWindow::refreshMacros()
@@ -2559,9 +2559,9 @@ void MainWindow::refreshMacros()
 	int running = 0;
 	for (const core::Macros::Macro &m : macros.macros())
 		running += macros.isRunning(m.id) ? 1 : 0;
-	toolbar_->setMacroState(running ? QStringLiteral("매크로 실행 중") : QStringLiteral("매크로"),
+	toolbar_->setMacroState(running ? QStringLiteral("Macro Running") : QStringLiteral("Macros"),
 				running ? QStringLiteral("live") : QString(),
-				QStringLiteral("누르면 매크로 목록 · 톱니: 매크로 창"));
+				QStringLiteral("Click to list the macros. Gear: Macros window"));
 	rebuildMacroShortcuts();
 	if (macroWindow_)
 		macroWindow_->refresh();
@@ -2671,17 +2671,17 @@ void MainWindow::editAudioSync()
 {
 	// 싱크 보정: 영상이 늦게 나오는 만큼 소리를 늦춘다 (D-027, 싱크 테스트 입력과 scripts/sync-check.py로 측정)
 	QInputDialog dialog(this);
-	dialog.setWindowTitle(QStringLiteral("오디오 싱크 보정"));
-	dialog.setLabelText(QStringLiteral("모든 입력의 소리를 늦출 시간 (ms)\n"
-					   "기본 %1 ms: 측정한 영상 지연(약 2프레임)을 맞추는 값\n"
-					   "소리가 영상보다 빠르면 늘리고, 느리면 줄이세요.")
+	dialog.setWindowTitle(QStringLiteral("Audio Delay"));
+	dialog.setLabelText(QStringLiteral("Delay of all input audio in milliseconds\n"
+					   "Default %1 ms: matches the measured video delay (about 2 frames)\n"
+					   "Increase if audio is earlier than video, decrease if it is later.")
 				    .arg(core::AudioMixer::kDefaultSyncOffsetMs));
 	dialog.setInputMode(QInputDialog::IntInput);
 	dialog.setIntRange(0, 1000);
 	dialog.setIntStep(5);
 	dialog.setIntValue(studio_->audio().syncOffsetMs());
-	dialog.setOkButtonText(QStringLiteral("적용"));
-	dialog.setCancelButtonText(QStringLiteral("취소"));
+	dialog.setOkButtonText(QStringLiteral("Apply"));
+	dialog.setCancelButtonText(QStringLiteral("Cancel"));
 	if (dialog.exec() == QDialog::Accepted)
 		studio_->setAudioSyncOffsetMs(dialog.intValue());
 }
@@ -2793,7 +2793,7 @@ void MainWindow::runBusOutputTest(int seconds)
 		blog(LOG_INFO, "[test] 출력 장치: %s", d.name.c_str());
 	studio_->setBusVolume(1, 0.00316f); // -50 dB: 들리지 않을 만큼 작게
 	std::string error;
-	if (!out.setDevice("시스템 기본 출력", "default", error)) {
+	if (!out.setDevice("System Default Output", "default", error)) {
 		blog(LOG_WARNING, "[test] 장치 열기 실패: %s", error.c_str());
 		QApplication::exit(1);
 		return;
@@ -2919,7 +2919,7 @@ void MainWindow::runHeadphoneTest(int seconds)
 	core::AudioMixer &audio = studio_->audio();
 	audio.setHeadphoneVolume(0.00316f); // -50 dB: 들리지 않을 만큼
 	std::string error;
-	if (!audio.setMonitoringDevice("시스템 기본 출력", "default", error)) {
+	if (!audio.setMonitoringDevice("System Default Output", "default", error)) {
 		blog(LOG_WARNING, "[test] 헤드폰 장치 열기 실패: %s", error.c_str());
 		QApplication::exit(1);
 		return;

@@ -517,7 +517,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 
 	// OBS 프론트엔드와 같이 임시 파일에 쓴 뒤 교체하고, 이전 파일은 .bak으로 남긴다
 	if (!obs_data_save_json_pretty_safe(root, path.c_str(), "tmp", "bak")) {
-		error = "파일을 쓸 수 없습니다: " + path;
+		error = "Unable to write the file: " + path;
 		return false;
 	}
 	blog(LOG_INFO, "[studio] 프로젝트 저장: %s (입력 %zu개)", path.c_str(), inputs_.size());
@@ -528,16 +528,16 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 {
 	OBSDataAutoRelease root = obs_data_create_from_json_file_safe(path.c_str(), "bak");
 	if (!root) {
-		error = "파일을 읽을 수 없거나 JSON 형식이 아닙니다: " + path;
+		error = "Unable to read the file or it is not a valid preset: " + path;
 		return false;
 	}
 	const char *format = obs_data_get_string(root, "format");
 	if (std::strcmp(format, kFormat) != 0) {
-		error = "GOYO LIVE STUDIO 프로젝트 파일이 아닙니다.";
+		error = "This is not a GOYO LIVE STUDIO preset.";
 		return false;
 	}
 	if (obs_data_get_int(root, "version") > kVersion) {
-		error = "더 새로운 버전에서 만든 프로젝트 파일입니다.";
+		error = "This preset was created by a newer version.";
 		return false;
 	}
 
@@ -686,7 +686,7 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 			Outputs::Profile p;
 			p.name = obs_data_get_string(prof, "name");
 			if (p.name.empty())
-				p.name = "프로필 " + std::to_string(i + 1);
+				p.name = "Profile " + std::to_string(i + 1);
 			OBSDataArrayAutoRelease channels = obs_data_get_array(prof, "channels");
 			p.channels = readChannels(channels);
 			p.settings = readQuality(prof);
@@ -695,7 +695,7 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		if (profiles.empty()) {
 			// 0.2.4 이전 파일: 채널 목록과 비트레이트만 있다 → 프로필 "기본" 하나로
 			Outputs::Profile p;
-			p.name = "기본";
+			p.name = "Default";
 			OBSDataArrayAutoRelease channels = obs_data_get_array(outputs, "channels");
 			p.channels = readChannels(channels);
 			p.settings = readQuality(outputs);
@@ -803,7 +803,7 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 	blog(LOG_INFO, "[studio] 프로젝트 열기: %s (입력 %zu개, 실패 %zu개)", path.c_str(), inputs_.size(), failed);
 	notifyInputs();
 	if (failed > 0)
-		error = std::to_string(failed) + "개 입력을 만들지 못했습니다.";
+		error = std::to_string(failed) + " input(s) could not be created.";
 	return true;
 }
 

@@ -145,7 +145,7 @@ std::vector<BusOutput::Device> BusOutput::devices()
 {
 	std::vector<Device> list;
 	const QAudioDevice def = QMediaDevices::defaultAudioOutput();
-	list.push_back({"시스템 기본 출력" + (def.isNull() ? std::string() : " (" + def.description().toStdString() + ")"),
+	list.push_back({"System Default Output" + (def.isNull() ? std::string() : " (" + def.description().toStdString() + ")"),
 			"default"});
 	for (const QAudioDevice &d : QMediaDevices::audioOutputs())
 		list.push_back({d.description().toStdString(), d.id().toStdString()});
@@ -189,12 +189,12 @@ bool BusOutput::setDevice(const std::string &name, const std::string &id, std::s
 
 	const QAudioDevice device = findDevice(id);
 	if (device.isNull()) {
-		error = "오디오 장치를 찾을 수 없습니다: " + name;
+		error = "Audio device not found: " + name;
 		return false;
 	}
 	obs_audio_info oai = {};
 	if (!obs_get_audio_info(&oai)) {
-		error = "오디오가 초기화되지 않았습니다";
+		error = "Audio is not initialised";
 		return false;
 	}
 
@@ -203,7 +203,7 @@ bool BusOutput::setDevice(const std::string &name, const std::string &id, std::s
 	format.setChannelCount(kChannels);
 	format.setSampleFormat(QAudioFormat::Float);
 	if (!device.isFormatSupported(format)) {
-		error = "장치가 " + std::to_string(oai.samples_per_sec) + " Hz 스테레오 float 형식을 지원하지 않습니다: " + name;
+		error = "The device does not support " + std::to_string(oai.samples_per_sec) + " Hz stereo float: " + name;
 		return false;
 	}
 
@@ -230,7 +230,7 @@ bool BusOutput::setDevice(const std::string &name, const std::string &id, std::s
 		}
 	});
 	if (impl->sink->error() != QtAudio::NoError) {
-		error = "오디오 장치를 열 수 없습니다: " + name;
+		error = "Unable to open audio device: " + name;
 		impl->sink.reset();
 		return false;
 	}

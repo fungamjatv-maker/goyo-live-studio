@@ -43,7 +43,7 @@ QString macroSignature(const Macros::Macro &m)
 QString inputLabel(const core::Input *in)
 {
 	return in ? QStringLiteral("%1  %2").arg(in->number()).arg(QString::fromStdString(in->name()))
-		  : QStringLiteral("(입력 없음)");
+		  : QStringLiteral("(no input)");
 }
 
 // 앱이 이미 쓰는 단축키 (파일 메뉴)
@@ -59,7 +59,7 @@ bool isReserved(const QKeySequence &seq)
 
 MacroWindow::MacroWindow(core::Studio &studio, QWidget *parent) : QDialog(parent), studio_(studio)
 {
-	setWindowTitle(QStringLiteral("매크로"));
+	setWindowTitle(QStringLiteral("Macros"));
 	resize(880, 500);
 	auto *root = new QHBoxLayout(this);
 	root->setContentsMargins(14, 12, 14, 12);
@@ -67,7 +67,7 @@ MacroWindow::MacroWindow(core::Studio &studio, QWidget *parent) : QDialog(parent
 
 	// ---- 왼쪽: 매크로 목록 ----
 	auto *left = new QVBoxLayout();
-	left->addWidget(new QLabel(QStringLiteral("매크로"), this));
+	left->addWidget(new QLabel(QStringLiteral("Macros"), this));
 	list_ = new QListWidget(this);
 	list_->setObjectName(QStringLiteral("MacroList"));
 	list_->setFixedWidth(240);
@@ -81,17 +81,17 @@ MacroWindow::MacroWindow(core::Studio &studio, QWidget *parent) : QDialog(parent
 	});
 	left->addWidget(list_, 1);
 	auto *listButtons = new QHBoxLayout();
-	auto *add = new QPushButton(theme::icon(QStringLiteral("plus")), QStringLiteral("새 매크로"), this);
+	auto *add = new QPushButton(theme::icon(QStringLiteral("plus")), QStringLiteral("New Macro"), this);
 	connect(add, &QPushButton::clicked, this, [this]() {
 		const int id = studio_.macros().add(
-			QStringLiteral("매크로 %1").arg(studio_.macros().macros().size() + 1).toStdString());
+			QStringLiteral("Macro %1").arg(studio_.macros().macros().size() + 1).toStdString());
 		selectMacro(id);
 		emit edited();
 		name_->setFocus();
 		name_->selectAll();
 	});
 	auto *remove = new QPushButton(theme::icon(QStringLiteral("trash")), QString(), this);
-	remove->setToolTip(QStringLiteral("매크로 삭제"));
+	remove->setToolTip(QStringLiteral("Delete Macro"));
 	connect(remove, &QPushButton::clicked, this, [this]() {
 		const int id = selectedId();
 		if (id) {
@@ -136,11 +136,11 @@ MacroWindow::MacroWindow(core::Studio &studio, QWidget *parent) : QDialog(parent
 		studio_.macros().update(copy);
 		emit edited();
 	});
-	form->addRow(QStringLiteral("이름"), name_);
+	form->addRow(QStringLiteral("Name"), name_);
 	auto *keyRow = new QHBoxLayout();
 	shortcut_ = new QKeySequenceEdit(editor_);
 	shortcut_->setMaximumSequenceLength(1);
-	shortcut_->setToolTip(QStringLiteral("누른 키 조합이 단축키가 됩니다 (메인 창에서 동작)"));
+	shortcut_->setToolTip(QStringLiteral("Press the keys to use as the shortcut (works in the main window)"));
 	auto saveShortcut = [this]() {
 		const Macros::Macro *m = studio_.macros().macro(selectedId());
 		if (!m || building_)
@@ -154,14 +154,14 @@ MacroWindow::MacroWindow(core::Studio &studio, QWidget *parent) : QDialog(parent
 		emit edited();
 	};
 	connect(shortcut_, &QKeySequenceEdit::editingFinished, this, saveShortcut);
-	auto *clearKey = new QPushButton(QStringLiteral("지우기"), editor_);
+	auto *clearKey = new QPushButton(QStringLiteral("Clear"), editor_);
 	connect(clearKey, &QPushButton::clicked, this, [this, saveShortcut]() {
 		shortcut_->clear();
 		saveShortcut();
 	});
 	keyRow->addWidget(shortcut_, 1);
 	keyRow->addWidget(clearKey);
-	form->addRow(QStringLiteral("단축키"), keyRow);
+	form->addRow(QStringLiteral("Shortcut"), keyRow);
 	shortcutNote_ = new QLabel(editor_);
 	shortcutNote_->setObjectName(QStringLiteral("MacroNote"));
 	form->addRow(QString(), shortcutNote_);
@@ -170,7 +170,7 @@ MacroWindow::MacroWindow(core::Studio &studio, QWidget *parent) : QDialog(parent
 	steps_ = new QTableWidget(0, ColCount, editor_);
 	steps_->setObjectName(QStringLiteral("PlaylistTable")); // 플레이리스트 표와 같은 모양
 	steps_->setHorizontalHeaderLabels(
-		{QStringLiteral("#"), QStringLiteral("동작"), QStringLiteral("입력"), QStringLiteral("값")});
+		{QStringLiteral("#"), QStringLiteral("Function"), QStringLiteral("Input"), QStringLiteral("Value")});
 	steps_->horizontalHeader()->setStyleSheet(QStringLiteral(
 		"QHeaderView { background-color: #1c1d25; border: none; }"
 		"QHeaderView::section { background-color: #1c1d25; color: #9ea3b0; border: none;"
@@ -188,7 +188,7 @@ MacroWindow::MacroWindow(core::Studio &studio, QWidget *parent) : QDialog(parent
 
 	// 단계 편집 버튼
 	auto *stepRow = new QHBoxLayout();
-	auto *addStep = new QPushButton(theme::icon(QStringLiteral("plus")), QStringLiteral("단계 추가"), editor_);
+	auto *addStep = new QPushButton(theme::icon(QStringLiteral("plus")), QStringLiteral("Add Step"), editor_);
 	auto *addMenu = new QMenu(addStep);
 	for (const Macros::ActionInfo &ai : Macros::actions()) {
 		const Macros::Action action = ai.action;
@@ -221,7 +221,7 @@ MacroWindow::MacroWindow(core::Studio &studio, QWidget *parent) : QDialog(parent
 			addMenu->addSeparator();
 	}
 	addStep->setMenu(addMenu);
-	auto *removeStep = new QPushButton(theme::icon(QStringLiteral("trash")), QStringLiteral("삭제"), editor_);
+	auto *removeStep = new QPushButton(theme::icon(QStringLiteral("trash")), QStringLiteral("Delete"), editor_);
 	connect(removeStep, &QPushButton::clicked, this, [this]() {
 		const Macros::Macro *m = studio_.macros().macro(selectedId());
 		const int row = steps_->currentRow();
@@ -247,9 +247,9 @@ MacroWindow::MacroWindow(core::Studio &studio, QWidget *parent) : QDialog(parent
 		steps_->selectRow(to);
 		emit edited();
 	};
-	auto *stepUp = new QPushButton(QStringLiteral("▲ 위로"), editor_);
+	auto *stepUp = new QPushButton(QStringLiteral("▲ Up"), editor_);
 	connect(stepUp, &QPushButton::clicked, this, [moveStep]() { moveStep(-1); });
-	auto *stepDown = new QPushButton(QStringLiteral("▼ 아래로"), editor_);
+	auto *stepDown = new QPushButton(QStringLiteral("▼ Down"), editor_);
 	connect(stepDown, &QPushButton::clicked, this, [moveStep]() { moveStep(1); });
 	stepRow->addWidget(addStep);
 	stepRow->addWidget(removeStep);
@@ -270,7 +270,7 @@ MacroWindow::MacroWindow(core::Studio &studio, QWidget *parent) : QDialog(parent
 		else
 			studio_.macros().run(id);
 	});
-	auto *close = new QPushButton(QStringLiteral("닫기"), this);
+	auto *close = new QPushButton(QStringLiteral("Close"), this);
 	connect(close, &QPushButton::clicked, this, &QDialog::hide);
 	runRow->addWidget(run_);
 	runRow->addStretch(1);
@@ -449,7 +449,7 @@ void MacroWindow::rebuildSteps()
 		case Macros::Value::Channel: {
 			auto *channel = new QComboBox(steps_);
 			for (int c = 0; c < core::Overlays::kCount; ++c)
-				channel->addItem(QStringLiteral("오버레이 %1").arg(c + 1), c);
+				channel->addItem(QStringLiteral("Overlay %1").arg(c + 1), c);
 			channel->setCurrentIndex(std::clamp(s.value, 0, core::Overlays::kCount - 1));
 			connect(channel, &QComboBox::currentIndexChanged, this, [edit, r](int c) {
 				edit(r, [c](Macros::Step &st) { st.value = c; }, false);
@@ -462,7 +462,7 @@ void MacroWindow::rebuildSteps()
 			sec->setRange(0.0, 3600.0);
 			sec->setDecimals(1);
 			sec->setButtonSymbols(QAbstractSpinBox::NoButtons);
-			sec->setSuffix(QStringLiteral(" 초"));
+			sec->setSuffix(QStringLiteral(" seconds"));
 			sec->setValue(double(s.value) / 1000.0);
 			connect(sec, &QDoubleSpinBox::valueChanged, this, [edit, r](double v) {
 				const int ms = int(v * 1000.0 + 0.5);
@@ -492,7 +492,7 @@ void MacroWindow::updateRunButton()
 {
 	const int id = selectedId();
 	const bool running = id && studio_.macros().isRunning(id);
-	run_->setText(running ? QStringLiteral("■ 멈춤") : QStringLiteral("▶ 실행"));
+	run_->setText(running ? QStringLiteral("■ Stop") : QStringLiteral("▶ Run"));
 	run_->setProperty("tone", running ? QStringLiteral("live") : QString());
 	run_->style()->unpolish(run_);
 	run_->style()->polish(run_);
@@ -505,12 +505,12 @@ void MacroWindow::checkShortcut()
 	if (m && !m->shortcut.empty()) {
 		const QKeySequence seq = QKeySequence::fromString(QString::fromStdString(m->shortcut), QKeySequence::PortableText);
 		if (isReserved(seq))
-			note = QStringLiteral("이 키는 파일 메뉴가 쓰고 있어 동작하지 않습니다");
+			note = QStringLiteral("This key is used by the File menu and will not work");
 		for (const Macros::Macro &o : studio_.macros().macros())
 			if (o.id != m->id && o.shortcut == m->shortcut)
-				note = QStringLiteral("'%1'과 같은 단축키라 둘 다 동작하지 않습니다").arg(QString::fromStdString(o.name));
+				note = QStringLiteral("Same shortcut as '%1': neither will work").arg(QString::fromStdString(o.name));
 	}
-	shortcutNote_->setText(note.isEmpty() ? QStringLiteral("메인 창에서 누르면 실행됩니다 (글자 입력 칸에 있을 때는 제외)")
+	shortcutNote_->setText(note.isEmpty() ? QStringLiteral("Press in the main window to run (except while typing in a text box)")
 					      : QStringLiteral("⚠ %1").arg(note));
 	shortcutNote_->setProperty("tone", note.isEmpty() ? QString() : QStringLiteral("warn"));
 	shortcutNote_->style()->unpolish(shortcutNote_);

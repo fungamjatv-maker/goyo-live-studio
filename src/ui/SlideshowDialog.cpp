@@ -45,7 +45,7 @@ SlideshowDialog::SlideshowDialog(core::Input *input, QWidget *parent) : QDialog(
 	// ---- 설정 (vMix 순서: Transition 초 · Effect · Duration 밀리초 · Add Black Borders) ----
 	auto *top = new QHBoxLayout;
 	top->setSpacing(6);
-	top->addWidget(new QLabel(QStringLiteral("자동 넘김 간격"), this));
+	top->addWidget(new QLabel(QStringLiteral("Auto Play Interval"), this));
 	interval_ = new QDoubleSpinBox(this);
 	interval_->setRange(0.5, 3600.0);
 	interval_->setDecimals(1);
@@ -53,11 +53,11 @@ SlideshowDialog::SlideshowDialog(core::Input *input, QWidget *parent) : QDialog(
 	interval_->setKeyboardTracking(false);
 	interval_->setMinimumWidth(80);
 	top->addWidget(interval_);
-	top->addWidget(new QLabel(QStringLiteral("초"), this));
+	top->addWidget(new QLabel(QStringLiteral("seconds"), this));
 	top->addSpacing(14);
-	top->addWidget(new QLabel(QStringLiteral("효과"), this));
+	top->addWidget(new QLabel(QStringLiteral("Transition"), this));
 	effect_ = new QComboBox(this);
-	effect_->addItem(QStringLiteral("없음 (Cut)"), QStringLiteral("cut"));
+	effect_->addItem(QStringLiteral("None (Cut)"), QStringLiteral("cut"));
 	effect_->addItem(QStringLiteral("Fade"), QStringLiteral("fade"));
 	effect_->addItem(QStringLiteral("Slide"), QStringLiteral("slide"));
 	effect_->addItem(QStringLiteral("Wipe"), QStringLiteral("wipe"));
@@ -65,7 +65,7 @@ SlideshowDialog::SlideshowDialog(core::Input *input, QWidget *parent) : QDialog(
 	effect_->setMinimumWidth(110);
 	top->addWidget(effect_);
 	top->addSpacing(14);
-	top->addWidget(new QLabel(QStringLiteral("효과 시간"), this));
+	top->addWidget(new QLabel(QStringLiteral("Transition Duration"), this));
 	duration_ = new QSpinBox(this);
 	duration_->setRange(0, 10000);
 	duration_->setSingleStep(100);
@@ -73,7 +73,7 @@ SlideshowDialog::SlideshowDialog(core::Input *input, QWidget *parent) : QDialog(
 	duration_->setKeyboardTracking(false);
 	duration_->setMinimumWidth(80);
 	top->addWidget(duration_);
-	top->addWidget(new QLabel(QStringLiteral("밀리초"), this));
+	top->addWidget(new QLabel(QStringLiteral("milliseconds"), this));
 	top->addStretch(1);
 	root->addLayout(top);
 
@@ -81,7 +81,7 @@ SlideshowDialog::SlideshowDialog(core::Input *input, QWidget *parent) : QDialog(
 	top->setSpacing(6);
 	// 발표만: 사진은 한 장씩 비율이 달라 늘 원래대로 보여 준다
 	if (input->kind() == core::Input::Kind::PowerPoint) {
-		top->addWidget(new QLabel(QStringLiteral("화면 비율"), this));
+		top->addWidget(new QLabel(QStringLiteral("Aspect Ratio"), this));
 		aspect_ = new QComboBox(this);
 		aspect_->setObjectName(QStringLiteral("SlideAspect"));
 		aspect_->addItem(QStringLiteral("16:9"), QStringLiteral("16:9"));
@@ -99,13 +99,13 @@ SlideshowDialog::SlideshowDialog(core::Input *input, QWidget *parent) : QDialog(
 			});
 		});
 	}
-	borders_ = new QCheckBox(QStringLiteral("검은 여백 넣기"), this);
-	borders_->setToolTip(QStringLiteral("남는 곳을 검정으로 채웁니다. 끄면 투명합니다"));
+	borders_ = new QCheckBox(QStringLiteral("Black Borders"), this);
+	borders_->setToolTip(QStringLiteral("Fills the remaining area with black. Off = transparent"));
 	borders_->setChecked(obs_data_get_bool(s, "black_borders"));
 	top->addWidget(borders_);
 	top->addSpacing(14);
-	loop_ = new QCheckBox(QStringLiteral("반복"), this);
-	loop_->setToolTip(QStringLiteral("마지막 장 다음에 첫 장으로 돌아갑니다"));
+	loop_ = new QCheckBox(QStringLiteral("Loop"), this);
+	loop_->setToolTip(QStringLiteral("Returns to the first slide after the last"));
 	loop_->setChecked(input->isLooping());
 	top->addWidget(loop_);
 	top->addStretch(1);
@@ -124,21 +124,21 @@ SlideshowDialog::SlideshowDialog(core::Input *input, QWidget *parent) : QDialog(
 		connect(b, &QPushButton::clicked, this, [this]() { setFocus(); }); // 숫자 칸에서 빠져나오기
 		return b;
 	};
-	auto *first = button(QStringLiteral("처음으로"), QStringLiteral("첫 슬라이드로"));
-	auto *previous = button(QStringLiteral("◀  이전"), QStringLiteral("이전 슬라이드"));
+	auto *first = button(QStringLiteral("First"), QStringLiteral("First slide"));
+	auto *previous = button(QStringLiteral("◀  Previous"), QStringLiteral("Previous Picture"));
 	count_ = new QLabel(this);
 	count_->setObjectName(QStringLiteral("SlideCount"));
 	count_->setAlignment(Qt::AlignCenter);
 	count_->setMinimumWidth(130);
 	nav->addWidget(count_);
-	auto *next = button(QStringLiteral("다음  ▶"), QStringLiteral("다음 슬라이드 (Space · Enter)"));
+	auto *next = button(QStringLiteral("Next  ▶"), QStringLiteral("Next slide (Space or Enter)"));
 	nav->addSpacing(16);
-	auto_ = button(QString(), QStringLiteral("위의 간격마다 저절로 다음 장으로 넘깁니다"));
+	auto_ = button(QString(), QStringLiteral("Advances automatically at the interval above"));
 	auto_->setObjectName(QStringLiteral("SlideAuto"));
 	auto_->setCheckable(true);
 	auto_->setMinimumWidth(150);
 	nav->addStretch(1);
-	auto *hint = new QLabel(QStringLiteral("Space · Enter: 다음 슬라이드"), this);
+	auto *hint = new QLabel(QStringLiteral("Space or Enter: next slide"), this);
 	hint->setEnabled(false);
 	nav->addWidget(hint);
 	root->addLayout(nav);
@@ -217,14 +217,14 @@ void SlideshowDialog::tick()
 		rebuildGrid();
 	}
 	const int n = int(files_.size()), index = input_->slideIndex();
-	count_->setText(n > 0 ? QStringLiteral("%1 / %2").arg(index + 1).arg(n) : QStringLiteral("없음"));
+	count_->setText(n > 0 ? QStringLiteral("%1 / %2").arg(index + 1).arg(n) : QStringLiteral("None"));
 	if (index < grid_->count() && grid_->currentRow() != index) {
 		grid_->setCurrentRow(index);
 		grid_->scrollToItem(grid_->item(index));
 	}
 	const bool on = input_->isSlideAuto();
 	auto_->setChecked(on);
-	auto_->setText(on ? QStringLiteral("■  자동 넘김 멈추기") : QStringLiteral("▶  자동 넘김 시작"));
+	auto_->setText(on ? QStringLiteral("■  Stop Auto Play") : QStringLiteral("▶  Start Auto Play"));
 	const QSignalBlocker block(loop_);
 	loop_->setChecked(input_->isLooping()); // 타일의 Loop 단추로도 바뀐다
 }

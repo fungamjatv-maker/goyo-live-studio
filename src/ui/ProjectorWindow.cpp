@@ -46,8 +46,8 @@ QString ProjectorWindow::screenLabel(QScreen *screen)
 
 void ProjectorWindow::updateTitle()
 {
-	const QString what = kind_ == Kind::Program ? QStringLiteral("프로그램") : QStringLiteral("프리뷰");
-	setWindowTitle(QStringLiteral("외부 출력 – %1").arg(what));
+	const QString what = kind_ == Kind::Program ? QStringLiteral("Output") : QStringLiteral("Preview");
+	setWindowTitle(QStringLiteral("External - %1").arg(what));
 }
 
 void ProjectorWindow::setInput(core::Input *input)
@@ -91,16 +91,16 @@ void ProjectorWindow::keyPressEvent(QKeyEvent *event)
 void ProjectorWindow::contextMenuEvent(QContextMenuEvent *event)
 {
 	QMenu menu(this);
-	QMenu *screens = menu.addMenu(QStringLiteral("전체화면 출력"));
+	QMenu *screens = menu.addMenu(QStringLiteral("Fullscreen"));
 	for (QScreen *s : QGuiApplication::screens()) {
 		QAction *a = screens->addAction(screenLabel(s), this, [this, s]() { showOnScreen(s); });
 		a->setCheckable(true);
 		a->setChecked(s == screen_);
 	}
-	QAction *windowed = menu.addAction(QStringLiteral("창으로 보기"), this, &ProjectorWindow::showWindowed);
+	QAction *windowed = menu.addAction(QStringLiteral("Show in Window"), this, &ProjectorWindow::showWindowed);
 	windowed->setEnabled(screen_ != nullptr);
 	menu.addSeparator();
-	menu.addAction(QStringLiteral("닫기"), this, &QWidget::close);
+	menu.addAction(QStringLiteral("Close"), this, &QWidget::close);
 	unsetCursor();
 	menu.exec(event->globalPos());
 	if (screen_)

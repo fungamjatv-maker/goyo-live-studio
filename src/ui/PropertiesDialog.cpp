@@ -62,7 +62,7 @@ void styleColorButton(QPushButton *b, const QColor &c)
 QString fontLabel(obs_data_t *font)
 {
 	if (!font)
-		return QStringLiteral("(글꼴 없음)");
+		return QStringLiteral("(no font)");
 	return QStringLiteral("%1 %2 · %3")
 		.arg(qs(obs_data_get_string(font, "face")), qs(obs_data_get_string(font, "style")))
 		.arg(obs_data_get_int(font, "size"));
@@ -78,11 +78,11 @@ struct PropertyOverride {
 constexpr PropertyOverride kOverrides[] = {
 	// 웹 브라우저: 페이지가 방송 프로그램을 조작하는 권한(obsstudio 자바스크립트)은 이 앱에 없으므로 숨김
 	{"browser_source", "webpage_control_level", nullptr},
-	{"browser_source", "reroute_audio", "소리를 오디오 믹서로 보내기 (끄면 컴퓨터 스피커로 바로 나감)"},
-	{"browser_source", "shutdown", "화면에 없으면 페이지 닫기 (다시 올리면 처음부터 로딩)"},
-	{"browser_source", "restart_when_active", "프로그램에 올라갈 때마다 새로고침"},
-	{"browser_source", "fps_custom", "프레임 레이트 직접 정하기"},
-	{"browser_source", "refreshnocache", "페이지 새로고침 (캐시 무시)"},
+	{"browser_source", "reroute_audio", "Send audio to the Audio Mixer (off = directly to the speakers)"},
+	{"browser_source", "shutdown", "Close the page when not visible (reloads when shown again)"},
+	{"browser_source", "restart_when_active", "Reload every time it goes to Output"},
+	{"browser_source", "fps_custom", "Custom Frame Rate"},
+	{"browser_source", "refreshnocache", "Reload Page (ignore cache)"},
 };
 
 const PropertyOverride *overrideFor(const char *sourceId, const char *name)
@@ -117,7 +117,7 @@ PropertiesDialog::PropertiesDialog(core::Studio &studio, core::Input *input, QWi
 	  input_(input),
 	  settings_(input->settings())
 {
-	setWindowTitle(QStringLiteral("입력 설정 · %1").arg(QString::fromStdString(input->name())));
+	setWindowTitle(QStringLiteral("Input Settings - %1").arg(QString::fromStdString(input->name())));
 	sourceId_ = obs_source_get_id(input->content());
 	resize(560, 620);
 
@@ -128,8 +128,8 @@ PropertiesDialog::PropertiesDialog(core::Studio &studio, core::Input *input, QWi
 
 	auto *head = new QFormLayout();
 	name_ = new QLineEdit(QString::fromStdString(input->name()), this);
-	head->addRow(QStringLiteral("이름"), name_);
-	head->addRow(QStringLiteral("번호"), new QLabel(QString::number(input->number()), this));
+	head->addRow(QStringLiteral("Name"), name_);
+	head->addRow(QStringLiteral("Number"), new QLabel(QString::number(input->number()), this));
 	layout->addLayout(head);
 
 	scroll_ = new QScrollArea(this);
@@ -139,8 +139,8 @@ PropertiesDialog::PropertiesDialog(core::Studio &studio, core::Input *input, QWi
 	layout->addWidget(scroll_, 1);
 
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-	buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("확인"));
-	buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("취소"));
+	buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("OK"));
+	buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("Cancel"));
 	connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 	layout->addWidget(buttons);
@@ -192,7 +192,7 @@ void PropertiesDialog::rebuild()
 	if (props_)
 		addProperties(props_, form);
 	else
-		form->addRow(new QLabel(QStringLiteral("설정할 항목이 없습니다."), page));
+		form->addRow(new QLabel(QStringLiteral("There is nothing to set."), page));
 	scroll_->setWidget(page); // 이전 페이지는 QScrollArea가 지운다
 }
 
@@ -314,7 +314,7 @@ QWidget *PropertiesDialog::createEditor(obs_property_t *p)
 		auto *l = new QHBoxLayout(box);
 		l->setContentsMargins(0, 0, 0, 0);
 		auto *edit = new QLineEdit(qs(obs_data_get_string(settings_, name)), box);
-		auto *browse = new QPushButton(QStringLiteral("찾아보기"), box);
+		auto *browse = new QPushButton(QStringLiteral("Browse"), box);
 		l->addWidget(edit, 1);
 		l->addWidget(browse);
 		connect(edit, &QLineEdit::editingFinished, this, [this, p, name, edit]() {
@@ -501,7 +501,7 @@ QWidget *PropertiesDialog::createEditor(obs_property_t *p)
 	case OBS_PROPERTY_EDITABLE_LIST:
 	case OBS_PROPERTY_FRAME_RATE:
 	default: {
-		auto *w = new QLabel(QStringLiteral("(이 항목은 아직 편집할 수 없습니다)"));
+		auto *w = new QLabel(QStringLiteral("(this item cannot be edited yet)"));
 		w->setStyleSheet(QStringLiteral("color:#646a78;"));
 		return w;
 	}

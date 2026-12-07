@@ -55,19 +55,19 @@ TopBar::TopBar(QWidget *parent) : QWidget(parent)
 	project_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	project_->setLayoutDirection(Qt::RightToLeft); // 화살표를 글자 오른쪽에
 	project_->setPopupMode(QToolButton::InstantPopup);
-	project_->setToolTip(QStringLiteral("최근 프로젝트"));
+	project_->setToolTip(QStringLiteral("Recent"));
 	projectMenu_ = new QMenu(project_);
 	project_->setMenu(projectMenu_);
 	l->addWidget(project_);
-	setProjectName(QStringLiteral("새 프로젝트"), false);
+	setProjectName(QStringLiteral("New Preset"), false);
 	setRecentProjects({});
 	l->addSpacing(8);
 
 	// ---- 파일 버튼 (vMix: New / Open / Save / Save As) ----
-	auto *newBtn = fileButton(QString(), QStringLiteral("새로 만들기"), this);
-	auto *openBtn = fileButton(QString(), QStringLiteral("열기"), this);
-	auto *saveBtn = fileButton(QString(), QStringLiteral("저장"), this);
-	auto *saveAsBtn = fileButton(QString(), QStringLiteral("다른 이름으로"), this);
+	auto *newBtn = fileButton(QString(), QStringLiteral("New"), this);
+	auto *openBtn = fileButton(QString(), QStringLiteral("Open"), this);
+	auto *saveBtn = fileButton(QString(), QStringLiteral("Save"), this);
+	auto *saveAsBtn = fileButton(QString(), QStringLiteral("Save As"), this);
 	for (QPushButton *b : {newBtn, openBtn, saveBtn, saveAsBtn}) {
 		b->setFocusPolicy(Qt::NoFocus);
 		l->addWidget(b);
@@ -92,16 +92,16 @@ TopBar::TopBar(QWidget *parent) : QWidget(parent)
 		l->addWidget(b);
 		return b;
 	};
-	menuButton(QStringLiteral("전체화면  ▾"), QStringLiteral("프로그램·프리뷰 화면을 모니터에 띄우기"), fullscreenMenu_);
-	settingsButton_ = menuButton(QStringLiteral("설정  ▾"), QStringLiteral("설정"), settingsMenu_);
-	menuButton(QStringLiteral("?"), QStringLiteral("도움말"), helpMenu_);
+	menuButton(QStringLiteral("Fullscreen  ▾"), QStringLiteral("Show the Output or Preview on a display"), fullscreenMenu_);
+	settingsButton_ = menuButton(QStringLiteral("Settings  ▾"), QStringLiteral("Settings"), settingsMenu_);
+	menuButton(QStringLiteral("?"), QStringLiteral("Help"), helpMenu_);
 
 	// ---- 창 제어 ----
 #ifndef Q_OS_MACOS
 	// macOS는 시스템 제목 표시줄(신호등 버튼)을 그대로 쓴다. 다른 OS는 프레임 없는 창용 버튼
 	l->addSpacing(12);
 	const std::pair<const char *, const char *> controls[] = {
-		{"minimize", "최소화"}, {"maximize", "최대화"}, {"close", "닫기"}};
+		{"minimize", "Minimise"}, {"maximize", "Maximise"}, {"close", "Close"}};
 	for (const auto &[iconName, tip] : controls) {
 		auto *b = new QPushButton(theme::icon(QString::fromLatin1(iconName)), QString(), this);
 		b->setProperty("role", "window");
@@ -131,7 +131,7 @@ void TopBar::setRecentProjects(const QStringList &paths)
 {
 	projectMenu_->clear();
 	if (paths.isEmpty()) {
-		projectMenu_->addAction(QStringLiteral("최근 프로젝트 없음"))->setEnabled(false);
+		projectMenu_->addAction(QStringLiteral("No recent presets"))->setEnabled(false);
 		return;
 	}
 	for (const QString &path : paths) {
@@ -153,9 +153,9 @@ void TopBar::mousePressEvent(QMouseEvent *event)
 void TopBar::setUpdateBadge(const QString &version)
 {
 	// 새 버전이 있으면 "설정 ●" (초록 점) + 툴팁
-	settingsButton_->setText(version.isEmpty() ? QStringLiteral("설정  ▾") : QStringLiteral("설정 ●  ▾"));
-	settingsButton_->setToolTip(version.isEmpty() ? QStringLiteral("설정")
-						      : QStringLiteral("설정 · 새 버전 %1이 있습니다 (설정 › 업데이트)").arg(version));
+	settingsButton_->setText(version.isEmpty() ? QStringLiteral("Settings  ▾") : QStringLiteral("Settings ●  ▾"));
+	settingsButton_->setToolTip(version.isEmpty() ? QStringLiteral("Settings")
+						      : QStringLiteral("Settings. Version %1 is available (Settings > Update)").arg(version));
 	settingsButton_->setProperty("update", !version.isEmpty());
 	settingsButton_->style()->unpolish(settingsButton_);
 	settingsButton_->style()->polish(settingsButton_);

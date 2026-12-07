@@ -69,9 +69,9 @@ const std::vector<TemplateDef> &defs()
 		std::vector<TemplateDef> v;
 		// 1) design.png "07 자막 · 로고"의 로워서드: 기울어진 보라 태그 + 흰 띠 + 오른쪽 사선 3줄
 		v.push_back({{"lower_third",
-			      "로워서드 (태그 + 제목)",
-			      "프로그램 이름 태그와 한 줄 제목",
-			      {{"tag", "태그", "GOYO LIVE TALK"}, {"title", "제목", "현장을 연결하는 라이브"}},
+			      "Lower Third (Tag + Headline)",
+			      "Show name tag and a one line headline",
+			      {{"tag", "Tag", "GOYO LIVE TALK"}, {"title", "Headline", "Live from the venue"}},
 			      {kPurple, kWhiteBar, kWhite, kDarkText}},
 			     {box(150, 812, 330, 54, Role::Accent, 16), text(178, 812, 286, 54, "tag", 30, Role::AccentText),
 			      box(120, 866, 780, 86, Role::Bar, 22), text(162, 866, 700, 86, "title", 46, Role::BarText),
@@ -79,31 +79,31 @@ const std::vector<TemplateDef> &defs()
 			      box(962, 866, 18, 86, Role::Accent, 22)}});
 		// 2) 이름·직함: 어두운 띠 + 왼쪽 강조 줄
 		v.push_back({{"name_caption",
-			      "이름·직함",
-			      "출연자 이름과 직함 두 줄",
-			      {{"name", "이름", "홍길동"}, {"role", "직함", "GOYO 스튜디오 진행자"}},
+			      "Name and Description",
+			      "Two lines: name and description",
+			      {{"name", "Name", "Firstname Lastname"}, {"role", "Description", "Description"}},
 			      {kPurple, kDarkBar, kWhite, kWhite}},
 			     {box(120, 838, 12, 124, Role::Accent), box(132, 838, 660, 124, Role::Bar),
 			      text(166, 846, 600, 66, "name", 50, Role::BarText),
 			      text(166, 910, 600, 44, "role", 30, Role::Fixed, false, Align::Left, kSubGray)}});
 		// 3) 하단 공지 띠: 화면 아래 전체 폭
 		v.push_back({{"ticker",
-			      "하단 공지 띠",
-			      "화면 아래 전체 폭의 머리말 + 공지",
-			      {{"label", "머리말", "공지"}, {"text", "내용", "공지 내용을 입력하세요"}},
+			      "Bottom Banner",
+			      "Full width label and message at the bottom",
+			      {{"label", "Label", "NOTICE"}, {"text", "Message", "Enter your message here"}},
 			      {kPurple, kDarkBar, kWhite, kWhite}},
 			     {box(0, 990, 1920, 60, Role::Bar), box(0, 990, 230, 60, Role::Accent),
 			      text(0, 990, 230, 60, "label", 32, Role::AccentText, true, Align::Center),
 			      text(262, 990, 1620, 60, "text", 32, Role::BarText, false)}});
 		// 4) 스코어: 왼쪽 위
 		v.push_back({{"score",
-			      "스코어",
-			      "두 팀 이름·점수와 경기 정보",
-			      {{"team_a", "팀 A", "HOME"},
-			       {"score_a", "점수 A", "0"},
-			       {"team_b", "팀 B", "AWAY"},
-			       {"score_b", "점수 B", "0"},
-			       {"info", "정보", "1Q 10:00"}},
+			      "ScoreBoard",
+			      "Two teams with scores and game information",
+			      {{"team_a", "Team A", "HOME"},
+			       {"score_a", "Score A", "0"},
+			       {"team_b", "Team B", "AWAY"},
+			       {"score_b", "Score B", "0"},
+			       {"info", "Information", "1Q 10:00"}},
 			      {kPurple, kDarkBar, kWhite, kWhite}},
 			     {box(60, 50, 600, 64, Role::Bar), text(80, 50, 190, 64, "team_a", 32, Role::BarText),
 			      box(280, 50, 72, 64, Role::Accent),
@@ -115,9 +115,9 @@ const std::vector<TemplateDef> &defs()
 			      text(60, 114, 600, 40, "info", 24, Role::Fixed, false, Align::Center, kSubGray)}});
 		// 5) 모서리 문구: 오른쪽 위 기울어진 태그
 		v.push_back({{"corner_tag",
-			      "모서리 문구",
-			      "오른쪽 위 작은 태그 (LIVE 등)",
-			      {{"text", "문구", "LIVE"}},
+			      "Corner Bug",
+			      "Small tag in the top right corner (LIVE etc.)",
+			      {{"text", "Text", "LIVE"}},
 			      {kPurple, kDarkBar, kWhite, kWhite}},
 			     {box(1620, 50, 240, 56, Role::Accent, 14),
 			      text(1630, 50, 220, 56, "text", 30, Role::AccentText, true, Align::Center)}});

@@ -239,9 +239,9 @@ QString panText(int v)
 {
 	const int d = v - kPanSteps / 2;
 	if (d == 0)
-		return QStringLiteral("좌우 균형: 가운데 (두 번 누르면 가운데로)");
-	return QStringLiteral("좌우 균형: %1 %2 (두 번 누르면 가운데로)")
-		.arg(d < 0 ? QStringLiteral("왼쪽") : QStringLiteral("오른쪽"))
+		return QStringLiteral("Balance: Centre (double click to centre)");
+	return QStringLiteral("Balance: %1 %2 (double click to centre)")
+		.arg(d < 0 ? QStringLiteral("Left") : QStringLiteral("Right"))
 		.arg(std::abs(d) * 2);
 }
 
@@ -338,13 +338,13 @@ public:
 		body->setSpacing(4);
 		auto *col = new QVBoxLayout();
 		col->setSpacing(3);
-		auto *gear = squareButton(QString(), QStringLiteral("gear"), "stripTool", QStringLiteral("입력 설정"), this);
-		solo_ = squareButton(QStringLiteral("S"), QString(), "stripSolo", QStringLiteral("솔로: 헤드폰에서 이 채널만 듣기"),
+		auto *gear = squareButton(QString(), QStringLiteral("gear"), "stripTool", QStringLiteral("Input Settings"), this);
+		solo_ = squareButton(QStringLiteral("S"), QString(), "stripSolo", QStringLiteral("Solo: hear only this channel in the headphones"),
 				     this);
 		afv_ = squareButton(QStringLiteral("⇄"), QString(), "stripAfv",
-				    QStringLiteral("AFV (Audio Follow Video): 프로그램·오버레이에 올라가 있을 때만 소리 내기"), this);
+				    QStringLiteral("Automatically mix audio: sound is on only while the input is in the Output or an Overlay"), this);
 		audio_ = squareButton(QString(), QStringLiteral("speaker"), "stripAudio",
-				      QStringLiteral("소리 켜기/끄기 (초록 = 켜짐)"), this);
+				      QStringLiteral("Audio On / Off (green = on)"), this);
 		for (QToolButton *b : {solo_, afv_, audio_})
 			b->setCheckable(true);
 		for (QToolButton *b : {gear, solo_, afv_, audio_})
@@ -393,9 +393,9 @@ public:
 			const char *text;
 			const char *tip;
 		} buses[] = {
-			{core::Input::BusMaster, "M", "MASTER로 보내기 (트랙 1)"},
-			{core::Input::BusA, "A", "BUS A로 보내기 (트랙 2)"},
-			{core::Input::BusB, "B", "BUS B로 보내기 (트랙 3)"},
+			{core::Input::BusMaster, "M", "Send to Master (track 1)"},
+			{core::Input::BusA, "A", "Send to Bus A (track 2)"},
+			{core::Input::BusB, "B", "Send to Bus B (track 3)"},
 		};
 		for (int i = 0; i < 3; ++i) {
 			auto *b = stripButton(QString::fromLatin1(buses[i].text), "stripBus", QString::fromUtf8(buses[i].tip),
@@ -414,7 +414,7 @@ public:
 			studio_.setInputBalance(input_, float(v) / kPanSteps);
 		});
 		// vMix처럼 톱니 단추는 이 입력의 오디오 설정 창을 연다 (D-055)
-		gear->setToolTip(QStringLiteral("오디오 설정 (채널 · 게인 · L·R · 버스 · 지연)"));
+		gear->setToolTip(QStringLiteral("Audio Settings"));
 		connect(gear, &QToolButton::clicked, this, [panel, input]() { emit panel->inputAudioRequested(input); });
 		connect(afv_, &QToolButton::toggled, this, [this](bool on) { studio_.setInputAfv(input_, on); });
 		connect(audio_, &QToolButton::toggled, this, [this](bool on) { studio_.setInputMuted(input_, !on); });
@@ -430,13 +430,13 @@ public:
 	{
 		switch (m) {
 		case core::ChannelMode::MonoLeft:
-			return QStringLiteral("왼쪽만 (모노)");
+			return QStringLiteral("Left only (Mono)");
 		case core::ChannelMode::MonoRight:
-			return QStringLiteral("오른쪽만 (모노)");
+			return QStringLiteral("Right only (Mono)");
 		case core::ChannelMode::SeparateMono:
-			return QStringLiteral("좌우 따로 조정");
+			return QStringLiteral("Separate Left and Right");
 		default:
-			return QStringLiteral("스테레오");
+			return QStringLiteral("Stereo");
 		}
 	}
 
@@ -446,7 +446,7 @@ public:
 	{
 		const QString full = QStringLiteral("%1  %2").arg(input_->number()).arg(QString::fromStdString(input_->name()));
 		name_->setText(name_->fontMetrics().elidedText(full, Qt::ElideRight, kStripWidth - 8));
-		name_->setToolTip(QStringLiteral("%1\n오디오 채널: %2").arg(full, modeText(input_->channelMode())));
+		name_->setToolTip(QStringLiteral("%1\nChannel: %2").arg(full, modeText(input_->channelMode())));
 
 		const core::ChannelMode mode = input_->channelMode();
 		const bool separate = mode == core::ChannelMode::SeparateMono;
@@ -454,17 +454,17 @@ public:
 			stereoBlock_->setHidden(separate);
 		if (separateBlock_->isHidden() == separate)
 			separateBlock_->setHidden(!separate);
-		static const char *chName[2] = {"L (왼쪽 마이크)", "R (오른쪽 마이크)"};
+		static const char *chName[2] = {"L (left microphone)", "R (right microphone)"};
 		for (int c = 0; c < 2; ++c) {
 			const QSignalBlocker bc(chFader_[c]);
 			chFader_[c]->setValue(scale_.sliderFromMul(input_->channelGain(c)));
 			chFader_[c]->setToolTip(
-				QStringLiteral("%1 볼륨 %2").arg(QString::fromUtf8(chName[c]), dbText(input_->channelGain(c))));
+				QStringLiteral("%1 Volume %2").arg(QString::fromUtf8(chName[c]), dbText(input_->channelGain(c))));
 		}
 
 		const QSignalBlocker b1(fader_), b2(afv_), b3(audio_), b4(solo_), b5(pan_);
 		fader_->setValue(scale_.sliderFromMul(input_->volume()));
-		fader_->setToolTip(QStringLiteral("볼륨 %1").arg(dbText(input_->volume())));
+		fader_->setToolTip(QStringLiteral("Volume %1").arg(dbText(input_->volume())));
 		pan_->setValue(int(std::lround(input_->balance() * kPanSteps)));
 		pan_->setToolTip(panText(pan_->value()));
 		afv_->setChecked(input_->isAfv());
@@ -540,7 +540,7 @@ public:
 		name->setProperty("master", bus == 0);
 		name->setAlignment(Qt::AlignCenter);
 		name->setFixedHeight(18);
-		name->setToolTip(QStringLiteral("녹화·송출에서 오디오 트랙 %1로 나갑니다").arg(bus + 1));
+		name->setToolTip(QStringLiteral("Recorded and streamed on audio track %1").arg(bus + 1));
 		l->addWidget(name);
 		l->addSpacing(kPanRowHeight); // 입력 스트립의 좌우 균형 줄 자리 (페이더 높이 맞춤)
 
@@ -583,7 +583,7 @@ public:
 		if (!column_)
 			return;
 		mute_ = squareButton(QString(), QStringLiteral("speaker"), "stripAudio",
-				     QStringLiteral("MASTER 소리 켜기/끄기 (초록 = 켜짐)\nBUS A·B에는 걸리지 않습니다. 헤드폰도 함께 조용해집니다"), this);
+				     QStringLiteral("Master Audio On / Off (green = on)\nBuses A and B are not affected. Headphones are muted too"), this);
 		mute_->setCheckable(true);
 		connect(mute_, &QToolButton::toggled, this, [this](bool on) { studio_.setMasterMuted(!on); });
 		column_->addWidget(mute_);
@@ -606,8 +606,8 @@ public:
 			mute_->setIcon(theme::icon(muted ? QStringLiteral("speaker-mute") : QStringLiteral("speaker"),
 						   QColor(0xf0, 0xf0, 0xf0)));
 		}
-		fader_->setToolTip(master ? QStringLiteral("마스터 볼륨 %1 (MASTER로 나가는 모든 입력에 곱해짐)").arg(dbText(mul))
-					  : QStringLiteral("%1 볼륨 %2 (이 버스로 보내는 모든 입력에 곱해짐, 마스터와 따로)")
+		fader_->setToolTip(master ? QStringLiteral("Master Volume %1 (applies to every input sent to Master)").arg(dbText(mul))
+					  : QStringLiteral("%1 Volume %2 (applies to every input sent to this bus, independent of Master)")
 						    .arg(bus_ == 1 ? QStringLiteral("BUS A") : QStringLiteral("BUS B"), dbText(mul)));
 	}
 
@@ -654,14 +654,14 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	pin_->setIconSize(QSize(13, 13));
 	pin_->setFocusPolicy(Qt::NoFocus);
 	pin_->setCheckable(true);
-	pin_->setToolTip(QStringLiteral("오디오 믹서를 따로 떼어 낸 창으로"));
+	pin_->setToolTip(QStringLiteral("Pop out the Audio Mixer"));
 	// 클릭·접근성 토글 모두 받도록 toggled (setDetached는 신호를 막고 표시만 바꿈)
 	connect(pin_, &QToolButton::toggled, this, [this](bool on) { emit detachRequested(on); });
 	tabs->addWidget(pin_);
 	tabs->addStretch(1);
 	auto *tabGroup = new QButtonGroup(this);
 	tabGroup->setExclusive(true);
-	const std::pair<const char *, const char *> tabItems[] = {{"오디오 믹서", "speaker"}, {"송출 채널", "broadcast"}};
+	const std::pair<const char *, const char *> tabItems[] = {{"Audio Mixer", "speaker"}, {"Streaming", "broadcast"}};
 	for (int i = 0; i < 2; ++i) {
 		auto *t = new QPushButton(theme::icon(QString::fromLatin1(tabItems[i].second), QColor(0xe8, 0xe8, 0xe8)),
 					  QString::fromUtf8(tabItems[i].first), tabBar);
@@ -691,17 +691,17 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	mixer->setContentsMargins(6, 6, 6, 6);
 	mixer->setSpacing(4);
 
-	mixer->addWidget(new SideLabel(QStringLiteral("출력"), mixerPage));
+	mixer->addWidget(new SideLabel(QStringLiteral("Outputs"), mixerPage));
 	for (int i = 0; i < 3; ++i) {
 		buses_[i] = new BusStrip(studio_, i, mixerPage);
 		mixer->addWidget(buses_[i]);
 	}
-	auto *audioGear = squareButton(QString(), QStringLiteral("gear"), "stripTool", QStringLiteral("오디오 설정"), buses_[0]);
+	auto *audioGear = squareButton(QString(), QStringLiteral("gear"), "stripTool", QStringLiteral("Audio Settings"), buses_[0]);
 	connect(audioGear, &QToolButton::clicked, this,
 		[this, audioGear]() { emit audioSettingsRequested(audioGear->mapToGlobal(QPoint(0, audioGear->height()))); });
 	buses_[0]->addColumnButton(audioGear);
 	buses_[0]->addColumnSpacing(10);
-	auto *info = squareButton(QStringLiteral("i"), QString(), "stripTool", QStringLiteral("오디오 상태 보기"), buses_[0]);
+	auto *info = squareButton(QStringLiteral("i"), QString(), "stripTool", QStringLiteral("Audio Status"), buses_[0]);
 	info->setObjectName(QStringLiteral("AudioInfo"));
 	connect(info, &QToolButton::clicked, this,
 		[this, info]() { showAudioInfo(info->mapToGlobal(QPoint(info->width() + 4, 0))); });
@@ -737,7 +737,7 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	}
 
 	mixer->addSpacing(4);
-	mixer->addWidget(new SideLabel(QStringLiteral("입력"), mixerPage));
+	mixer->addWidget(new SideLabel(QStringLiteral("Input"), mixerPage));
 	scroll_ = new QScrollArea(mixerPage);
 	scroll_->setObjectName(QStringLiteral("MixerScroll"));
 	scroll_->setFrameShape(QFrame::NoFrame);
@@ -751,7 +751,7 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	stripLayout_->setAlignment(Qt::AlignLeft);
 	scroll_->setWidget(strips_);
 	mixer->addWidget(scroll_, 1);
-	emptyHint_ = new QLabel(QStringLiteral("오디오가 있는 입력이 없습니다\n마이크·미디어 입력을 추가하면\n여기에 채널이 생깁니다"),
+	emptyHint_ = new QLabel(QStringLiteral("No inputs with audio\nAdd an audio or video input\nto see it here"),
 				scroll_->viewport());
 	emptyHint_->setObjectName(QStringLiteral("InputEmptyHint"));
 	emptyHint_->setAlignment(Qt::AlignCenter);
@@ -871,8 +871,8 @@ void AudioMixerPanel::setDetached(bool detached)
 		const QSignalBlocker block(pin_);
 		pin_->setChecked(detached);
 	}
-	pin_->setToolTip(detached ? QStringLiteral("오디오 믹서를 메인 창으로 되돌리기")
-				  : QStringLiteral("오디오 믹서를 따로 떼어 낸 창으로"));
+	pin_->setToolTip(detached ? QStringLiteral("Return the Audio Mixer to the main window")
+				  : QStringLiteral("Pop out the Audio Mixer"));
 	if (detached) {
 		setMinimumWidth(300);
 		setMaximumWidth(QWIDGETSIZE_MAX);
@@ -943,31 +943,31 @@ QString AudioMixerPanel::audioInfoText()
 	const bool hp = !audio.monitoringDeviceId().empty();
 	QString speakers = QStringLiteral("-");
 	if (ok)
-		speakers = oai.speakers == SPEAKERS_MONO ? QStringLiteral("모노")
-			   : oai.speakers == SPEAKERS_STEREO ? QStringLiteral("스테레오")
-							     : QStringLiteral("%1채널").arg(int(oai.speakers));
+		speakers = oai.speakers == SPEAKERS_MONO ? QStringLiteral("Mono")
+			   : oai.speakers == SPEAKERS_STEREO ? QStringLiteral("Stereo")
+							     : QStringLiteral("%1 Channels").arg(int(oai.speakers));
 	const QString row = QStringLiteral("<tr><td style='color:#9a9a9a; padding-right:12px'>%1</td><td>%2</td></tr>");
-	QString html = QStringLiteral("<b>오디오 상태</b><table style='margin-top:6px'>");
-	html += row.arg(QStringLiteral("샘플레이트"), ok ? QStringLiteral("%1 Hz").arg(oai.samples_per_sec) : QStringLiteral("-"));
-	html += row.arg(QStringLiteral("채널"), speakers);
+	QString html = QStringLiteral("<b>Audio Status</b><table style='margin-top:6px'>");
+	html += row.arg(QStringLiteral("Sample Rate"), ok ? QStringLiteral("%1 Hz").arg(oai.samples_per_sec) : QStringLiteral("-"));
+	html += row.arg(QStringLiteral("Channel"), speakers);
 	html += row.arg(QStringLiteral("MASTER"),
-			audio.isMasterMuted() ? QStringLiteral("<span style='color:#ff6a5e'>꺼짐</span>")
+			audio.isMasterMuted() ? QStringLiteral("<span style='color:#ff6a5e'>Off</span>")
 					      : dbText(audio.masterVolume()));
 	html += row.arg(QStringLiteral("BUS A · B"),
 			QStringLiteral("%1 · %2").arg(dbText(audio.busVolume(1)), dbText(audio.busVolume(2))));
 	for (int bus = 1; bus <= 2; ++bus) {
 		const auto &out = audio.busOutput(bus);
-		html += row.arg(QStringLiteral("%1 장치").arg(busLabel(bus)),
-				out.deviceId().empty() ? QStringLiteral("내보내지 않음")
+		html += row.arg(QStringLiteral("%1 Device").arg(busLabel(bus)),
+				out.deviceId().empty() ? QStringLiteral("None")
 						       : QString::fromStdString(out.deviceName()).toHtmlEscaped());
 	}
-	html += row.arg(QStringLiteral("싱크 보정"), QStringLiteral("%1 ms").arg(audio.syncOffsetMs()));
-	html += row.arg(QStringLiteral("헤드폰"), hp ? headphoneName_.toHtmlEscaped() : QStringLiteral("사용 안 함"));
+	html += row.arg(QStringLiteral("Audio Delay"), QStringLiteral("%1 ms").arg(audio.syncOffsetMs()));
+	html += row.arg(QStringLiteral("Headphones"), hp ? headphoneName_.toHtmlEscaped() : QStringLiteral("Disabled"));
 	if (hp)
-		html += row.arg(QStringLiteral("헤드폰 볼륨"), dbText(audio.headphoneVolume()));
-	html += row.arg(QStringLiteral("오디오 입력"), QStringLiteral("%1개 (꺼짐 %2)").arg(count).arg(muted));
-	html += row.arg(QStringLiteral("솔로"), solo.isEmpty() ? QStringLiteral("없음") : solo.join(QStringLiteral(", ")).toHtmlEscaped());
-	html += row.arg(QStringLiteral("트랙"), QStringLiteral("MASTER 1 · BUS A 2 · BUS B 3"));
+		html += row.arg(QStringLiteral("Headphones Volume"), dbText(audio.headphoneVolume()));
+	html += row.arg(QStringLiteral("Audio Input"), QStringLiteral("%1 (%2 off)").arg(count).arg(muted));
+	html += row.arg(QStringLiteral("Solo"), solo.isEmpty() ? QStringLiteral("None") : solo.join(QStringLiteral(", ")).toHtmlEscaped());
+	html += row.arg(QStringLiteral("Track"), QStringLiteral("MASTER 1 · BUS A 2 · BUS B 3"));
 	html += QStringLiteral("</table>");
 	return html;
 }
@@ -995,7 +995,7 @@ void AudioMixerPanel::fillHeadphonesMenu(QMenu *menu)
 {
 	menu->clear();
 	const QString current = QString::fromStdString(studio_.audio().monitoringDeviceId());
-	QAction *off = menu->addAction(QStringLiteral("사용 안 함"));
+	QAction *off = menu->addAction(QStringLiteral("Disabled"));
 	off->setCheckable(true);
 	off->setChecked(current.isEmpty());
 	connect(off, &QAction::triggered, this, [this]() { setHeadphones(QString(), QString(), true); });
@@ -1017,7 +1017,7 @@ void AudioMixerPanel::setHeadphones(const QString &name, const QString &id, bool
 	if (!ok) {
 		blog(LOG_WARNING, "[audio] 헤드폰 장치: %s", error.c_str());
 		if (interactive)
-			QMessageBox::warning(this, QStringLiteral("헤드폰 장치"), QString::fromStdString(error));
+			QMessageBox::warning(this, QStringLiteral("Headphones Device"), QString::fromStdString(error));
 	}
 	headphoneName_ = ok ? name : QString();
 	updateHeadphonesButton();
@@ -1032,17 +1032,17 @@ void AudioMixerPanel::updateHeadphoneKnob()
 {
 	const bool on = !studio_.audio().monitoringDeviceId().empty();
 	hpKnob_->setEnabled(on);
-	hpKnob_->setToolTip(on ? QStringLiteral("헤드폰 볼륨 %1 (헤드폰으로 나가는 소리에만, 녹화·송출·다른 프로그램과 무관)")
+	hpKnob_->setToolTip(on ? QStringLiteral("Headphones Volume %1 (headphones only, recording and streaming are not affected)")
 				       .arg(dbText(studio_.audio().headphoneVolume()))
-			       : QStringLiteral("헤드폰 볼륨: 먼저 헤드폰 장치를 고르세요"));
+			       : QStringLiteral("Headphones Volume: select a headphones device first"));
 }
 
 void AudioMixerPanel::updateHeadphonesButton()
 {
 	const bool on = !studio_.audio().monitoringDeviceId().empty();
-	headphones_->setToolTip(QStringLiteral("헤드폰(모니터) 출력 장치: %1\n솔로가 없으면 MASTER로 나가는 입력, "
-					       "솔로가 있으면 솔로 입력만 들립니다")
-					.arg(on ? headphoneName_ : QStringLiteral("사용 안 함")));
+	headphones_->setToolTip(QStringLiteral("Headphones device: %1\nPlays Master, or only the inputs "
+					       "with Solo enabled")
+					.arg(on ? headphoneName_ : QStringLiteral("Disabled")));
 	if (headphones_->property("on").toBool() != on) {
 		headphones_->setProperty("on", on);
 		repolish(headphones_);
@@ -1057,7 +1057,7 @@ void AudioMixerPanel::fillBusDeviceMenu(QMenu *menu, int bus)
 {
 	menu->clear();
 	const QString current = QString::fromStdString(studio_.audio().busOutput(bus).deviceId());
-	QAction *off = menu->addAction(QStringLiteral("내보내지 않음"));
+	QAction *off = menu->addAction(QStringLiteral("None"));
 	off->setCheckable(true);
 	off->setChecked(current.isEmpty());
 	connect(off, &QAction::triggered, this, [this, bus]() { setBusDevice(bus, QString(), QString(), true); });
@@ -1079,7 +1079,7 @@ bool AudioMixerPanel::setBusDevice(int bus, const QString &name, const QString &
 	if (!ok) {
 		blog(LOG_WARNING, "[bus-out] %s: %s", busLabel(bus).toUtf8().constData(), error.c_str());
 		if (interactive)
-			QMessageBox::warning(this, QStringLiteral("%1 출력 장치").arg(busLabel(bus)),
+			QMessageBox::warning(this, QStringLiteral("%1 Output Device").arg(busLabel(bus)),
 					     QString::fromStdString(error));
 	}
 	if (interactive || ok) {
@@ -1100,8 +1100,8 @@ void AudioMixerPanel::updateBusDeviceButton(int bus)
 		return;
 	const auto &out = studio_.audio().busOutput(bus);
 	const bool on = !out.deviceId().empty();
-	b->setToolTip(QStringLiteral("%1 출력 장치: %2\nA/B 버튼을 켠 입력들의 소리가 이 장치로 나갑니다 (마스터와 따로)")
-			      .arg(busLabel(bus), on ? QString::fromStdString(out.deviceName()) : QStringLiteral("내보내지 않음")));
+	b->setToolTip(QStringLiteral("%1 output device: %2\nPlays the inputs with the A/B button enabled (independent of Master)")
+			      .arg(busLabel(bus), on ? QString::fromStdString(out.deviceName()) : QStringLiteral("None")));
 	if (b->property("on").toBool() != on) {
 		b->setProperty("on", on);
 		repolish(b);

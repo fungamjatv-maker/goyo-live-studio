@@ -83,7 +83,7 @@ QVBoxLayout *pageLayout(QWidget *page)
 AddInputDialog::AddInputDialog(int nextNumber, QWidget *parent) : QDialog(parent)
 {
 	setObjectName(QStringLiteral("InputSelect"));
-	setWindowTitle(QStringLiteral("입력 선택"));
+	setWindowTitle(QStringLiteral("Input Select"));
 	resize(880, 600);
 
 	auto *root = new QVBoxLayout(this);
@@ -102,30 +102,30 @@ AddInputDialog::AddInputDialog(int nextNumber, QWidget *parent) : QDialog(parent
 	root->addLayout(body, 1);
 
 	// 순서는 vMix와 같다 (만들지 않은 종류는 뺐다)
-	addFilePage(QStringLiteral("film"), QStringLiteral("비디오"),
-		    {Kind::Media, "video", QStringLiteral("열 비디오 파일을 고르세요."),
-		     QStringLiteral("비디오 (*.mp4 *.m4v *.mov *.mkv *.ts *.mts *.m2ts *.flv *.webm *.avi *.wmv *.mpg *.mpeg "
-				    "*.mxf *.gif);;모든 파일 (*)"),
+	addFilePage(QStringLiteral("film"), QStringLiteral("Video"),
+		    {Kind::Media, "video", QStringLiteral("Select the Video file to open."),
+		     QStringLiteral("Video (*.mp4 *.m4v *.mov *.mkv *.ts *.mts *.m2ts *.flv *.webm *.avi *.wmv *.mpg *.mpeg "
+				    "*.mxf *.gif);;All Files (*)"),
 		     QStandardPaths::MoviesLocation});
 	addCameraPage();
 	addScreenPage();
 	addStreamPage();
-	addFilePage(QStringLiteral("image"), QStringLiteral("이미지"),
-		    {Kind::Image, "image", QStringLiteral("JPEG, PNG, BMP 같은 그림 한 장을 쓰는 입력입니다."),
-		     QStringLiteral("이미지 (*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tga *.psd *.tif *.tiff *.heic);;모든 파일 (*)"),
+	addFilePage(QStringLiteral("image"), QStringLiteral("Image"),
+		    {Kind::Image, "image", QStringLiteral("This input is for single images such as JPEG, PNG and BMP files."),
+		     QStringLiteral("Image (*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tga *.psd *.tif *.tiff *.heic);;All Files (*)"),
 		     QStandardPaths::PicturesLocation});
-	addFilePage(QStringLiteral("photos"), QStringLiteral("사진"),
-		    {Kind::Photos, "photos", QStringLiteral("사진 폴더를 통째로 골라 슬라이드쇼로 보여 줍니다."), QString(),
+	addFilePage(QStringLiteral("photos"), QStringLiteral("Photos"),
+		    {Kind::Photos, "photos", QStringLiteral("Select a folder of photos to display as a slideshow."), QString(),
 		     QStandardPaths::PicturesLocation});
 	addFilePage(QStringLiteral("slides"), QStringLiteral("PowerPoint"),
 		    {Kind::PowerPoint, "powerpoint",
-		     QStringLiteral("PowerPoint 발표 파일을 슬라이드쇼로 보여 줍니다. ◀ ▶ 단추로 한 장씩 넘깁니다.\n"
-				    "컴퓨터에 Microsoft PowerPoint가 설치되어 있어야 합니다. 애니메이션은 마지막 모습으로 나옵니다."),
+		     QStringLiteral("Please save and close any open copy of PowerPoint before selecting this option.\n"
+				    "Microsoft PowerPoint must be installed on this computer. Animations are shown in their final state."),
 		     QStringLiteral("PowerPoint (*.pptx *.ppt *.pptm *.ppsx *.pps)"), QStandardPaths::DocumentsLocation});
 	addColorPage();
-	addFilePage(QStringLiteral("speaker"), QStringLiteral("오디오"),
-		    {Kind::Media, "audio", QStringLiteral("MP3, WAV 같은 오디오 파일을 고르세요."),
-		     QStringLiteral("오디오 (*.mp3 *.wav *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff);;모든 파일 (*)"),
+	addFilePage(QStringLiteral("speaker"), QStringLiteral("Audio"),
+		    {Kind::Media, "audio", QStringLiteral("Select an Audio file such as MP3 or WAV."),
+		     QStringLiteral("Audio (*.mp3 *.wav *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff);;All Files (*)"),
 		     QStandardPaths::MusicLocation});
 	addAudioInputPage();
 	addTitlePage();
@@ -137,20 +137,20 @@ AddInputDialog::AddInputDialog(int nextNumber, QWidget *parent) : QDialog(parent
 	bar->setAttribute(Qt::WA_StyledBackground);
 	auto *bl = new QHBoxLayout(bar);
 	bl->setContentsMargins(14, 10, 14, 10);
-	bl->addWidget(new QLabel(QStringLiteral("번호"), bar));
+	bl->addWidget(new QLabel(QStringLiteral("Number"), bar));
 	number_ = new QComboBox(bar);
 	number_->setMinimumWidth(80);
-	number_->setToolTip(QStringLiteral("새 입력을 넣을 자리. 뒤에 있던 입력은 한 칸씩 밀립니다"));
+	number_->setToolTip(QStringLiteral("Position of the new input. Inputs after it move along by one"));
 	for (int i = 1; i <= nextNumber; ++i)
 		number_->addItem(QString::number(i), i);
 	number_->setCurrentIndex(number_->count() - 1);
 	bl->addWidget(number_);
 	bl->addStretch(1);
-	auto *ok = new QPushButton(QStringLiteral("확인"), bar);
+	auto *ok = new QPushButton(QStringLiteral("OK"), bar);
 	ok->setObjectName(QStringLiteral("InputSelectOk"));
 	ok->setMinimumWidth(100);
 	ok->setDefault(true);
-	auto *cancel = new QPushButton(QStringLiteral("취소"), bar);
+	auto *cancel = new QPushButton(QStringLiteral("Cancel"), bar);
 	cancel->setMinimumWidth(100);
 	cancel->setAutoDefault(false);
 	bl->addWidget(ok);
@@ -195,8 +195,8 @@ void AddInputDialog::addFilePage(const QString &icon, const QString &label, cons
 	l->addWidget(headerLabel(spec.header, page));
 	auto *row = new QHBoxLayout();
 	auto *path = new QLineEdit(page);
-	path->setPlaceholderText(folder ? QStringLiteral("폴더 경로") : QStringLiteral("파일 경로"));
-	auto *browse = new QPushButton(QStringLiteral("찾아보기…"), page);
+	path->setPlaceholderText(folder ? QStringLiteral("Folder path") : QStringLiteral("File path"));
+	auto *browse = new QPushButton(QStringLiteral("Browse"), page);
 	browse->setAutoDefault(false);
 	row->addWidget(path, 1);
 	row->addWidget(browse);
@@ -205,12 +205,12 @@ void AddInputDialog::addFilePage(const QString &icon, const QString &label, cons
 	recent->setObjectName(QStringLiteral("InputSelectFiles"));
 	recent->setSelectionMode(QAbstractItemView::ExtendedSelection);
 	recent->setTextElideMode(Qt::ElideMiddle);
-	recent->setToolTip(QStringLiteral("최근에 쓴 항목. ⌘·⇧을 누르고 누르면 여러 개를 고릅니다 (두 번 누르면 바로 추가)"));
+	recent->setToolTip(QStringLiteral("Recent items. Hold ⌘ or ⇧ to select several, double click to add immediately"));
 	recent->addItems(QSettings().value(recentKey).toStringList());
 	l->addWidget(recent, 1);
 	auto *bottom = new QHBoxLayout();
 	bottom->addStretch(1);
-	auto *clear = new QPushButton(QStringLiteral("목록 지우기"), page);
+	auto *clear = new QPushButton(QStringLiteral("Clear"), page);
 	clear->setAutoDefault(false);
 	bottom->addWidget(clear);
 	l->addLayout(bottom);
@@ -263,11 +263,11 @@ void AddInputDialog::addFilePage(const QString &icon, const QString &label, cons
 		if (files.isEmpty() && !path->text().trimmed().isEmpty())
 			files << path->text().trimmed();
 		if (files.isEmpty())
-			return folder ? QStringLiteral("폴더를 고르세요.") : QStringLiteral("파일을 고르세요.");
+			return folder ? QStringLiteral("Please select a folder.") : QStringLiteral("Please select a file.");
 		for (const QString &f : files) {
 			const QFileInfo info(f);
 			if (!info.exists() || info.isDir() != folder)
-				return QStringLiteral("찾을 수 없습니다:\n%1").arg(f);
+				return QStringLiteral("Not found:\n%1").arg(f);
 		}
 		QStringList saved = files;
 		for (int i = 0; i < recent->count(); ++i)
@@ -287,7 +287,7 @@ void AddInputDialog::addCameraPage()
 	auto *form = new CameraForm(nullptr, page);
 	l->addWidget(form);
 	l->addStretch(1);
-	addPage(QStringLiteral("camera"), QStringLiteral("카메라"), page, [form](Request &r) -> QString {
+	addPage(QStringLiteral("camera"), QStringLiteral("Camera"), page, [form](Request &r) -> QString {
 		r.kind = Kind::Camera;
 		OBSDataAutoRelease s = core::Input::defaultSettings(r.kind);
 		const QString problem = form->collect(s);
@@ -303,22 +303,22 @@ void AddInputDialog::addScreenPage()
 {
 	auto *page = new QWidget(pages_);
 	auto *l = pageLayout(page);
-	l->addWidget(headerLabel(QStringLiteral("이 컴퓨터의 화면을 입력으로 씁니다. 확인을 누르면 어느 화면·창인지 고르는 창이 열립니다."), page));
+	l->addWidget(headerLabel(QStringLiteral("Use a display or window of this computer as an input. Click OK to choose which one."), page));
 	auto *group = new QButtonGroup(page);
 	// screen_capture "type": 0 디스플레이, 1 창, 2 앱
-	const QString types[] = {QStringLiteral("화면 전체"), QStringLiteral("창 하나"), QStringLiteral("앱 하나")};
+	const QString types[] = {QStringLiteral("Display"), QStringLiteral("Window"), QStringLiteral("Application")};
 	for (int i = 0; i < 3; ++i) {
 		auto *b = new QRadioButton(types[i], page);
 		group->addButton(b, i);
 		l->addWidget(b);
 	}
 	group->button(0)->setChecked(true);
-	auto *cursor = new QCheckBox(QStringLiteral("마우스 포인터 보이기"), page);
+	auto *cursor = new QCheckBox(QStringLiteral("Show Mouse Cursor"), page);
 	cursor->setChecked(true);
 	l->addSpacing(8);
 	l->addWidget(cursor);
 	l->addStretch(1);
-	addPage(QStringLiteral("monitor"), QStringLiteral("화면 캡처"), page, [group, cursor](Request &r) -> QString {
+	addPage(QStringLiteral("monitor"), QStringLiteral("Desktop Capture"), page, [group, cursor](Request &r) -> QString {
 		r.kind = Kind::Screen;
 		OBSDataAutoRelease s = core::Input::defaultSettings(r.kind);
 		obs_data_set_int(s, "type", group->checkedId());
@@ -334,23 +334,23 @@ void AddInputDialog::addStreamPage()
 	auto *l = pageLayout(page);
 	auto *form = formLayout();
 	auto *type = new QComboBox(page);
-	type->addItem(QStringLiteral("SRT (Listener) · 휴대폰·원격 송출 받기"), QStringLiteral("srt://0.0.0.0:9000?mode=listener"));
-	type->addItem(QStringLiteral("SRT (Caller) · 상대에게 연결"), QStringLiteral("srt://"));
+	type->addItem(QStringLiteral("SRT (Listener)"), QStringLiteral("srt://0.0.0.0:9000?mode=listener"));
+	type->addItem(QStringLiteral("SRT (Caller)"), QStringLiteral("srt://"));
 	type->addItem(QStringLiteral("RTSP over TCP/UDP"), QStringLiteral("rtsp://"));
 	type->addItem(QStringLiteral("RTMP"), QStringLiteral("rtmp://"));
 	type->addItem(QStringLiteral("HTTP · HLS"), QStringLiteral("https://"));
 	type->addItem(QStringLiteral("UDP · RTP (MPEG-TS)"), QStringLiteral("udp://"));
 	auto *url = new QLineEdit(type->itemData(0).toString(), page);
-	form->addRow(QStringLiteral("스트림 종류"), type);
+	form->addRow(QStringLiteral("Stream Type"), type);
 	form->addRow(QStringLiteral("URL"), url);
 	l->addLayout(form);
 	l->addStretch(1);
 	connect(type, &QComboBox::currentIndexChanged, this, [type, url](int i) { url->setText(type->itemData(i).toString()); });
-	addPage(QStringLiteral("srt"), QStringLiteral("스트림 / SRT"), page, [type, url](Request &r) -> QString {
+	addPage(QStringLiteral("srt"), QStringLiteral("Stream / SRT"), page, [type, url](Request &r) -> QString {
 		const QString u = url->text().trimmed();
 		const QUrl parsed(u);
 		if (!parsed.isValid() || parsed.scheme().isEmpty() || parsed.host().isEmpty())
-			return QStringLiteral("스트림 주소(URL)를 넣으세요.");
+			return QStringLiteral("Please enter the URL of the stream.");
 		r.kind = Kind::Srt;
 		OBSDataAutoRelease s = core::Input::defaultSettings(r.kind);
 		obs_data_set_string(s, "input", u.toUtf8().constData());
@@ -370,9 +370,9 @@ void AddInputDialog::addColorPage()
 	auto *page = new QWidget(pages_);
 	auto *l = pageLayout(page);
 	auto *group = new QButtonGroup(page);
-	auto *solid = new QRadioButton(QStringLiteral("단색"), page);
-	auto *bars = new QRadioButton(QStringLiteral("싱크 테스트 (컬러 바 · 플래시 · 비프)"), page);
-	auto *clear = new QRadioButton(QStringLiteral("투명"), page);
+	auto *solid = new QRadioButton(QStringLiteral("Colour"), page);
+	auto *bars = new QRadioButton(QStringLiteral("Colour Bars"), page);
+	auto *clear = new QRadioButton(QStringLiteral("Transparent"), page);
 	group->addButton(solid, 0);
 	group->addButton(bars, 1);
 	group->addButton(clear, 2);
@@ -388,7 +388,7 @@ void AddInputDialog::addColorPage()
 	};
 	paint();
 	connect(swatch, &QPushButton::clicked, this, [this, solid, paint]() {
-		const QColor c = QColorDialog::getColor(color_, this, QStringLiteral("색 고르기"));
+		const QColor c = QColorDialog::getColor(color_, this, QStringLiteral("Select Colour"));
 		if (!c.isValid())
 			return;
 		color_ = c;
@@ -403,7 +403,7 @@ void AddInputDialog::addColorPage()
 	l->addWidget(bars);
 	l->addWidget(clear);
 	l->addStretch(1);
-	addPage(QStringLiteral("palette"), QStringLiteral("색"), page, [this, group](Request &r) -> QString {
+	addPage(QStringLiteral("palette"), QStringLiteral("Colour"), page, [this, group](Request &r) -> QString {
 		if (group->checkedId() == 1) {
 			r.kind = Kind::SyncTest;
 			return {};
@@ -417,7 +417,7 @@ void AddInputDialog::addColorPage()
 							 uint32_t(color_.red());
 		obs_data_set_int(s, "color", v);
 		r.settings = s.Get();
-		r.name = transparent ? QStringLiteral("투명") : QString();
+		r.name = transparent ? QStringLiteral("Transparent") : QString();
 		return {};
 	});
 }
@@ -431,15 +431,15 @@ void AddInputDialog::addAudioInputPage()
 	for (const core::devices::Device &d : core::devices::audioInputs())
 		device->addItem(QString::fromStdString(d.name), QString::fromStdString(d.id));
 	if (device->count() == 0) {
-		device->addItem(QStringLiteral("오디오 입력 장치가 없습니다"));
+		device->addItem(QStringLiteral("No audio input devices"));
 		device->setEnabled(false);
 	}
-	form->addRow(QStringLiteral("오디오 장치"), device);
+	form->addRow(QStringLiteral("Audio Device"), device);
 	l->addLayout(form);
 	l->addStretch(1);
-	addPage(QStringLiteral("mic"), QStringLiteral("오디오 입력"), page, [device](Request &r) -> QString {
+	addPage(QStringLiteral("mic"), QStringLiteral("Audio Input"), page, [device](Request &r) -> QString {
 		if (!device->isEnabled())
-			return QStringLiteral("오디오 입력 장치가 없습니다. 마이크를 연결하고 이 창을 다시 여세요.");
+			return QStringLiteral("There are no audio input devices. Connect a microphone and open this window again.");
 		r.kind = Kind::Audio;
 		OBSDataAutoRelease s = core::Input::defaultSettings(r.kind);
 		obs_data_set_string(s, "device_id", device->currentData().toString().toUtf8().constData());
@@ -454,7 +454,7 @@ void AddInputDialog::addTitlePage()
 {
 	auto *page = new QWidget(pages_);
 	auto *l = pageLayout(page);
-	l->addWidget(headerLabel(QStringLiteral("타이틀 모양을 고르세요. 확인을 누르면 글자를 넣는 창이 열립니다."), page));
+	l->addWidget(headerLabel(QStringLiteral("Select a title. Click OK to enter the text."), page));
 	auto *grid = new QListWidget(page);
 	grid->setObjectName(QStringLiteral("InputSelectFiles"));
 	for (const core::titles::TemplateInfo &t : core::titles::templates()) {
@@ -465,13 +465,13 @@ void AddInputDialog::addTitlePage()
 		item->setData(Qt::UserRole, QString::fromStdString(t.id));
 	}
 	new QListWidgetItem(plainIcon(QStringLiteral("text")),
-			    QStringLiteral("텍스트\n배경 없이 글자만 (글꼴·색·외곽선 설정)"), grid);
+			    QStringLiteral("Text\nText only with no background (font, colour, outline)"), grid);
 	grid->setCurrentRow(0);
 	l->addWidget(grid, 1);
 	connect(grid, &QListWidget::itemDoubleClicked, this, [this]() { accept(); });
-	addPage(QStringLiteral("text"), QStringLiteral("타이틀"), page, [grid](Request &r) -> QString {
+	addPage(QStringLiteral("text"), QStringLiteral("Title"), page, [grid](Request &r) -> QString {
 		if (!grid->currentItem())
-			return QStringLiteral("타이틀 모양을 고르세요.");
+			return QStringLiteral("Please select a title.");
 		const QString id = grid->currentItem()->data(Qt::UserRole).toString();
 		if (id.isEmpty()) {
 			r.kind = Kind::Title;
@@ -502,14 +502,14 @@ void AddInputDialog::addBrowserPage()
 	auto *width = spin(int(obs_data_get_int(defaults, "width")));
 	auto *height = spin(int(obs_data_get_int(defaults, "height")));
 	form->addRow(QStringLiteral("URL"), url);
-	form->addRow(QStringLiteral("가로"), width);
-	form->addRow(QStringLiteral("세로"), height);
+	form->addRow(QStringLiteral("Width"), width);
+	form->addRow(QStringLiteral("Height"), height);
 	l->addLayout(form);
 	l->addStretch(1);
-	addPage(QStringLiteral("globe"), QStringLiteral("웹 브라우저"), page, [url, width, height](Request &r) -> QString {
+	addPage(QStringLiteral("globe"), QStringLiteral("Web Browser"), page, [url, width, height](Request &r) -> QString {
 		const QUrl u = QUrl::fromUserInput(url->text().trimmed());
 		if (!u.isValid() || u.isEmpty())
-			return QStringLiteral("웹페이지 주소(URL)를 넣으세요.");
+			return QStringLiteral("Please enter the URL of the web page.");
 		r.kind = Kind::Browser;
 		OBSDataAutoRelease s = core::Input::defaultSettings(r.kind);
 		obs_data_set_string(s, "url", u.toString(QUrl::FullyEncoded).toUtf8().constData());
