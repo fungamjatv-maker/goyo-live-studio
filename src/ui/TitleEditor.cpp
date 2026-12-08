@@ -56,7 +56,7 @@ TitleEditor::TitleEditor(core::Studio &studio, core::Input *input, QWidget *pare
 	left->addWidget(new QLabel(QStringLiteral("Template"), this));
 	list_ = new QListWidget(this);
 	list_->setObjectName(QStringLiteral("TitleList"));
-	list_->setFixedWidth(230);
+	list_->setMinimumWidth(230);
 	const QString current = QString::fromUtf8(obs_data_get_string(working_, "template"));
 	int row = 0;
 	if (titles::isCustom(working_))
@@ -77,7 +77,7 @@ TitleEditor::TitleEditor(core::Studio &studio, core::Input *input, QWidget *pare
 	}
 	list_->setCurrentRow(row);
 	left->addWidget(list_, 1);
-	root->addLayout(left);
+	root->addLayout(left, 1);
 
 	// ---- 오른쪽: 미리보기 + 필드 + 색 ----
 	auto *right = new QVBoxLayout();
@@ -110,7 +110,7 @@ TitleEditor::TitleEditor(core::Studio &studio, core::Input *input, QWidget *pare
 	right->addWidget(colorsBox);
 
 	auto *buttons = new QDialogButtonBox(this);
-	QPushButton *design = buttons->addButton(QStringLiteral("Edit Design..."), QDialogButtonBox::ActionRole);
+	QPushButton *design = buttons->addButton(QStringLiteral("Edit Design..."), QDialogButtonBox::ResetRole);
 	design->setAutoDefault(false);
 	design->setToolTip(QStringLiteral("Move, add and change text, rectangles and images"));
 	connect(design, &QPushButton::clicked, this, &TitleEditor::editDesign);
@@ -120,7 +120,7 @@ TitleEditor::TitleEditor(core::Studio &studio, core::Input *input, QWidget *pare
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 	right->addStretch(1);
 	right->addWidget(buttons);
-	root->addLayout(right, 1);
+	root->addLayout(right);
 
 	connect(list_, &QListWidget::currentRowChanged, this, &TitleEditor::selectChoice);
 	buildFields();
@@ -204,9 +204,9 @@ void TitleEditor::buildFields()
 void TitleEditor::refreshSwatch(QPushButton *button, uint32_t abgr)
 {
 	const QColor c = toQColor(abgr);
-	const QColor fg = c.lightness() > 140 ? QColor(20, 20, 26) : QColor(255, 255, 255);
-	button->setStyleSheet(QStringLiteral("QPushButton { background-color: %1; color: %2; border: 1px solid #555a66;"
-					     " border-radius: 4px; padding: 6px 12px; }")
+	const QColor fg = qGray(c.rgb()) > 150 ? QColor(20, 20, 26) : QColor(255, 255, 255);
+	button->setStyleSheet(QStringLiteral("QPushButton { background-color: %1; color: %2; border: 1px solid #607081;"
+					     " border-radius: 2px; padding: 5px 12px; }")
 				      .arg(c.name(QColor::HexRgb), fg.name()));
 }
 

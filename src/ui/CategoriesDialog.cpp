@@ -16,8 +16,8 @@ namespace goyo::ui {
 
 namespace {
 // 탭과 같은 색 (Theme.cpp CategoryTab)
-constexpr const char *kTabColours[core::Input::kBuiltInTags] = {"#5c5c5c", "#c0392b", "#1e9c3b", "#e07d0c",
-								"#8e4fc9", "#179fa6", "#2b62c0"};
+constexpr const char *kTabColours[core::Input::kBuiltInTags] = {"#4a5663", "#8b0000", "#006400", "#ff8c00",
+								"#800080", "#0087ff", "#191970"};
 } // namespace
 
 CategoriesDialog::CategoriesDialog(const core::Studio::Categories &categories, int focus, QWidget *parent) : QDialog(parent)
@@ -90,8 +90,8 @@ CategoriesDialog::CategoriesDialog(const core::Studio::Categories &categories, i
 	fl->addStretch(1);
 	auto *ok = new QPushButton(QStringLiteral("OK"), foot);
 	auto *cancel = new QPushButton(QStringLiteral("Cancel"), foot);
-	ok->setFixedSize(82, 34);
-	cancel->setFixedSize(126, 34);
+	ok->setFixedSize(100, 32);
+	cancel->setFixedSize(100, 32);
 	ok->setDefault(true);
 	for (QPushButton *b : {ok, cancel}) {
 		b->setObjectName(QStringLiteral("AudioClose"));

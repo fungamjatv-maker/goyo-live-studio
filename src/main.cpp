@@ -31,7 +31,7 @@ int main(int argc, char *argv[])
 	QApplication app(argc, argv);
 	QApplication::setApplicationName(QStringLiteral("GOYO LIVE STUDIO"));
 	QApplication::setOrganizationName(QStringLiteral("GOYO"));
-	app.setStyleSheet(goyo::ui::theme::styleSheet());
+	goyo::ui::theme::install();
 	qInstallMessageHandler(qtMessageHandler);
 
 	goyo::core::ObsCore core;

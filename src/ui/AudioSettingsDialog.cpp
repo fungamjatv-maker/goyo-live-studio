@@ -331,7 +331,7 @@ QWidget *AudioSettingsDialog::buildFoot()
 	auto *close = new QPushButton(QStringLiteral("Close"), foot);
 	close->setObjectName(QStringLiteral("AudioClose"));
 	close->setDefault(true);
-	close->setFixedSize(150, 34);
+	close->setFixedSize(100, 32);
 	fl->addWidget(close);
 	connect(close, &QPushButton::clicked, this, &QDialog::close);
 	return foot;

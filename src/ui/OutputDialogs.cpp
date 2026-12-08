@@ -123,6 +123,7 @@ RecordSettingsDialog::RecordSettingsDialog(core::Outputs &outputs, QWidget *pare
 	name_ = new QLineEdit(QString::fromStdString(s.name), this);
 	form->addRow(QStringLiteral("Filename"), name_);
 	auto *example = helpLabel({}, this);
+	example->setWordWrap(false); // 한 줄 (줄바꿈 라벨은 칸 높이를 크게 잡는다)
 	const auto showExample = [this, example]() {
 		QAbstractButton *b = format_->checkedButton();
 		example->setText(QStringLiteral("Example: %1 %2.%3")

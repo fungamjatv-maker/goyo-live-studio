@@ -26,19 +26,21 @@ QWidget *activeGroup(QWidget *parent, const QIcon &icon, const QString &text, QP
 	box->setObjectName(QStringLiteral("ToolGroup"));
 	box->setAttribute(Qt::WA_StyledBackground);
 	auto *l = new QHBoxLayout(box);
-	l->setContentsMargins(0, 0, 0, 0);
+	l->setContentsMargins(1, 1, 1, 1); // 테두리 안쪽
 	l->setSpacing(0);
 	// vMix처럼 톱니가 왼쪽
 	gear = new QToolButton(box);
 	gear->setProperty("role", "toolGear");
-	gear->setIcon(theme::icon(QStringLiteral("gear"), QColor(0xb8, 0xb8, 0xb8)));
+	gear->setIcon(theme::icon(QStringLiteral("gear"), Qt::white));
 	gear->setIconSize(QSize(13, 13));
 	gear->setFocusPolicy(Qt::NoFocus);
+	gear->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
 	l->addWidget(gear);
 	button = new QPushButton(icon, text, box);
 	button->setProperty("role", "tool");
 	button->setIconSize(QSize(14, 14));
 	button->setFocusPolicy(Qt::NoFocus);
+	button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 	l->addWidget(button, 1);
 	if (drop) {
 		*drop = new QToolButton(box);
@@ -47,6 +49,7 @@ QWidget *activeGroup(QWidget *parent, const QIcon &icon, const QString &text, QP
 		(*drop)->setIconSize(QSize(10, 10));
 		(*drop)->setPopupMode(QToolButton::InstantPopup);
 		(*drop)->setFocusPolicy(Qt::NoFocus);
+		(*drop)->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
 		l->addWidget(*drop);
 	}
 	return box;
@@ -117,8 +120,9 @@ void BottomToolbar::setExternalState(const QString &text, const QString &tone, c
 BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 {
 	setObjectName(QStringLiteral("BottomToolbar"));
+	setAttribute(Qt::WA_StyledBackground);
 	auto *l = new QHBoxLayout(this);
-	l->setContentsMargins(0, 0, 0, 0);
+	l->setContentsMargins(6, 5, 6, 5);
 	l->setSpacing(4);
 
 	// ---- 입력 추가: vMix처럼 "입력 선택" 창을 연다 (D-061) ----

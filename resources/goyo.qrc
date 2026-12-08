@@ -4,6 +4,8 @@
     <file>icons/gear.svg</file>
     <file>icons/spin-up.svg</file>
     <file>icons/spin-down.svg</file>
+    <file>icons/spin-up-light.svg</file>
+    <file>icons/spin-down-light.svg</file>
     <file>icons/menu.svg</file>
     <file>icons/stats.svg</file>
     <file>icons/grid.svg</file>

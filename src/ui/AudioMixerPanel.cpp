@@ -670,7 +670,7 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	tabBar->setObjectName(QStringLiteral("PanelTabBar"));
 	tabBar->setAttribute(Qt::WA_StyledBackground);
 	auto *tabs = new QHBoxLayout(tabBar);
-	tabs->setContentsMargins(0, 0, 0, 0);
+	tabs->setContentsMargins(0, 0, 0, 2); // 아래 초록 줄이 끝까지 보이게
 	tabs->setSpacing(2);
 	// vMix: 믹서 왼쪽 위 핀 = 믹서를 따로 떼어 낸 창으로 (다시 누르거나 창을 닫으면 제자리로, D-042)
 	pin_ = new QToolButton(tabBar);
@@ -689,7 +689,7 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	const std::pair<const char *, const char *> tabItems[] = {{"Audio Mixer", "speaker"}, {"Streaming", "broadcast"}};
 	for (int i = 0; i < 2; ++i) {
 		auto *t = new QPushButton(theme::icon(QString::fromLatin1(tabItems[i].second), QColor(0xe8, 0xe8, 0xe8)),
-					  QString::fromUtf8(tabItems[i].first), tabBar);
+					  QLatin1Char(' ') + QString::fromUtf8(tabItems[i].first), tabBar);
 		t->setProperty("role", "panelTab");
 		t->setIconSize(QSize(13, 13));
 		t->setCheckable(true);

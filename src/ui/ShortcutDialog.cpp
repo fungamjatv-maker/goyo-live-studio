@@ -64,7 +64,7 @@ ShortcutDialog::ShortcutDialog(core::Studio &studio, const Macros::Macro &macro,
 		key_->clear();
 		key_->setFocus();
 	});
-	g->addWidget(fieldLabel(QStringLiteral("Key:"), page), 0, 0);
+	g->addWidget(fieldLabel(QStringLiteral("Key"), page), 0, 0);
 	g->addWidget(key_, 0, 1);
 	g->addWidget(find, 0, 2);
 	g->setRowMinimumHeight(1, 20);
@@ -75,7 +75,7 @@ ShortcutDialog::ShortcutDialog(core::Studio &studio, const Macros::Macro &macro,
 		if (a.action != Macros::Action::Wait) // 기다리기는 여러 기능을 이을 때만 뜻이 있다
 			function_->addItem(QString::fromUtf8(a.label), int(a.action));
 	function_->setCurrentIndex(std::max(0, function_->findData(int(step.action))));
-	g->addWidget(fieldLabel(QStringLiteral("Function:"), page), 2, 0);
+	g->addWidget(fieldLabel(QStringLiteral("Function"), page), 2, 0);
 	g->addWidget(function_, 2, 1, 1, 2);
 
 	valueLabel_ = fieldLabel(QString(), page);
@@ -85,7 +85,7 @@ ShortcutDialog::ShortcutDialog(core::Studio &studio, const Macros::Macro &macro,
 	g->addWidget(choice_, 3, 1, 1, 2);
 	g->addWidget(number_, 4, 1, 1, 2);
 
-	inputLabel_ = fieldLabel(QStringLiteral("Input:"), page);
+	inputLabel_ = fieldLabel(QStringLiteral("Input"), page);
 	input_ = new QComboBox(page);
 	for (const auto &in : studio.inputs())
 		input_->addItem(QStringLiteral("%1 %2").arg(in->number()).arg(QString::fromStdString(in->name())), quintptr(in.get()));
@@ -95,7 +95,7 @@ ShortcutDialog::ShortcutDialog(core::Studio &studio, const Macros::Macro &macro,
 	g->setRowStretch(6, 1);
 
 	title_ = new QLineEdit(QString::fromStdString(macro_.name), page);
-	g->addWidget(fieldLabel(QStringLiteral("Title:"), page), 7, 0);
+	g->addWidget(fieldLabel(QStringLiteral("Title"), page), 7, 0);
 	g->addWidget(title_, 7, 1, 1, 2);
 
 	auto *foot = new QWidget(this);
@@ -106,8 +106,8 @@ ShortcutDialog::ShortcutDialog(core::Studio &studio, const Macros::Macro &macro,
 	fl->addStretch(1);
 	auto *ok = new QPushButton(QStringLiteral("OK"), foot);
 	auto *cancel = new QPushButton(QStringLiteral("Cancel"), foot);
-	ok->setFixedSize(72, 34);
-	cancel->setFixedSize(112, 34);
+	ok->setFixedSize(100, 32);
+	cancel->setFixedSize(100, 32);
 	for (QPushButton *b : {ok, cancel}) {
 		b->setObjectName(QStringLiteral("AudioClose"));
 		b->setAutoDefault(false); // Return도 단축키로 고를 수 있게
@@ -154,10 +154,10 @@ void ShortcutDialog::showFields()
 			number_->setValue(value);
 		}
 	}
-	valueLabel_->setText(info.value == Macros::Value::Effect ? QStringLiteral("Transition:")
-			     : info.value == Macros::Value::Channel ? QStringLiteral("Overlay:")
-			     : info.value == Macros::Value::Ms	    ? QStringLiteral("Duration:")
-								    : QStringLiteral("Value:"));
+	valueLabel_->setText(info.value == Macros::Value::Effect ? QStringLiteral("Transition")
+			     : info.value == Macros::Value::Channel ? QStringLiteral("Overlay")
+			     : info.value == Macros::Value::Ms	    ? QStringLiteral("Duration")
+								    : QStringLiteral("Value"));
 	shown_ = info.value;
 }
 

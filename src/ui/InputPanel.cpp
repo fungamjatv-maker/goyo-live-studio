@@ -32,7 +32,7 @@ namespace {
 
 // vMix처럼 타일 폭은 창 크기와 상관없이 고정, 왼쪽부터 채우고 남는 폭은 비워 둔다 (D-042)
 constexpr int kGap = 8;
-constexpr int kTileChrome = 22 + 6 + 24 + 24 + 2; // 헤더 + 미디어 막대 + 버튼 2줄 + 테두리
+constexpr int kTileChrome = 22 + 6 + 21 + 21 + 1; // 헤더 + 미디어 막대 + 버튼 2줄 + 테두리
 constexpr int kNormalWidth = 260;
 constexpr int kCollapsedWidth = 26;
 // vMix처럼 타일 크기는 창 크기와 상관없이 고정. 크기는 Settings > Display > Input Size. 영상 칸은 16:9

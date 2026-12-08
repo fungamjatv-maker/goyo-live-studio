@@ -28,6 +28,9 @@ namespace goyo::ui {
 namespace {
 
 constexpr int kTBarPrecision = 1024;
+constexpr int kButtonMin = 20;
+constexpr int kTBarHeight = 44;
+constexpr int kClockHeights[] = {60, 26}; // 보통, 한 줄
 
 using Switcher = core::Switcher;
 
@@ -43,26 +46,33 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 {
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
-	layout->setSpacing(4);
+	layout->setSpacing(5);
 
 	// ---- 현재 시간 (맨 위, 모니터 제목 줄 높이부터 시작) ----
 	{
-		QLabel *pill = nullptr;
-		nowBox_ = clockBox(QStringLiteral("NowBox"), pill, nowTime_, 66);
+		nowBox_ = clockBox(QStringLiteral("NowBox"), nowPill_, nowTime_, 60);
 		layout->addWidget(nowBox_); // ON AIR 칸과 같은 높이·간격
-		pill->setText(QStringLiteral("Time"));
+		nowPill_->setText(QStringLiteral("Time"));
 		nowTime_->setToolTip(QStringLiteral("Current time of this computer"));
 	}
+
+	// 전환 단추는 모두 같은 높이. 자리가 넉넉하면 vMix 높이(35)까지 함께 커진다
+	const auto addButton = [layout](QWidget *b) {
+		b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+		b->setMinimumHeight(kButtonMin);
+		b->setMaximumHeight(35);
+		layout->addWidget(b, 100);
+	};
 
 	quickPlay_ = new QPushButton(QStringLiteral("Quick Play"), this);
 	quickPlay_->setProperty("role", "transition");
 	quickPlay_->setToolTip(QStringLiteral("Transition Preview to Output with the QuickPlay effect (Settings > Options)"));
-	layout->addWidget(quickPlay_);
+	addButton(quickPlay_);
 
 	cut_ = new QPushButton(QStringLiteral("Cut"), this);
 	cut_->setProperty("role", "transition");
 	cut_->setToolTip(QStringLiteral("Cut Preview to Output"));
-	layout->addWidget(cut_);
+	addButton(cut_);
 
 	for (int i = 0; i < Switcher::kSlotCount; ++i) {
 		QToolButton *b = splitButton(QString());
@@ -71,7 +81,7 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 		b->setMenu(menu);
 		connect(menu, &QMenu::aboutToShow, this, [this, i]() { showSlotMenu(i); });
 		connect(b, &QToolButton::clicked, this, [this, i]() { studio_.switcher().runSlot(i); });
-		layout->addWidget(b);
+		addButton(b);
 		slots_[size_t(i)] = b;
 	}
 
@@ -79,9 +89,7 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 	ftb_->setObjectName(QStringLiteral("FTB"));
 	ftb_->setProperty("role", "transition");
 	ftb_->setToolTip(QStringLiteral("Fade To Black. Click again to return"));
-	layout->addWidget(ftb_);
-
-	layout->addSpacing(4);
+	addButton(ftb_);
 
 	// 번호 버튼 1~8: 프리뷰 입력을 그 오버레이로, 켜져 있으면 내림 (vMix Overlay 단추)
 	overlayBox_ = new QWidget(this);
@@ -104,20 +112,20 @@ TransitionPanel::TransitionPanel(core::Studio &studio, QWidget *parent) : QWidge
 	}
 	layout->addWidget(overlayBox_);
 
-	layout->addSpacing(2);
 	tbar_ = new QSlider(Qt::Horizontal, this);
 	tbar_->setObjectName(QStringLiteral("TBar"));
 	tbar_->setRange(0, kTBarPrecision);
-	tbar_->setFixedHeight(44);
+	tbar_->setFixedHeight(kTBarHeight);
 	tbar_->setPageStep(0); // 트랙 클릭으로 값이 튀지 않게 (끌어서만 조작)
 	tbar_->setFocusPolicy(Qt::NoFocus);
 	tbar_->setToolTip(QStringLiteral("T-Bar: drag for a manual transition"));
 	layout->addWidget(tbar_);
+	layout->addSpacing(3); // 손잡이가 아래 시계 칸에 닿지 않게
 
 	layout->addStretch(1);
 
 	// ---- ON AIR 송출 시간 (맨 아래, 모니터 아래 조작줄과 끝을 맞춤) ----
-	onAirBox_ = clockBox(QStringLiteral("OnAirBox"), onAirPill_, onAirTime_, 66);
+	onAirBox_ = clockBox(QStringLiteral("OnAirBox"), onAirPill_, onAirTime_, 60);
 	layout->addWidget(onAirBox_);
 	setOnAir(false, 0);
 
@@ -160,9 +168,44 @@ void TransitionPanel::applyPrefs()
 		slots_[size_t(i)]->setVisible(prefs::flag(prefs::kShowTransitions));
 	ftb_->setVisible(prefs::flag(prefs::kShowFtb));
 	overlayBox_->setVisible(prefs::flag(prefs::kShowOverlay));
-	tbar_->setVisible(prefs::flag(prefs::kShowTBar));
-	nowBox_->setVisible(prefs::flag(prefs::kShowClocks));
-	onAirBox_->setVisible(prefs::flag(prefs::kShowClocks));
+	fitHeight();
+}
+
+void TransitionPanel::resizeEvent(QResizeEvent *event)
+{
+	QWidget::resizeEvent(event);
+	fitHeight();
+}
+
+void TransitionPanel::fitHeight()
+{
+	const bool wantBar = prefs::flag(prefs::kShowTBar), wantClocks = prefs::flag(prefs::kShowClocks);
+	int buttons = 1; // Cut과 첫 전환 단추는 늘 보인다
+	for (const QWidget *b : std::initializer_list<const QWidget *>{quickPlay_, ftb_})
+		buttons += !b->isHidden();
+	for (const QToolButton *b : slots_)
+		buttons += !b->isHidden();
+	const auto need = [&](int spacing, bool bar, int clock) {
+		return buttons * (kButtonMin + spacing) + (overlayBox_->isHidden() ? 0 : overlayBox_->sizeHint().height() + spacing) +
+		       (bar ? kTBarHeight + spacing : 0) + 3 + (clock > 0 ? 2 * (clock + spacing) : 0);
+	};
+	const int h = height();
+	const int level = need(5, wantBar, kClockHeights[0]) <= h ? 0 : 1;
+	const int spacing = level == 0 ? 5 : 3;
+	const bool clocks = wantClocks && need(spacing, wantBar, kClockHeights[level]) <= h;
+	layout()->setSpacing(spacing);
+	tbar_->setVisible(wantBar && need(spacing, true, 0) <= h);
+	nowBox_->setVisible(clocks);
+	onAirBox_->setVisible(clocks);
+	if (level == clockLevel_)
+		return;
+	clockLevel_ = level;
+	for (QFrame *box : {nowBox_, onAirBox_}) {
+		box->setFixedHeight(kClockHeights[level]);
+		box->layout()->setContentsMargins(4, level ? 0 : 5, 4, level ? 0 : 3);
+	}
+	nowPill_->setVisible(level == 0);
+	onAirPill_->setVisible(level == 0);
 }
 
 QToolButton *TransitionPanel::splitButton(const QString &text)
@@ -260,7 +303,7 @@ QFrame *TransitionPanel::clockBox(const QString &objectName, QLabel *&pill, QLab
 	box->setProperty("clockBox", true);
 	box->setFixedHeight(height);
 	auto *v = new QVBoxLayout(box);
-	v->setContentsMargins(4, 6, 4, 5);
+	v->setContentsMargins(4, 5, 4, 3);
 	v->setSpacing(0);
 
 	pill = new QLabel(box);

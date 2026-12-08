@@ -173,10 +173,6 @@ MacroWindow::MacroWindow(core::Studio &studio, QWidget *parent) : QDialog(parent
 	steps_->setObjectName(QStringLiteral("PlaylistTable")); // 플레이리스트 표와 같은 모양
 	steps_->setHorizontalHeaderLabels(
 		{QStringLiteral("#"), QStringLiteral("Function"), QStringLiteral("Input"), QStringLiteral("Value")});
-	steps_->horizontalHeader()->setStyleSheet(QStringLiteral(
-		"QHeaderView { background-color: #1c1d25; border: none; }"
-		"QHeaderView::section { background-color: #1c1d25; color: #9ea3b0; border: none;"
-		" border-bottom: 1px solid #2a2d38; border-right: 1px solid #22242c; padding: 4px 6px; font-weight: 600; }"));
 	steps_->verticalHeader()->hide();
 	steps_->verticalHeader()->setDefaultSectionSize(32);
 	steps_->setSelectionBehavior(QAbstractItemView::SelectRows);

@@ -198,8 +198,8 @@ AddPluginDialog::AddPluginDialog(QWidget *parent) : QDialog(parent)
 	fl->addStretch(1);
 	ok_ = new QPushButton(QStringLiteral("OK"), foot);
 	auto *cancel = new QPushButton(QStringLiteral("Cancel"), foot);
-	ok_->setFixedSize(112, 36);
-	cancel->setFixedSize(150, 36);
+	ok_->setFixedSize(100, 32);
+	cancel->setFixedSize(100, 32);
 	ok_->setDefault(true);
 	for (QPushButton *b : {ok_, cancel}) {
 		b->setObjectName(QStringLiteral("AudioClose"));

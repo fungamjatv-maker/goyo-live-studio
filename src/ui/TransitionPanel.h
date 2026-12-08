@@ -33,6 +33,9 @@ public:
 	// 송출 상태 (MainWindow가 1초마다). startedNs = 가장 먼저 송출을 시작한 채널의 시작 시각 (os_gettime_ns)
 	void setOnAir(bool live, int64_t startedNs);
 
+protected:
+	void resizeEvent(QResizeEvent *event) override;
+
 private:
 	QToolButton *splitButton(const QString &text);
 	void showSlotMenu(int slot); // vMix 전환 단추의 ▾: 효과 목록 + 시간
@@ -43,6 +46,9 @@ private:
 	// 빨간 테두리 상자 + 둥근 이름표 + 큰 시간 (현재 시간, ON AIR 공통 모양)
 	QFrame *clockBox(const QString &objectName, QLabel *&pill, QLabel *&time, int height);
 	void tickClocks();
+	// 높이가 모자라면 시계를 한 줄로 줄이고, 그래도 모자라면 시계 → T-Bar 순서로 감춘다 (겹치지 않게)
+	void fitHeight();
+	int clockLevel_ = 0; // 0 보통, 1 한 줄
 
 	core::Studio &studio_;
 	QPushButton *quickPlay_ = nullptr;
@@ -53,6 +59,7 @@ private:
 	QSlider *tbar_ = nullptr;
 	QFrame *nowBox_ = nullptr;
 	QWidget *overlayBox_ = nullptr;
+	QLabel *nowPill_ = nullptr;
 	QLabel *nowTime_ = nullptr;
 	QFrame *onAirBox_ = nullptr;
 	QLabel *onAirPill_ = nullptr;

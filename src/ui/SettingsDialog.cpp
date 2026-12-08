@@ -126,7 +126,7 @@ SettingsDialog::SettingsDialog(core::Studio &studio, Hooks hooks, QWidget *paren
 	for (QPushButton *b : {ok, cancel})
 		b->setObjectName(QStringLiteral("AudioClose"));
 	ok->setFixedSize(100, 32);
-	cancel->setFixedSize(130, 32);
+	cancel->setFixedSize(100, 32);
 	ok->setDefault(true);
 	bl->addWidget(ok);
 	bl->addWidget(cancel);
@@ -306,21 +306,17 @@ void SettingsDialog::buildAudio(QWidget *page)
 		s->setFixedWidth(160);
 		return s;
 	};
-	const auto head = [page](const QString &text) {
-		QLabel *l = fieldLabel(text, page);
-		l->setObjectName(QStringLiteral("VBold"));
-		return l;
-	};
+	const auto head = [page](const QString &text) { return fieldLabel(text, page); };
 	g->setRowMinimumHeight(r++, 8);
 	auto *input = spin(prefs::value("options/inputDelay", 0).toInt());
-	g->addWidget(head(QStringLiteral("Default Input Audio Delay:")), r, 0);
+	g->addWidget(head(QStringLiteral("Default Input Audio Delay")), r, 0);
 	g->addWidget(input, r++, 1, Qt::AlignLeft);
 	g->addWidget(note(QStringLiteral("Only for inputs added from now on."), page), r++, 1);
-	g->addWidget(head(QStringLiteral("Default Input Solo Mode:")), r, 0);
+	g->addWidget(head(QStringLiteral("Default Input Solo Mode")), r, 0);
 	g->addWidget(check(prefs::kSoloPfl), r++, 1);
 	g->setRowMinimumHeight(r++, 8);
 	auto *delay = spin(studio_.audio().syncOffsetMs());
-	g->addWidget(head(QStringLiteral("Audio Delay:")), r, 0);
+	g->addWidget(head(QStringLiteral("Audio Delay")), r, 0);
 	g->addWidget(delay, r++, 1, Qt::AlignLeft);
 	g->addWidget(note(QStringLiteral("Delays the audio of every input so it matches the picture. The default is %1 ms. "
 					 "Increase it if audio is earlier than video, decrease it if audio is later.")
@@ -354,9 +350,7 @@ void SettingsDialog::buildAudioOutputs(QWidget *page)
 		if (c->findData(now) < 0)
 			c->addItem(QStringLiteral("(not connected)"), now);
 		c->setCurrentIndex(c->findData(now));
-		QLabel *l = fieldLabel(QString::fromLatin1(name), page);
-		l->setObjectName(QStringLiteral("VBold"));
-		g->addWidget(l, r, 0);
+		g->addWidget(fieldLabel(QString::fromLatin1(name), page), r, 0);
 		g->addWidget(c, r++, 1);
 		apply_.push_back([this, c, bus = bus, now]() {
 			const QString id = c->currentData().toString();
@@ -375,9 +369,7 @@ void SettingsDialog::buildAudioOutputs(QWidget *page)
 	def->addItem(QStringLiteral("A"), int(core::Input::BusA));
 	def->addItem(QStringLiteral("B"), int(core::Input::BusB));
 	def->setCurrentIndex(std::max(0, def->findData(prefs::value("options/defaultBus", int(core::Input::BusMaster)).toInt())));
-	QLabel *l = fieldLabel(QStringLiteral("Default Bus for New Inputs"), page);
-	l->setObjectName(QStringLiteral("VBold"));
-	g->addWidget(l, r, 0);
+	g->addWidget(fieldLabel(QStringLiteral("Default Bus for New Inputs"), page), r, 0);
 	g->addWidget(def, r++, 1);
 	apply_.push_back([def]() { prefs::setValue("options/defaultBus", def->currentData()); });
 	g->setRowStretch(r, 1);

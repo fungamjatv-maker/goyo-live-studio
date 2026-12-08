@@ -81,7 +81,7 @@ protected:
 	void paintEvent(QPaintEvent *) override
 	{
 		QPainter p(this);
-		p.fillRect(rect(), QColor(0x2a2d38));
+		p.fillRect(rect(), QColor(0x293038));
 		p.fillRect(QRectF(0, 0, width() * ratio_, height()), QColor(0x3d8bfd));
 	}
 
@@ -144,21 +144,21 @@ QColor colorTagColor(const core::Studio &studio, core::Input::ColorTag tag)
 		return QColor::fromRgb(QRgb(studio.categories()[size_t(tag)].colour));
 	switch (tag) {
 	case T::Red:
-		return QColor(0xd9, 0x3a, 0x3a);
+		return QColor(0x8b, 0x00, 0x00);
 	case T::Green:
-		return QColor(0x2e, 0xa0, 0x3c);
+		return QColor(0x00, 0x64, 0x00);
 	case T::Orange:
-		return QColor(0xf0, 0x8a, 0x10);
+		return QColor(0xff, 0x8c, 0x00);
 	case T::Purple:
-		return QColor(0x9b, 0x59, 0xd6);
+		return QColor(0x80, 0x00, 0x80);
 	case T::Aqua:
-		return QColor(0x1f, 0xb8, 0xc0);
+		return QColor(0x00, 0x87, 0xff);
 	case T::Blue:
-		return QColor(0x2f, 0x6f, 0xd6);
+		return QColor(0x19, 0x19, 0x70);
 	default:
 		break;
 	}
-	return QColor(0x8a, 0x8f, 0x9c);
+	return QColor(0x4a, 0x56, 0x63);
 }
 
 QString colorTagLabel(core::Input::ColorTag tag)
@@ -209,14 +209,15 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 	header_ = new QWidget(this);
 	header_->setObjectName(QStringLiteral("TileHeader"));
 	header_->setAttribute(Qt::WA_StyledBackground);
-	header_->setFixedHeight(20);
+	header_->setFixedHeight(22);
 	auto *hl = new QHBoxLayout(header_);
-	hl->setContentsMargins(0, 0, 4, 0);
+	hl->setContentsMargins(0, 0, 0, 0);
 	hl->setSpacing(4);
 	number_ = new QLabel(header_);
 	number_->setObjectName(QStringLiteral("TileNumber"));
 	number_->setAlignment(Qt::AlignCenter);
 	number_->setMinimumWidth(24);
+	number_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
 	number_->setAttribute(Qt::WA_TransparentForMouseEvents);
 	hl->addWidget(number_);
 	title_ = new QLabel(header_);
@@ -232,6 +233,7 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 	close->setObjectName(QStringLiteral("TileClose"));
 	close->setText(QStringLiteral("✕"));
 	close->setToolTip(QStringLiteral("Close Input"));
+	close->setFixedSize(22, 22);
 	close->setFocusPolicy(Qt::NoFocus);
 
 	// ---- 썸네일 + 세로 오디오 미터 ----
@@ -253,6 +255,9 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 
 	// ---- 미디어 위치 ----
 	mediaBar_ = new MediaBar(input, this);
+	QSizePolicy keep = mediaBar_->sizePolicy(); // 영상이 아니어도 자리는 둔다 (모든 타일의 화면 크기가 같게)
+	keep.setRetainSizeWhenHidden(true);
+	mediaBar_->setSizePolicy(keep);
 	root->addWidget(mediaBar_);
 	mediaBar_->setVisible(input->isMedia());
 
@@ -262,13 +267,14 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 		auto *row = new QWidget(this);
 		row->setObjectName(QString::fromLatin1(name));
 		row->setAttribute(Qt::WA_StyledBackground);
+		row->setFixedHeight(21);
 		auto *l = new QHBoxLayout(row);
 		l->setContentsMargins(2, top, 2, bottom);
 		l->setSpacing(2);
 		root->addWidget(row);
 		return l;
 	};
-	QHBoxLayout *r1 = makeRow("TileRow", 2, 1);
+	QHBoxLayout *r1 = makeRow("TileRow", 2, 0);
 	QHBoxLayout *r2 = makeRow("TileFooter", 1, 2);
 	row1_ = r1->parentWidget();
 	row2_ = r2->parentWidget();
@@ -382,7 +388,7 @@ void InputTile::paintEvent(QPaintEvent *event)
 	core::Switcher &sw = studio_.switcher();
 	p.fillRect(rect().adjusted(1, 1, -1, -1), sw.program() == input_   ? prefs::outputColour()
 						  : sw.preview() == input_ ? prefs::previewColour()
-									   : QColor(0x33, 0x33, 0x33));
+									   : QColor(0x29, 0x30, 0x38));
 	p.setPen(Qt::white);
 	QFont f = font();
 	f.setPixelSize(11);

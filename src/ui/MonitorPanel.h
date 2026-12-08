@@ -75,6 +75,7 @@ private:
 	core::Input *input_ = nullptr;
 	core::AudioMeter meter_;
 
+	QLabel *number_ = nullptr;
 	QLabel *title_ = nullptr;
 	QLabel *alert_ = nullptr;
 	DisplayWidget *display_ = nullptr;

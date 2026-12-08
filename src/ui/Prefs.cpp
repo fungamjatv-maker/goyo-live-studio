@@ -48,12 +48,12 @@ void setFlag(const Flag &f, bool on)
 
 QColor previewColour()
 {
-	return QColor(value("display/previewColour", QStringLiteral("#ec8a13")).toString());
+	return QColor(value("display/previewColour", QStringLiteral("#ff8c00")).toString());
 }
 
 QColor outputColour()
 {
-	return QColor(value("display/outputColour", QStringLiteral("#1e9c3b")).toString());
+	return QColor(value("display/outputColour", QStringLiteral("#006400")).toString());
 }
 
 QString colourStyle()

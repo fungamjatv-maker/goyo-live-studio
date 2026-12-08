@@ -87,6 +87,29 @@ QWidget *lightBody(QDialog *dialog)
 	return w;
 }
 
+// Input Select 창과 같은 이름
+QString kindName(core::Input::Kind kind)
+{
+	using K = core::Input::Kind;
+	switch (kind) {
+	case K::Camera: return QStringLiteral("Camera");
+	case K::Screen: return QStringLiteral("Desktop Capture");
+	case K::Media: return QStringLiteral("Video");
+	case K::Image: return QStringLiteral("Image");
+	case K::Title:
+	case K::Template: return QStringLiteral("Title");
+	case K::Srt: return QStringLiteral("Stream / SRT");
+	case K::Color: return QStringLiteral("Colour");
+	case K::Audio: return QStringLiteral("Audio Input");
+	case K::Browser: return QStringLiteral("Web Browser");
+	case K::PowerPoint: return QStringLiteral("PowerPoint");
+	case K::Photos: return QStringLiteral("Photos");
+	case K::Virtual: return QStringLiteral("Virtual");
+	case K::List: return QStringLiteral("List");
+	default: return QString::fromUtf8(core::Input::kindKey(kind));
+	}
+}
+
 QPushButton *footButton(const QString &text, QWidget *parent)
 {
 	auto *b = new QPushButton(text, parent);
@@ -328,7 +351,7 @@ void StatisticsDialog::refresh()
 		obs_source_t *src = in->content();
 		const uint32_t w = src ? obs_source_get_width(src) : 0, h = src ? obs_source_get_height(src) : 0;
 		setCell(inputs_, r, 0, inputText(in.get()));
-		setCell(inputs_, r, 1, QString::fromUtf8(core::Input::kindKey(in->kind())));
+		setCell(inputs_, r, 1, kindName(in->kind()));
 		setCell(inputs_, r, 2, w && h ? QStringLiteral("%1 x %2").arg(w).arg(h) : QStringLiteral("None"));
 		setCell(inputs_, r, 3, !in->hasAudio() ? QStringLiteral("None") : in->isMuted() ? QStringLiteral("Off") : QStringLiteral("On"));
 		setCell(inputs_, r, 4,

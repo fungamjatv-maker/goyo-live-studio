@@ -126,7 +126,7 @@ protected:
 	void paintEvent(QPaintEvent *) override
 	{
 		QPainter p(this);
-		p.fillRect(QRect(0, height() / 2 - 1, width(), 2), underMouse() ? QColor(0x5a, 0x5a, 0x5a) : QColor(0x2e, 0x2e, 0x2e));
+		p.fillRect(QRect(0, height() / 2 - 1, width(), 2), underMouse() ? QColor(0x60, 0x70, 0x81) : QColor(0x29, 0x30, 0x38));
 	}
 	void enterEvent(QEnterEvent *) override { update(); }
 	void leaveEvent(QEvent *) override { update(); }
@@ -255,7 +255,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 
 	auto *content = new ResizeWatcher(central);
 	auto *cl = new QVBoxLayout(content);
-	cl->setContentsMargins(6, 6, 6, 4);
+	cl->setContentsMargins(6, 6, 6, 6);
 	cl->setSpacing(6);
 
 	// 상단 모니터 영역 (vMix): PREVIEW | 전환 버튼 열 | OUTPUT
@@ -296,12 +296,13 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	cl->addWidget(lowerBox_, 1);
 	inputRows_ = std::clamp(QSettings().value(QStringLiteral("ui/inputRows"), 1).toInt(), 1, 6);
 
-	auto *toolbar = new BottomToolbar(content);
-	toolbar->setFixedHeight(32);
-	cl->addWidget(toolbar);
-	toolbar_ = toolbar;
-
 	root->addWidget(content, 1);
+
+	// 하단 툴바: 창 폭 전체를 쓰는 검은 줄 (vMix)
+	auto *toolbar = new BottomToolbar(central);
+	toolbar->setFixedHeight(40);
+	root->addWidget(toolbar);
+	toolbar_ = toolbar;
 
 	statusBar_ = new StatusBar(central);
 	statusBar_->setFixedHeight(22);
@@ -768,10 +769,10 @@ void MainWindow::updateRowHeights()
 {
 	if (!content_ || !monitorRow_)
 		return;
-	constexpr int kMonitorChrome = 22 + 28; // 모니터 머리줄 + 아래 조작줄 (MonitorPanel)
+	constexpr int kMonitorChrome = 24 + 28; // 모니터 머리줄 + 아래 조작줄 (MonitorPanel)
 	constexpr int kMinMonitor = 200;
 	const int spacing = 6;
-	const int other = 6 + 4 + 32 + spacing * 4; // 위아래 여백 + 하단 툴바 + 간격
+	const int other = 6 + 6 + spacing * 2; // 위아래 여백 + 간격 (하단 툴바는 바깥)
 	const int avail = content_->height() - other;
 	int lowerH = 0;
 	if (!(inputs_->isDetached() && mixer_->isDetached())) {

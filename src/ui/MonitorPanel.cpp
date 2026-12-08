@@ -146,10 +146,16 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 	header->setObjectName(QStringLiteral("MonitorHeader"));
 	header->setProperty("kind", kindName);
 	header->setAttribute(Qt::WA_StyledBackground);
-	header->setFixedHeight(22);
+	header->setFixedHeight(24);
 	auto *hl = new QHBoxLayout(header);
-	hl->setContentsMargins(8, 0, 4, 0);
+	hl->setContentsMargins(0, 0, 4, 0);
 	hl->setSpacing(6);
+	number_ = new QLabel(header); // vMix: 머리줄 왼쪽 어두운 칸에 입력 번호
+	number_->setObjectName(QStringLiteral("MonitorNumber"));
+	number_->setAlignment(Qt::AlignCenter);
+	number_->setMinimumWidth(26);
+	number_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+	hl->addWidget(number_);
 	title_ = new QLabel(header);
 	title_->setObjectName(QStringLiteral("MonitorTitle"));
 	hl->addWidget(title_, 1);
@@ -157,6 +163,9 @@ MonitorPanel::MonitorPanel(core::Studio &studio, Kind kind, QWidget *parent)
 	alert_->setObjectName(QStringLiteral("OutputAlert"));
 	alert_->hide();
 	hl->addWidget(alert_);
+	auto *label = new QLabel(isPreview ? QStringLiteral("PREVIEW") : QStringLiteral("OUTPUT"), header);
+	label->setObjectName(QStringLiteral("MonitorLabel"));
+	hl->addWidget(label);
 	if (isPreview) {
 		auto *safe = iconButton(QStringLiteral("safe-area"), QStringLiteral("Safe Areas"), header, 15);
 		safe->setCheckable(true);
@@ -339,16 +348,14 @@ void MonitorPanel::setInput(core::Input *input)
 
 void MonitorPanel::updateTitle()
 {
-	const QString label = kind_ == Kind::Preview ? QStringLiteral("PREVIEW") : QStringLiteral("OUTPUT");
+	number_->setVisible(input_);
 	if (!input_) {
-		title_->setText(label);
+		title_->clear();
 		return;
 	}
-	// vMix처럼 "번호  이름", 앞에 작은 PREVIEW/OUTPUT
-	title_->setText(QStringLiteral("<span style='font-weight:800'>%1</span>&nbsp;&nbsp;&nbsp;%2&nbsp;&nbsp;%3")
-				.arg(label)
-				.arg(input_->number())
-				.arg(QString::fromStdString(input_->name()).toHtmlEscaped()) +
+	// vMix처럼 [번호] 이름. PREVIEW/OUTPUT 글자는 오른쪽에 작게
+	number_->setText(QString::number(input_->number()));
+	title_->setText(QString::fromStdString(input_->name()).toHtmlEscaped() +
 			(input_->isInteractive() && input_->isKeyboardEnabled()
 				 ? QStringLiteral("&nbsp;&nbsp;<span style='color:#ffd54a'>⌨ Keyboard Enabled</span>")
 				 : QString()));

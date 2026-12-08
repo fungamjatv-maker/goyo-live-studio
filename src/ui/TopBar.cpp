@@ -124,6 +124,10 @@ TopBar::TopBar(QWidget *parent) : QWidget(parent)
 	menuButton(QStringLiteral("?"), QStringLiteral("Help"), helpMenu_);
 
 	// ---- 창 제어 ----
+	for (QAbstractButton *b : findChildren<QAbstractButton *>())
+		if (b != project_)
+			b->setFixedHeight(24); // 단추 종류가 달라도 같은 높이
+
 #ifndef Q_OS_MACOS
 	// macOS는 시스템 제목 표시줄(신호등 버튼)을 그대로 쓴다. 다른 OS는 프레임 없는 창용 버튼
 	l->addSpacing(12);

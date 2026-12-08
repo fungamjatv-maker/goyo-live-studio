@@ -296,6 +296,7 @@ InputSettingsDialog::InputSettingsDialog(core::Studio &studio, Input *input, QWi
 	side->addWidget(safe, 0, Qt::AlignHCenter);
 	connect(safe, &QToolButton::toggled, this, [this](bool on) { display_->monitor().setSafeAreasVisible(on); });
 	auto *zoom = new QSlider(Qt::Vertical, view);
+	zoom->setObjectName(QStringLiteral("VSlider"));
 	zoom->setRange(25, 100);
 	zoom->setValue(100);
 	zoom->setToolTip(QStringLiteral("Zoom this preview (does not change the input)"));
@@ -893,6 +894,7 @@ void InputSettingsDialog::buildEffects(QWidget *page)
 	auto *add = button(QStringLiteral("+"), page);
 	auto *menu = new QMenu(add);
 	add->setMenu(menu);
+	add->setProperty("iconOnly", true); // "+"만 (작은 화살표 없이)
 	auto *remove = button(QStringLiteral("-"), page);
 	auto *up = button(QStringLiteral("▲"), page);
 	auto *down = button(QStringLiteral("▼"), page);
