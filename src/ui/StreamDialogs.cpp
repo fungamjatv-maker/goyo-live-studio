@@ -211,7 +211,7 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 	// ---- 아래 줄: 모두 시작 · N번 시작 · 상태 보기 · 저장 후 닫기 ----
 	auto *foot = new QHBoxLayout();
 	foot->setSpacing(8);
-	startAll_ = new QPushButton(QStringLiteral("Start All Streams"), this);
+	startAll_ = new QPushButton(QStringLiteral("Start All"), this);
 	startAll_->setObjectName(QStringLiteral("StreamStartAll"));
 	startAll_->setMinimumWidth(110);
 	foot->addWidget(startAll_);
@@ -719,7 +719,7 @@ void StreamDialog::refreshStatus()
 	for (QWidget *w : std::initializer_list<QWidget *>{profile_, profileAdd_})
 		w->setEnabled(!any);
 	profileRemove_->setEnabled(!any && outputs_.profileNames().size() > 1);
-	startAll_->setText(any ? QStringLiteral("Stop All Streams") : QStringLiteral("Start All Streams"));
+	startAll_->setText(any ? QStringLiteral("Stop All") : QStringLiteral("Start All"));
 	startAll_->setProperty("live", any);
 	repolish(startAll_);
 	startAll_->setEnabled(any || !outputs_.channels().empty() || dirty_);

@@ -2,7 +2,7 @@
 // 버스(MASTER · BUS A · BUS B · 헤드폰) 소리 처리 (vMix 버스 "Audio Settings", D-072).
 // libobs에는 다 섞인 트랙을 고치는 자리가 없다. 그래서 libobs 공개 API(audio_output_open)로 우리 오디오 출력을 하나 열고,
 // libobs 트랙 1~4를 받아 처리한 뒤 이 출력으로 내보낸다. 녹화·송출·NDI·DeckLink·장치 출력·미터는 모두 obs_get_audio() 대신 audio()를 쓴다.
-//   채널 믹서 → 노이즈 게이트 → EQ → 컴프레서 → 게인 → 자동 게인 → 지연 → 버스 페이더
+//   채널 믹서 → 플러그인 → 노이즈 게이트 → EQ → 컴프레서 → 게인 → 자동 게인 → 지연 → 버스 페이더
 // 블록의 시각(timestamp)은 libobs가 준 그대로 넘기므로 영상과의 싱크는 바뀌지 않는다.
 // 공개 함수는 메인 스레드에서 부른다. 설정·미터는 원자 변수, 두 오디오 스레드 사이의 블록 줄만 잠금으로 보호한다.
 #pragma once
@@ -34,6 +34,11 @@ public:
 	void setOptions(int mix, const AudioOptions &options);
 	// 페이더 (배율). 갑자기 끊기지 않게 한 블록(약 21 ms)에 걸쳐 바뀐다
 	void setVolume(int mix, float mul);
+	// Fade To Black의 소리: 페이더와 따로 ms에 걸쳐 0 또는 1로 (MASTER · 헤드폰)
+	void fadeTo(int mix, float level, int ms);
+	// 헤드폰을 따로 처리하지 않고 MASTER 결과를 그대로 낸다
+	void setHeadphonesFollowMaster(bool on) { followMaster_ = on; }
+	PluginChain &plugins(int mix) { return mixes_[size_t(mix)].post.plugins; }
 
 	// 마지막으로 읽은 뒤의 최대값 (배율). reader: 0 = 믹서 스트립, 1 = 설정 창
 	void takePre(int mix, float &left, float &right);
@@ -47,10 +52,11 @@ private:
 		input_audio::PreState pre;
 		input_audio::PostState post;
 		std::atomic<float> volume{1.0f};
+		std::atomic<float> fade{1.0f}, fadeStep{1.0f}; // 목표, 샘플마다 바뀌는 양
 		std::atomic<size_t> delayFrames{0};
 		std::atomic<float> outPeak[2][2] = {{0.0f, 0.0f}, {0.0f, 0.0f}};
 		// 아래는 libobs 오디오 스레드 전용
-		float volumeNow = 1.0f;
+		float volumeNow = 1.0f, fadeNow = 1.0f;
 		std::vector<float> delay[2];
 		size_t delayPos = 0;
 	};
@@ -71,6 +77,7 @@ private:
 	int channels_ = 2;
 	std::array<Mix, kMixes> mixes_;
 	std::atomic<float> alert_{0.0f};
+	std::atomic<bool> followMaster_{false};
 
 	Block work_; // libobs 오디오 스레드 전용
 	int filled_ = 0;

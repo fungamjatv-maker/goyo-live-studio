@@ -8,10 +8,12 @@
 
 #include <QDialog>
 
+#include <functional>
 #include <string>
 #include <vector>
 
 #include "core/ExternalOutputs.h"
+#include "core/Outputs.h"
 
 class QButtonGroup;
 class QCheckBox;
@@ -82,7 +84,8 @@ class IsoDialog : public QDialog {
 
 public:
 	IsoDialog(core::Studio &studio, QWidget *parent = nullptr);
-	void accept() override;
+	// vMix처럼 확인·취소가 없다: 닫으면 고른 입력이 그대로 적용된다. 바뀐 것이 있으면 Accepted
+	void reject() override;
 
 signals:
 	void recordSettingsRequested();
@@ -90,11 +93,18 @@ signals:
 private:
 	void refresh();
 	void applySelection();
+	void editSettings(const std::function<void(core::Outputs::RecordSettings &)> &change);
 
 	core::Studio &studio_;
 	QPushButton *start_ = nullptr;
-	QLabel *summary_ = nullptr;
+	QWidget *options_ = nullptr;
+	QButtonGroup *format_ = nullptr;
+	QComboBox *audio_ = nullptr;
+	QSpinBox *split_ = nullptr;
+	QPushButton *folder_ = nullptr;
 	QTableWidget *table_ = nullptr;
+	bool changed_ = false;
+	bool loading_ = false;
 };
 
 } // namespace goyo::ui

@@ -5,6 +5,8 @@
 // 빈 곳을 두 번 누르거나 오른쪽 클릭하면 입력 추가 메뉴, Finder에서 파일을 끌어다 놓으면 입력 생성.
 #pragma once
 
+#include "core/Input.h"
+
 #include <QStringList>
 #include <QWidget>
 
@@ -42,6 +44,8 @@ public:
 	void tick();
 	// vMix "Input Categories" 창 (색 탭 오른쪽 클릭, 메뉴 입력 › 입력 분류 이름). tab: 처음 입력할 분류
 	void editCategories(int tab);
+	// 지금 고른 탭에 보이는 입력인지 (오디오 믹서도 같은 분류만 보일 때)
+	bool matchesFilter(const core::Input *input) const;
 
 	// 타일 rows줄이 딱 들어가는 패널 높이 (vMix: 아래 영역 높이 = 입력 줄 수, D-044)
 	int heightForRows(int rows) const;
@@ -63,6 +67,7 @@ public:
 	static QStringList droppableFiles(const QMimeData *mime);
 
 signals:
+	void filterChanged(); // 고른 탭 · 검색어가 바뀜
 	void addRequested(const QPoint &globalPos);
 	void filesDropped(const QStringList &paths);
 	void settingsRequested(core::Input *input);
@@ -84,16 +89,16 @@ private:
 	void relayout();
 	void resizeTiles();
 	InputTile *tileAt(const QPoint &panelPos) const;
-	// 그 위치의 색 탭 번호 (0 = 회색 전체, 1~6 = 분류 색, 7 = 검색, 없으면 -1)
+	// 그 위치의 색 탭 번호 (0 = 회색 전체, 그다음 분류, 맨 끝 = 검색, 없으면 -1)
 	int tabAt(const QPoint &panelPos) const;
 	void setDropTarget(InputTile *tile, bool panel, int tab = -1);
 	void selectTab(int tab);
 	// 탭 글자(분류 이름)·도움말 갱신
 	void refreshTabs();
+	void colourLine();
 	void askSearch();
-	bool matchesFilter(const core::Input *input) const;
 
-	static constexpr int kSearchTab = 7;
+	static constexpr int kSearchTab = core::Input::kColorTagCount;
 
 	core::Studio &studio_;
 	std::array<QToolButton *, kSearchTab + 1> tabs_{};

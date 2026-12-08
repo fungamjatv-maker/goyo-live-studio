@@ -6,6 +6,7 @@
 #include "core/Studio.h"
 #include "ui/LevelMeter.h"
 #include "ui/ChannelList.h"
+#include "ui/Prefs.h"
 #include "ui/Theme.h"
 
 #include <obs.h>
@@ -21,6 +22,8 @@
 #include <QScrollArea>
 #include <QStackedWidget>
 #include <QSettings>
+#include <QApplication>
+#include <QEvent>
 #include <QSlider>
 #include <QStyle>
 #include <QSignalBlocker>
@@ -99,6 +102,25 @@ QPushButton *stripButton(const QString &text, const char *role, const QString &t
 	return b;
 }
 
+// Settings > Audio "Disable Mouse Scroll Wheel on Audio Mixers": 휠을 막대가 아니라 스크롤 영역으로 넘긴다
+class WheelGuard : public QObject {
+public:
+	using QObject::QObject;
+	bool eventFilter(QObject *, QEvent *event) override
+	{
+		if (event->type() != QEvent::Wheel || !prefs::flag(prefs::kMixerNoWheel))
+			return false;
+		event->ignore();
+		return true;
+	}
+};
+
+WheelGuard *wheelGuard()
+{
+	static auto *guard = new WheelGuard(qApp);
+	return guard;
+}
+
 QSlider *makeFader(QWidget *parent)
 {
 	auto *f = new QSlider(Qt::Vertical, parent);
@@ -106,6 +128,7 @@ QSlider *makeFader(QWidget *parent)
 	f->setRange(0, kFaderSteps);
 	f->setPageStep(50);
 	f->setFocusPolicy(Qt::NoFocus);
+	f->installEventFilter(wheelGuard());
 	return f;
 }
 
@@ -229,6 +252,7 @@ public:
 		setValue(kPanSteps / 2);
 		setFixedHeight(kPanRowHeight);
 		setFocusPolicy(Qt::NoFocus);
+		installEventFilter(wheelGuard());
 	}
 
 protected:
@@ -256,6 +280,7 @@ public:
 		setWrapping(false);
 		setFixedSize(22, 22);
 		setFocusPolicy(Qt::NoFocus);
+		installEventFilter(wheelGuard());
 	}
 
 protected:
@@ -818,6 +843,10 @@ void AudioMixerPanel::relayout()
 		auto it = inputStrips_.find(in.get());
 		if (it == inputStrips_.end())
 			continue;
+		const bool shown = !filter_ || filter_(in.get());
+		it->second->setVisible(shown);
+		if (!shown)
+			continue;
 		stripLayout_->addWidget(it->second);
 		++count;
 	}
@@ -854,7 +883,7 @@ void AudioMixerPanel::fitWidth()
 		if (buses_[bus]->isVisibleTo(this))
 			w += kSpacing + kBusStripWidth;
 	w += kSpacing + 4 + kSide + kSpacing; // 사이 간격 + [입력]
-	const int n = int(inputStrips_.size());
+	const int n = int(std::count_if(inputStrips_.begin(), inputStrips_.end(), [this](const auto &kv) { return !filter_ || filter_(kv.first); }));
 	w += n > 0 ? n * kStripWidth + (n - 1) * kSpacing : 180; // 입력이 없으면 안내 글자 자리
 	w += 8; // 스크롤 영역·테두리 여유 (모자라면 가로 스크롤 막대가 생김)
 	w = std::clamp(w, kMinWidth, kMaxWidth);
@@ -917,11 +946,11 @@ void AudioMixerPanel::tick()
 namespace {
 QString busKey(int bus, const char *what)
 {
-	return QStringLiteral("audio/bus%1%2").arg(bus == 1 ? QStringLiteral("A") : QStringLiteral("B"), QLatin1String(what));
+	return QStringLiteral("audio/bus%1%2").arg(QStringLiteral("MAB").mid(bus, 1), QLatin1String(what));
 }
 QString busLabel(int bus)
 {
-	return bus == 1 ? QStringLiteral("BUS A") : QStringLiteral("BUS B");
+	return bus == 0 ? QStringLiteral("Master") : bus == 1 ? QStringLiteral("BUS A") : QStringLiteral("BUS B");
 }
 } // namespace
 
@@ -1033,10 +1062,16 @@ void AudioMixerPanel::setHeadphones(const QString &name, const QString &id, bool
 
 void AudioMixerPanel::chooseDevice(int bus, const QString &name, const QString &id)
 {
-	if (bus == 0)
+	if (bus < 0)
 		setHeadphones(name, id, true);
 	else
 		setBusDevice(bus, name, id, true);
+}
+
+void AudioMixerPanel::setFilter(std::function<bool(const core::Input *)> filter)
+{
+	filter_ = std::move(filter);
+	relayout();
 }
 
 void AudioMixerPanel::updateHeadphoneKnob()
@@ -1099,7 +1134,10 @@ bool AudioMixerPanel::setBusDevice(int bus, const QString &name, const QString &
 		settings.setValue(busKey(bus, "DeviceName"), ok ? name : QString());
 		settings.setValue(busKey(bus, "DeviceId"), ok ? id : QString());
 	}
-	updateBusDeviceButton(bus);
+	if (bus == 0)
+		studio_.audio().syncMasterOutput();
+	else
+		updateBusDeviceButton(bus);
 	refresh();
 	return ok;
 }
@@ -1122,7 +1160,7 @@ void AudioMixerPanel::updateBusDeviceButton(int bus)
 void AudioMixerPanel::restoreHeadphones()
 {
 	QSettings busSettings;
-	for (int bus = 1; bus <= 2; ++bus) {
+	for (int bus = 0; bus <= 2; ++bus) {
 		const QString id = busSettings.value(busKey(bus, "DeviceId")).toString();
 		if (!id.isEmpty())
 			setBusDevice(bus, busSettings.value(busKey(bus, "DeviceName")).toString(), id, false);

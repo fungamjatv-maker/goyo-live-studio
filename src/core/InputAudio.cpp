@@ -242,6 +242,7 @@ void processPre(PreState *st, float *l, float *r, uint32_t n)
 
 void processPost(PostState *st, float **ch, int count, uint32_t n, float rate)
 {
+	st->plugins.process(ch, count, n);
 	if (st->gateOn.load(std::memory_order_relaxed)) {
 		gate(st, ch, count, n, rate);
 	} else {

@@ -34,10 +34,15 @@ inline constexpr Flag kShowTBar{"options/showTBar", "T-Bar", true};
 inline constexpr Flag kShowClocks{"options/showClocks", "Production Clocks", true};
 // Audio
 inline constexpr Flag kInputMeters{"options/inputMeters", "Show Audio Meter next to Inputs", true};
+inline constexpr Flag kAutoMix{"options/autoMix", "Automatically Mix Audio for new inputs", true};
+inline constexpr Flag kMixerCategory{"options/mixerCategory", "Hide Audio Mixers based on selected Category", false};
+inline constexpr Flag kMixerNoWheel{"options/mixerNoWheel", "Disable Mouse Scroll Wheel on Audio Mixers", false};
+inline constexpr Flag kFtbAudio{"options/ftbAudio", "Fade To Black includes Audio", true};
+inline constexpr Flag kSoloPfl{"options/soloPfl", "PFL", false}; // 값: options/inputDelay(ms), options/defaultBus(버스 비트)
 // Alerts
-inline constexpr Flag kAlertVolume{"alerts/volume", "Volume Alert", false};
-inline constexpr Flag kAlertFtb{"alerts/ftb", "Fade To Black Alert", false};
-inline constexpr Flag kAlertRecording{"alerts/recording", "No Recording Alert", false};
+inline constexpr Flag kAlertVolume{"alerts/volume", "Display alert on UI when Volume drops below", false};
+inline constexpr Flag kAlertFtb{"alerts/ftb", "Display alert on UI when Fade To Black (FTB) enabled", false};
+inline constexpr Flag kAlertRecording{"alerts/recording", "Display alert on UI when NOT Recording", false};
 // Web Controller
 inline constexpr Flag kWebEnabled{"web/enabled", "Enabled", false};
 

@@ -931,4 +931,28 @@
 - 확인 (440 Hz 녹음, 기준 -21.1 dB): EQ 500 Hz -12 → -31.4, 컴프레서 20:1 -40 dB → -41.2, 게이트 → 무음, 게인 +6 → -15.1, 채널 믹서·페이더 절반 → -27.1.
   개별 녹화 +6 → -15.1, 로컬 RTMP 송출 +12 → -9.1, BUS A 설정은 MASTER에 걸리지 않음.
   싱크 측정 3번씩: 0.4.0 +5.3 / +4.4 / -33.8 ms, 새것 -5.1 / +5.8 / -4.4 ms. 마스터 지연 200 ms → +209.9 ms. 종료 시 남은 메모리 0.
-- 없는 것: Plugins(VST3), Channel Matrix. NDI·DeckLink로 나가는 소리는 장비가 없어 듣고 확인하지 못했다.
+- 없는 것: Channel Matrix (Plugins는 D-073에서 넣음). NDI·DeckLink로 나가는 소리는 장비가 없어 듣고 확인하지 못했다.
+
+## D-073 오디오 Plugins 탭: VST3 · Audio Unit (2026-12-08)
+- vMix Plugins 탭과 같은 구성: 목록(체크 = 켜기), + / - , ▲▼ 순서, 편집 창. 입력, MASTER, BUS A, BUS B 모두 같은 탭을 쓴다.
+- vMix는 VST3만 쓰지만, Mac에는 Audio Unit 효과가 기본으로 들어 있으므로 함께 쓸 수 있게 했다 (`AudioUnitPlugin_mac.mm`).
+- VST3는 obs-deps에 있는 VST3 SDK 3.8.0(MIT)의 호스팅 코드를 `goyo-vst3` 정적 라이브러리로 묶어 쓴다. 라이선스 문구는 앱의 Resources/licenses에 넣는다.
+- 처리 순서: 채널 믹서 → 플러그인 → 게이트 → EQ → 컴프레서 → 게인 → 자동 게인.
+- 헤드폰: 솔로가 없고 모든 입력의 헤드폰 볼륨이 1.0이면 처리가 끝난 MASTER 소리를 그대로 쓴다 (플러그인을 두 번 돌리지 않음).
+- 이 컴퓨터에 없는 플러그인은 "(not available)"로 남기고 저장된 설정을 지우지 않는다.
+- 확인 (기준 -21.1 dB, 시험용 -6 dB 플러그인): 입력 -27.1, BUS A만 -27.1이고 MASTER는 -21.1. 편집 창 열기·닫기·다시 열기, 순서 바꾸기, 지우기, 입력 삭제, 프로젝트 다시 열기 뒤 종료 정상, 남은 메모리 0.
+- 확인하지 못한 것: Add Plugin 창에서 OK를 눌러 추가하는 동작, 시중의 VST3 플러그인, Windows.
+
+## D-074 메뉴의 세부 창 검수 (2026-12-08)
+- vMix 설명서(help29)의 그림·글과 우리 창을 나란히 비교했다. 실제 vMix 프로그램과 비교한 것은 아니다.
+- 새로 만들거나 배치를 바꾼 것: Input Categories(사용자 분류 16개), Shortcuts 쪽과 Add Shortcut, Audio · Audio Outputs · Alerts 쪽, Triggers Manager,
+  Audio Bus Manager, Statistics, PlayList, MultiCorder.
+- 새 기능: 새 입력의 기본 버스·자동 믹스·PFL·지연, Fade To Black includes Audio, Master 출력 장치, 믹서 분류 거르기, 마우스 휠로 페이더 움직이지 않기.
+  - Fade To Black includes Audio는 vMix 그림처럼 기본이 켜짐이다. 전에는 항상 켜 둔 입력의 소리가 암전 중에도 나갔다.
+  - Master 장치가 헤드폰 장치와 같으면 Master 쪽을 조용히 한다 (같은 소리가 두 번 나지 않게).
+  - MultiCorder 창은 vMix처럼 확인·취소 없이 바로 적용된다. 형식·오디오·폴더는 Record와 같은 설정을 쓴다 (vMix는 따로).
+- 고친 버그: 흰 표에 흰 글씨, 보이지 않는 체크 상자, 잘린 "Mouse Click Action"·"Colour Key" 글자.
+- vMix와 아직 다른 것: 보조 버스 2개(vMix A~G), 송출 4개(vMix 5개), External 출력 1개에 Audio Channels·Delay 없음, 설정의 Outputs/MultiView·Performance·Decoders·
+  Tally Lights·Scripting 쪽 없음, MIDI·단축키 템플릿 없음, Statistics 열이 적음, MultiCorder의 입력별 소리·입력별 폴더·WAV 녹음 없음,
+  Automatically Mix Audio는 새 입력에만 적용, Audio Gap Handling·Voice Shortcuts·Meters Pre-Fader 기본값 없음,
+  Fade To Black includes Audio를 꺼도 화면을 따라가는 입력은 조용해짐.

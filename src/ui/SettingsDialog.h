@@ -3,6 +3,8 @@
 // OK를 눌러야 저장된다. Recording · External Output은 각 톱니 창과 같은 화면을 그대로 넣는다
 #pragma once
 
+#include "core/Macros.h"
+
 #include <QDialog>
 
 #include <functional>
@@ -23,7 +25,7 @@ class SettingsDialog : public QDialog {
 public:
 	// 사람이 고치는 값은 창이 저장하고, 화면에 반영하는 일은 MainWindow가 한다
 	struct Hooks {
-		// 헤드폰 · BUS 장치: bus 0 = 헤드폰, 1 = A, 2 = B
+		// 헤드폰 · BUS 장치: bus -1 = 헤드폰, 0 = MASTER, 1 = A, 2 = B
 		std::function<void(int bus, const QString &name, const QString &id)> setAudioDevice;
 		std::function<void()> showUpdate;
 		std::function<void()> showShortcuts;
@@ -55,6 +57,8 @@ private:
 	TabPages *tabs_;
 	std::vector<QDialog *> embedded_;
 	std::vector<std::function<void()>> apply_;
+	std::vector<core::Macros::Macro> shortcuts_; // OK를 누를 때까지의 사본
+	bool shortcutsChanged_ = false;
 	bool restart_ = false;
 };
 

@@ -441,11 +441,13 @@ void InputSettingsDialog::buildGeneral(QWidget *page)
 	cl->setContentsMargins(0, 0, 0, 0);
 	cl->setSpacing(3);
 	for (int i = 0; i < Input::kColorTagCount; ++i) {
+		if (!studio_.categoryUsed(Input::ColorTag(i)))
+			continue;
 		auto *b = new QPushButton(cats);
 		b->setCheckable(true);
 		b->setAutoDefault(false);
 		b->setFixedSize(26, 20);
-		const QColor c = colorTagColor(Input::ColorTag(i));
+		const QColor c = colorTagColor(studio_, Input::ColorTag(i));
 		b->setStyleSheet(QStringLiteral("QPushButton { background: %1; border: 1px solid #808080; } "
 						"QPushButton:checked { background: %1; border: 3px solid #101010; }")
 					 .arg(c.name()));
@@ -602,6 +604,7 @@ void InputSettingsDialog::buildKey(QWidget *page)
 	auto *v = pageLayout(page);
 	auto *top = new QHBoxLayout();
 	auto *on = new QCheckBox(QStringLiteral("Colour Key"), page);
+	on->setMinimumWidth(on->fontMetrics().horizontalAdvance(on->text()) + 30);
 	top->addWidget(on);
 	connect(on, &QCheckBox::toggled, this, [this](bool b) { editLook([&](Look &l) { l.keyOn = b; }); });
 	auto *swatch = new ColourButton(page);
@@ -628,6 +631,7 @@ void InputSettingsDialog::buildKey(QWidget *page)
 	int r = 0;
 	lookRow(g, r++, QStringLiteral("Chroma Key"), {}, 0, 1, 0, 2, [](Look &l) -> float & { return l.chroma; });
 	auto *filter = new QCheckBox(QStringLiteral("Chroma Key Filter"), page);
+	filter->setMinimumWidth(filter->fontMetrics().horizontalAdvance(filter->text()) + 30);
 	g->addWidget(filter, r, 0);
 	auto *amount = new ValueRow(0, 1, 0, 2, false, page);
 	g->addWidget(amount, r++, 1);

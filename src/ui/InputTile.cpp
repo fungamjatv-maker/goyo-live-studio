@@ -137,9 +137,11 @@ QString kindIconName(int kind)
 
 // ---------------------------------------------------------------- 분류 색
 
-QColor colorTagColor(core::Input::ColorTag tag)
+QColor colorTagColor(const core::Studio &studio, core::Input::ColorTag tag)
 {
 	using T = core::Input::ColorTag;
+	if (int(tag) >= core::Input::kBuiltInTags)
+		return QColor::fromRgb(QRgb(studio.categories()[size_t(tag)].colour));
 	switch (tag) {
 	case T::Red:
 		return QColor(0xd9, 0x3a, 0x3a);
@@ -153,7 +155,7 @@ QColor colorTagColor(core::Input::ColorTag tag)
 		return QColor(0x1f, 0xb8, 0xc0);
 	case T::Blue:
 		return QColor(0x2f, 0x6f, 0xd6);
-	case T::None:
+	default:
 		break;
 	}
 	return QColor(0x8a, 0x8f, 0x9c);
@@ -162,6 +164,8 @@ QColor colorTagColor(core::Input::ColorTag tag)
 QString colorTagLabel(core::Input::ColorTag tag)
 {
 	using T = core::Input::ColorTag;
+	if (int(tag) >= core::Input::kBuiltInTags)
+		return QStringLiteral("Custom %1").arg(int(tag) - core::Input::kBuiltInTags + 1);
 	switch (tag) {
 	case T::Red:
 		return QStringLiteral("Red");
@@ -175,7 +179,7 @@ QString colorTagLabel(core::Input::ColorTag tag)
 		return QStringLiteral("Light Blue");
 	case T::Blue:
 		return QStringLiteral("Blue");
-	case T::None:
+	default:
 		break;
 	}
 	return QStringLiteral("None");
@@ -183,7 +187,7 @@ QString colorTagLabel(core::Input::ColorTag tag)
 
 QString categoryName(const core::Studio &studio, core::Input::ColorTag tag)
 {
-	const std::string &label = studio.categoryLabel(tag);
+	const std::string &label = studio.categories()[size_t(tag)].label;
 	return label.empty() ? colorTagLabel(tag) : QString::fromStdString(label);
 }
 
@@ -427,7 +431,12 @@ void InputTile::refresh()
 
 	// vMix: 분류 색을 정하면 입력 설정 버튼이 그 색으로 바뀐다
 	const core::Input::ColorTag tag = input_->colorTag();
-	setProp(gear_, "tag", QString::fromLatin1(core::Input::colorTagKey(tag)));
+	setProp(gear_, "tag", QString::fromStdString(core::Input::colorTagKey(tag)));
+	const QString style = int(tag) < core::Input::kBuiltInTags
+				      ? QString()
+				      : QStringLiteral("background-color: %1;").arg(colorTagColor(studio_, tag).name());
+	if (gear_->styleSheet() != style)
+		gear_->setStyleSheet(style);
 	gear_->setToolTip(tag == core::Input::ColorTag::None
 				  ? QStringLiteral("Input Settings")
 				  : QStringLiteral("Input Settings. Category: %1").arg(categoryName(studio_, tag)));
@@ -598,8 +607,10 @@ void InputTile::showMenu(const QPoint &globalPos)
 	QMenu *colors = menu.addMenu(QStringLiteral("Category"));
 	for (int i = 0; i < core::Input::kColorTagCount; ++i) {
 		const auto tag = core::Input::ColorTag(i);
+		if (!studio_.categoryUsed(tag))
+			continue;
 		QPixmap swatch(12, 12);
-		swatch.fill(colorTagColor(tag));
+		swatch.fill(colorTagColor(studio_, tag));
 		QAction *a = colors->addAction(QIcon(swatch), i == 0 ? QStringLiteral("None") : categoryName(studio_, tag));
 		a->setCheckable(true);
 		a->setChecked(input_->colorTag() == tag);

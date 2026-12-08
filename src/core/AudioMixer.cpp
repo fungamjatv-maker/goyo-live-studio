@@ -144,8 +144,8 @@ AudioMixer::AudioMixer()
 		blog(LOG_WARNING, "[audio] 영상 숨김 필터를 만들지 못함: 오디오 버스 장면이 화면에 보일 수 있음");
 	obs_set_output_source(kChannel, sceneSource);
 
-	busOutputs_[0] = std::make_unique<BusOutput>(1);
-	busOutputs_[1] = std::make_unique<BusOutput>(2);
+	for (size_t bus = 0; bus < busOutputs_.size(); ++bus)
+		busOutputs_[bus] = std::make_unique<BusOutput>(bus);
 	headphones_ = std::make_unique<BusOutput>(kHeadphoneMix);
 }
 
@@ -399,6 +399,10 @@ void AudioMixer::syncBuses()
 	const bool solo = anySolo();
 	buses_.setVolume(int(kHeadphoneMix), solo ? 1.0f : master);
 	buses_.setOptions(int(kHeadphoneMix), solo ? AudioOptions() : busOptions_[0]);
+	// 입력별 헤드폰 볼륨을 줄이지 않았으면 MASTER 결과를 그대로 쓴다 (플러그인까지 똑같이 들린다, D-073)
+	buses_.setHeadphonesFollowMaster(!solo && std::all_of(items_.begin(), items_.end(), [](const auto &kv) {
+		return kv.first->audioOptions().headphones == 1.0f;
+	}));
 }
 
 void AudioMixer::setBusOptions(int bus, const AudioOptions &options)
@@ -436,7 +440,23 @@ bool AudioMixer::setMonitoringDevice(const std::string &name, const std::string 
 	if (!headphones_->setDevice(name, id, error))
 		return false;
 	blog(LOG_INFO, "[audio] 헤드폰: %s", id.empty() ? "끔" : name.c_str());
+	syncMasterOutput();
 	return true;
+}
+
+void AudioMixer::syncMasterOutput()
+{
+	const bool same = !headphones_->deviceId().empty() && headphones_->deviceId() == busOutputs_[0]->deviceId();
+	busOutputs_[0]->setGain(same ? 0.0f : 1.0f);
+}
+
+void AudioMixer::setBlack(bool black, int ms)
+{
+	if (black_ == black)
+		return;
+	black_ = black;
+	for (int mix : {0, int(kHeadphoneMix)})
+		buses_.fadeTo(mix, black ? 0.0f : 1.0f, ms);
 }
 
 float AudioMixer::takeAlertPeak()

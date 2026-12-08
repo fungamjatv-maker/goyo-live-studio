@@ -4,6 +4,7 @@
 #include "core/Input.h"
 #include "core/Studio.h"
 #include "ui/LevelMeter.h"
+#include "ui/PluginWidgets.h"
 #include "ui/Theme.h"
 
 #include <obs.h>
@@ -262,6 +263,8 @@ void AudioSettingsDialog::build(const QString &name)
 		pages_->addWidget(page);
 	};
 	add(QStringLiteral("General"), buildGeneral());
+	plugins_ = new PluginPage(input_ ? input_->plugins() : &studio_.audio().busPlugins(bus_), name, [s = &studio_]() { s->pluginsChanged(); }, this);
+	add(QStringLiteral("Plugins"), plugins_);
 	add(QStringLiteral("EQ"), buildEq());
 	add(QStringLiteral("Compressor"), buildCompressor());
 	add(QStringLiteral("Noise Gate"), buildGate());
@@ -683,6 +686,7 @@ void AudioSettingsDialog::refresh()
 		break;
 	}
 	gain_->setValue(int(std::lround(o.gainDb * kGainSteps)));
+	plugins_->refresh();
 	gainValue_->setText(tenths(o.gainDb, QStringLiteral(" dB")));
 	autoGain_->setChecked(o.autoGain);
 	delay_->setValue(o.delayMs);

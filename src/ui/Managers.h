@@ -40,6 +40,7 @@ private:
 	core::Studio &studio_;
 	QComboBox *filter_;
 	QTableWidget *table_;
+	QString shape_;
 };
 
 class StatisticsDialog : public QDialog {

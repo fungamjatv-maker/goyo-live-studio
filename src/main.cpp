@@ -69,7 +69,7 @@ int main(int argc, char *argv[])
 			    args[i] == QLatin1String("--bus-test") || args[i] == QLatin1String("--bus-out-test") ||
 			    args[i] == QLatin1String("--bus-fade-test") || args[i] == QLatin1String("--headphone-test") ||
 			    args[i] == QLatin1String("--window-rect") || args[i] == QLatin1String("--update-test") ||
-			    args[i] == QLatin1String("--iso-for") || args[i] == QLatin1String("--audio-settings-test") || args[i] == QLatin1String("--stream-for") ||
+			    args[i] == QLatin1String("--iso-for") || args[i] == QLatin1String("--audio-settings-test") || args[i] == QLatin1String("--plugin-editor-test") || args[i] == QLatin1String("--stream-for") ||
 			    args[i] == QLatin1String("--stream-ui-for")) {
 				++i; // 값 건너뛰기
 				continue;
@@ -100,10 +100,15 @@ int main(int argc, char *argv[])
 			const int seconds = std::max(1, args[idx + 1].toInt());
 			QTimer::singleShot(2000, &window, [&window, seconds]() { window.startIsoForTest(seconds); });
 		}
-		// --audio-settings-test <탭>: 소리가 있는 첫 입력의 오디오 설정 창을 그 탭(0 일반, 1 EQ, 2 컴프레서, 3 노이즈 게이트, 4 채널 믹서, 5 버스 믹서)으로 연다. 10·20·30을 더하면 MASTER·BUS A·BUS B 창 (D-055 화면 확인)
+		// --audio-settings-test <탭>: 소리가 있는 첫 입력의 오디오 설정 창을 그 탭(0 일반, 1 플러그인, 2 EQ, 3 컴프레서, 4 노이즈 게이트, 5 채널 믹서, 6 버스 믹서)으로 연다. 10·20·30을 더하면 MASTER·BUS A·BUS B 창 (D-055 화면 확인)
 		if (const int idx = args.indexOf(QStringLiteral("--audio-settings-test")); idx > 0 && idx + 1 < args.size()) {
 			const int tab = args[idx + 1].toInt();
 			QTimer::singleShot(1500, &window, [&window, tab]() { window.openAudioSettingsForTest(tab); });
+		}
+		// --plugin-editor-test <초>: MASTER와 입력의 플러그인 편집 창을 열고 닫고 빼 본 뒤 종료 (D-073 시험)
+		if (const int idx = args.indexOf(QStringLiteral("--plugin-editor-test")); idx > 0 && idx + 1 < args.size()) {
+			const int seconds = std::max(1, args[idx + 1].toInt());
+			QTimer::singleShot(2000, &window, [&window, seconds]() { window.runPluginEditorTest(seconds); });
 		}
 		// --stream-for <초> / --stream-ui-for <초>: 프로젝트의 목적지를 모두 송출하고 정한 시간 뒤 멈추고 종료 (D-056 시험).
 		// ui면 송출 창과 상태 창도 띄운다. 127.0.0.1 목적지에 키가 없으면 시험 키 "test"를 잠깐 쓴다

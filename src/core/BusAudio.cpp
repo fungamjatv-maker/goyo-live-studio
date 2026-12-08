@@ -96,6 +96,13 @@ void BusAudio::takePost(int mix, int reader, float &left, float &right)
 	right = input_audio::takePeak(p[1]);
 }
 
+void BusAudio::fadeTo(int mix, float level, int ms)
+{
+	Mix &m = mixes_[size_t(mix)];
+	m.fadeStep = 1.0f / std::max(1.0f, float(ms) * float(rate_) / 1000.0f);
+	m.fade = level;
+}
+
 float BusAudio::takeAlert()
 {
 	return input_audio::takePeak(alert_);
@@ -120,10 +127,15 @@ void BusAudio::process(Mix &m, float **ch, int count, uint32_t n)
 
 	const float from = m.volumeNow, to = m.volume.load(std::memory_order_relaxed);
 	m.volumeNow = to;
+	const float fadeTo = m.fade.load(std::memory_order_relaxed), fadeStep = m.fadeStep.load(std::memory_order_relaxed);
+	const float fadeFrom = m.fadeNow;
 	for (int c = 0; c < count; ++c) {
 		float peak = 0.0f;
+		m.fadeNow = fadeFrom;
 		for (uint32_t i = 0; i < n; ++i) {
-			ch[c][i] *= from + (to - from) * float(i + 1) / float(n);
+			if (m.fadeNow != fadeTo)
+				m.fadeNow = m.fadeNow < fadeTo ? std::min(fadeTo, m.fadeNow + fadeStep) : std::max(fadeTo, m.fadeNow - fadeStep);
+			ch[c][i] *= (from + (to - from) * float(i + 1) / float(n)) * m.fadeNow;
 			peak = std::max(peak, std::fabs(ch[c][i]));
 		}
 		peak = std::min(peak, 1.0f); // 나갈 때 0 dBFS에서 잘린다
@@ -152,7 +164,10 @@ void BusAudio::captured(void *param, size_t mix, struct audio_data *data)
 		ch[c] = self->work_.samples[mix][c];
 		std::memcpy(ch[c], data->data[c], sizeof(float) * AUDIO_OUTPUT_FRAMES);
 	}
-	self->process(self->mixes_[mix], ch, std::min(self->channels_, 2), AUDIO_OUTPUT_FRAMES);
+	if (mix == kMixes - 1 && self->followMaster_.load(std::memory_order_relaxed))
+		std::memcpy(self->work_.samples[mix], self->work_.samples[0], sizeof(self->work_.samples[0]));
+	else
+		self->process(self->mixes_[mix], ch, std::min(self->channels_, 2), AUDIO_OUTPUT_FRAMES);
 	if (++self->filled_ < kMixes)
 		return;
 	std::lock_guard lock(self->mutex_);

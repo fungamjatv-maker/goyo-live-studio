@@ -61,10 +61,12 @@ public:
 	// Virtual: 다른 입력 · Output · Preview를 그대로 보여 주는 입력 (설정 "mode" = "" · "output" · "preview")
 	// List: 영상 · 소리 파일 여러 개를 차례로 (vMix List, D-066). 설정 "goyo_list" = 파일 목록, "goyo_index" = 지금 파일, "goyo_loop"
 	// vMix식 입력 분류 색 (입력 창 왼쪽 위 색 탭). None = 분류 없음 (회색 "전체" 탭에서만 보임)
-	enum class ColorTag { None, Red, Green, Orange, Purple, Aqua, Blue };
-	static constexpr int kColorTagCount = 7;
-	// 프로젝트 파일에 저장하는 문자열 ("", "red", ...)
-	static const char *colorTagKey(ColorTag tag);
+	// 7번부터는 사용자가 켜고 색을 정하는 분류 (vMix Custom Categories 16개). 색·이름은 Studio::categories()
+	enum class ColorTag { None, Red, Green, Orange, Purple, Aqua, Blue, Custom1 };
+	static constexpr int kBuiltInTags = 7;
+	static constexpr int kColorTagCount = kBuiltInTags + 16;
+	// 프로젝트 파일에 저장하는 문자열 ("", "red", ..., "custom1", ...)
+	static std::string colorTagKey(ColorTag tag);
 	static ColorTag colorTagFromKey(const char *key);
 
 	// 종류별 OBS 소스 ID와 기본 설정
@@ -195,6 +197,8 @@ public:
 	enum Bus : uint32_t { BusMaster = 1u << 0, BusA = 1u << 1, BusB = 1u << 2 };
 	static constexpr uint32_t kAllBuses = BusMaster | BusA | BusB;
 
+	// 플러그인 목록 (소리가 없는 입력이면 빈 값)
+	PluginChain *plugins() const;
 	// 채널 페이더 (선형 배율 0.0 ~ 1.0)
 	float volume() const { return fader_; }
 	void setVolume(float mul);

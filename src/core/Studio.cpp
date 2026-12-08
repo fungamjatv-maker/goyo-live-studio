@@ -64,7 +64,17 @@ Studio::~Studio()
 
 Input *Studio::createInput(Input::Kind kind, const std::string &name, obs_data_t *settings)
 {
-	return addInput(Input::create(nextInputNumber(), name, kind, settings));
+	std::unique_ptr<Input> in = Input::create(nextInputNumber(), name, kind, settings);
+	if (in) {
+		in->setBuses(defaults_.buses);
+		if (!defaults_.autoMix)
+			in->setAfv(false);
+		AudioOptions a = in->audioOptions();
+		a.soloPfl = defaults_.soloPfl;
+		a.delayMs = defaults_.delayMs;
+		in->setAudioOptions(a);
+	}
+	return addInput(std::move(in));
 }
 
 Input *Studio::addInput(std::unique_ptr<Input> input)
@@ -173,20 +183,14 @@ void Studio::setColorTag(Input *input, Input::ColorTag tag)
 	notifyInputs();
 }
 
-const std::string &Studio::categoryLabel(Input::ColorTag tag) const
+void Studio::setCategories(const Categories &categories)
 {
-	static const std::string empty;
-	const int i = int(tag);
-	return i > 0 && i < Input::kColorTagCount ? categoryLabels_[i] : empty;
-}
-
-void Studio::setCategoryLabels(const std::array<std::string, Input::kColorTagCount> &labels)
-{
-	auto next = labels;
-	next[0].clear();
-	if (next == categoryLabels_)
+	if (categories == categories_)
 		return;
-	categoryLabels_ = next;
+	categories_ = categories;
+	for (const auto &in : inputs_)
+		if (!categoryUsed(in->colorTag()))
+			in->setColorTag(Input::ColorTag::None);
 	notifyInputs();
 }
 
@@ -211,12 +215,13 @@ void Studio::clear()
 	audio_->setMasterMuted(false);
 	audio_->setBusVolume(1, 1.0f);
 	audio_->setBusVolume(2, 1.0f);
-	for (int bus = 0; bus < AudioMixer::kBusCount; ++bus)
+	for (int bus = 0; bus < AudioMixer::kBusCount; ++bus) {
 		audio_->setBusOptions(bus, {});
+		audio_->busPlugins(bus).clear();
+	}
 	unlinkInputs();
 	inputs_.clear();
-	for (auto &label : categoryLabels_)
-		label.clear();
+	categories_ = {};
 	notifyInputs();
 }
 
@@ -482,6 +487,11 @@ void Studio::setBusOptions(int bus, const AudioOptions &options)
 	notifyAudio();
 }
 
+void Studio::pluginsChanged()
+{
+	notifyAudio();
+}
+
 void Studio::setMasterMuted(bool muted)
 {
 	if (audio_->isMasterMuted() == muted)
@@ -517,13 +527,15 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 		obs_data_set_bool(item, "favorite", in->isFavorite());
 		obs_data_set_bool(item, "iso", in->isIso());
 		obs_data_set_bool(item, "collapsed", in->isCollapsed());
-		obs_data_set_string(item, "color", Input::colorTagKey(in->colorTag()));
+		obs_data_set_string(item, "color", Input::colorTagKey(in->colorTag()).c_str());
 		obs_data_set_double(item, "volume", in->volume());
 		obs_data_set_bool(item, "muted", in->isMuted());
 		obs_data_set_double(item, "balance", in->balance());
 		{
 			// 오디오 설정 창 (D-055)
 			input_audio::save(item, in->audioOptions());
+			if (const PluginChain *p = in->plugins())
+				p->save(item);
 		}
 		{
 			// 화면 처리 · 트리거 (D-064)
@@ -578,10 +590,17 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 
 	// 분류 이름: [{"color": "red", "label": "카메라"}, ...]
 	OBSDataArrayAutoRelease categories = obs_data_array_create();
-	for (int i = 1; i < Input::kColorTagCount; ++i) {
+	for (int i = 0; i < Input::kColorTagCount; ++i) {
+		const Category &c = categories_[size_t(i)];
+		if (i >= Input::kBuiltInTags && c == Category())
+			continue;
 		OBSDataAutoRelease item = obs_data_create();
-		obs_data_set_string(item, "color", Input::colorTagKey(Input::ColorTag(i)));
-		obs_data_set_string(item, "label", categoryLabels_[i].c_str());
+		obs_data_set_string(item, "color", Input::colorTagKey(Input::ColorTag(i)).c_str());
+		obs_data_set_string(item, "label", c.label.c_str());
+		if (i >= Input::kBuiltInTags) {
+			obs_data_set_int(item, "rgb", c.colour);
+			obs_data_set_bool(item, "on", c.on);
+		}
 		obs_data_array_push_back(categories, item);
 	}
 	obs_data_set_array(root, "categories", categories);
@@ -682,6 +701,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	for (int bus = 0; bus < AudioMixer::kBusCount; ++bus) {
 		OBSDataAutoRelease d = obs_data_create();
 		input_audio::save(d, audio_->busOptions(bus));
+		audio_->busPlugins(bus).save(d);
 		obs_data_set_obj(audio, kBusOptionKeys[bus], d);
 	}
 	obs_data_set_obj(root, "audio", audio);
@@ -820,6 +840,8 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		input->setBalance(float(obs_data_get_double(item, "balance")));
 		{
 			input->setAudioOptions(input_audio::load(item));
+			if (PluginChain *p = input->plugins())
+				p->load(item);
 		}
 		{
 			InputOptions o;
@@ -889,10 +911,16 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 	OBSDataArrayAutoRelease categories = obs_data_get_array(root, "categories");
 	for (size_t i = 0; categories && i < obs_data_array_count(categories); ++i) {
 		OBSDataAutoRelease item = obs_data_array_item(categories, i);
-		const Input::ColorTag tag = Input::colorTagFromKey(obs_data_get_string(item, "color"));
-		if (tag != Input::ColorTag::None)
-			categoryLabels_[int(tag)] = obs_data_get_string(item, "label");
+		const std::string key = obs_data_get_string(item, "color");
+		const Input::ColorTag tag = Input::colorTagFromKey(key.c_str());
+		if (tag == Input::ColorTag::None && !key.empty())
+			continue;
+		categories_[size_t(tag)] = {obs_data_get_string(item, "label"), uint32_t(obs_data_get_int(item, "rgb")) & 0xffffff,
+					    obs_data_get_bool(item, "on")};
 	}
+	for (const auto &in : inputs_)
+		if (!categoryUsed(in->colorTag()))
+			in->setColorTag(Input::ColorTag::None);
 
 	std::sort(inputs_.begin(), inputs_.end(),
 		  [](const std::unique_ptr<Input> &a, const std::unique_ptr<Input> &b) { return a->number() < b->number(); });
@@ -912,6 +940,8 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		for (int bus = 0; bus < AudioMixer::kBusCount; ++bus) {
 			OBSDataAutoRelease d = obs_data_get_obj(audio, kBusOptionKeys[bus]);
 			audio_->setBusOptions(bus, d ? input_audio::load(d) : AudioOptions());
+			if (d)
+				audio_->busPlugins(bus).load(d);
 		}
 	}
 

@@ -33,6 +33,9 @@ add_library(goyo-core STATIC
   src/core/AudioMeter.cpp
   src/core/AudioMixer.cpp
   src/core/AudioMeter.h
+  src/core/AudioPlugins.cpp
+  src/core/AudioPlugins.h
+  src/core/Vst3Plugin.cpp
   src/core/BrowserPlayer.cpp
   src/core/BusAudio.cpp
   src/core/BusAudio.h
@@ -93,6 +96,40 @@ add_library(goyo-core STATIC
   src/core/SlideshowSource.h
 )
 target_include_directories(goyo-core PUBLIC src)
+# VST3 플러그인 실행 (D-073): OBS 의존성에 들어 있는 Steinberg VST3 SDK (MIT)
+set(GOYO_VST3_DIR "${GOYO_OBS_DEPS_DIR}/include/vst3sdk")
+set(GOYO_VST3_HOSTING "${GOYO_VST3_DIR}/public.sdk/source/vst/hosting")
+add_library(goyo-vst3 STATIC
+  "${GOYO_VST3_DIR}/base/thread/source/flock.cpp"
+  "${GOYO_VST3_DIR}/pluginterfaces/base/coreiids.cpp"
+  "${GOYO_VST3_DIR}/pluginterfaces/base/funknown.cpp"
+  "${GOYO_VST3_DIR}/pluginterfaces/base/conststringtable.cpp"
+  "${GOYO_VST3_DIR}/pluginterfaces/base/ustring.cpp"
+  "${GOYO_VST3_DIR}/public.sdk/source/common/commoniids.cpp"
+  "${GOYO_VST3_DIR}/public.sdk/source/common/commonstringconvert.cpp"
+  "${GOYO_VST3_DIR}/public.sdk/source/common/memorystream.cpp"
+  "${GOYO_VST3_DIR}/public.sdk/source/vst/utility/stringconvert.cpp"
+  "${GOYO_VST3_DIR}/public.sdk/source/vst/vstinitiids.cpp"
+  "${GOYO_VST3_HOSTING}/connectionproxy.cpp"
+  "${GOYO_VST3_HOSTING}/hostclasses.cpp"
+  "${GOYO_VST3_HOSTING}/module.cpp"
+  "${GOYO_VST3_HOSTING}/parameterchanges.cpp"
+  "${GOYO_VST3_HOSTING}/pluginterfacesupport.cpp"
+  "${GOYO_VST3_HOSTING}/plugprovider.cpp"
+  "${GOYO_VST3_HOSTING}/processdata.cpp"
+)
+set_target_properties(goyo-vst3 PROPERTIES AUTOMOC OFF)
+target_include_directories(goyo-vst3 SYSTEM PUBLIC "${GOYO_VST3_DIR}")
+target_compile_definitions(goyo-vst3 PUBLIC $<IF:$<CONFIG:Debug>,DEVELOPMENT=1,RELEASE=1>)
+target_compile_options(goyo-vst3 PRIVATE -w)
+if(APPLE)
+  target_sources(goyo-vst3 PRIVATE "${GOYO_VST3_HOSTING}/module_mac.mm" "${GOYO_VST3_DIR}/public.sdk/source/common/threadchecker_mac.mm")
+  set_source_files_properties("${GOYO_VST3_HOSTING}/module_mac.mm" PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+  target_link_libraries(goyo-vst3 PUBLIC "-framework Cocoa")
+elseif(WIN32)
+  target_sources(goyo-vst3 PRIVATE "${GOYO_VST3_HOSTING}/module_win32.cpp" "${GOYO_VST3_DIR}/public.sdk/source/common/threadchecker_win32.cpp")
+endif()
+target_link_libraries(goyo-core PRIVATE goyo-vst3)
 # NDI SDK 헤더 (MIT, 런타임은 실행 중에 찾아 연다: D-029)
 target_include_directories(goyo-core PRIVATE external/ndi/include)
 target_link_libraries(goyo-core PUBLIC OBS::libobs)
@@ -106,9 +143,9 @@ set(GOYO_UPDATE_FEED "https://github.com/fungamjatv-maker/goyo-live-studio/relea
 target_compile_definitions(goyo-core PRIVATE GOYO_VERSION="${PROJECT_VERSION}" GOYO_UPDATE_FEED="${GOYO_UPDATE_FEED}")
 # 스트림 키 보관: macOS 키체인 / Windows 자격 증명 관리자 (D-025)
 if(APPLE)
-  target_sources(goyo-core PRIVATE src/core/SecretStore_mac.cpp src/core/Performance_mac.cpp src/core/Slides_mac.cpp src/core/Devices_mac.mm)
-  set_source_files_properties(src/core/Devices_mac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
-  target_link_libraries(goyo-core PRIVATE "-framework Security" "-framework CoreFoundation" "-framework IOKit" "-framework ApplicationServices" "-framework ImageIO" "-framework Foundation" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
+  target_sources(goyo-core PRIVATE src/core/SecretStore_mac.cpp src/core/Performance_mac.cpp src/core/Slides_mac.cpp src/core/Devices_mac.mm src/core/AudioUnitPlugin_mac.mm)
+  set_source_files_properties(src/core/Devices_mac.mm src/core/AudioUnitPlugin_mac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+  target_link_libraries(goyo-core PRIVATE "-framework Security" "-framework CoreFoundation" "-framework IOKit" "-framework ApplicationServices" "-framework ImageIO" "-framework Foundation" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework AppKit" "-framework AudioToolbox" "-framework CoreAudioKit")
 elseif(WIN32)
   target_sources(goyo-core PRIVATE src/core/SecretStore_win.cpp src/core/Performance_win.cpp src/core/Slides_win.cpp)
   target_link_libraries(goyo-core PRIVATE Advapi32 pdh)
@@ -118,9 +155,12 @@ set_target_properties(goyo-core PROPERTIES AUTOMOC OFF)
 # ---- ui + 앱 ----
 add_executable(GoyoLiveStudio MACOSX_BUNDLE
   resources/goyo.qrc
+  resources/licenses/VST3-SDK-LICENSE.txt
   src/main.cpp
   src/ui/AudioMixerPanel.cpp
   src/ui/AudioSettingsDialog.cpp
+  src/ui/PluginWidgets.cpp
+  src/ui/PluginWidgets.h
   src/ui/AddInputDialog.cpp
   src/ui/AddInputDialog.h
   src/ui/CameraForm.cpp
@@ -180,6 +220,7 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/Managers.cpp
   src/ui/Managers.h
   src/ui/SettingsDialog.cpp
+	src/ui/ShortcutDialog.cpp
   src/ui/SettingsDialog.h
   src/ui/Prefs.cpp
   src/ui/Prefs.h
@@ -190,6 +231,8 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
 )
 target_link_libraries(GoyoLiveStudio PRIVATE goyo-core Qt6::Widgets Qt6::Svg Qt6::GuiPrivate)
 
+# VST3 SDK(MIT) 라이선스 문구를 앱과 함께 배포한다 (D-073)
+set_source_files_properties(resources/licenses/VST3-SDK-LICENSE.txt PROPERTIES MACOSX_PACKAGE_LOCATION Resources/licenses)
 if(APPLE)
   set_target_properties(GoyoLiveStudio PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/macos/Info.plist.in"

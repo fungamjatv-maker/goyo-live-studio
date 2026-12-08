@@ -71,6 +71,11 @@ public:
 	bool isMasterMuted() const { return masterMuted_; }
 	void setMasterMuted(bool muted);
 
+	// Fade To Black에 맞춰 MASTER와 헤드폰 소리를 ms에 걸쳐 끄고 켠다 (vMix "Fade To Black includes Audio")
+	void setBlack(bool black, int ms);
+	// MASTER 장치와 헤드폰 장치가 같으면 헤드폰만 낸다 (vMix와 같음). 장치를 바꾼 뒤 부른다
+	void syncMasterOutput();
+
 	// 헤드폰 장치 (BusOutput과 같은 장치 목록). id가 비어 있으면 끔. 실패하면 false, error에 까닭
 	using Device = BusOutput::Device;
 	static std::vector<Device> monitoringDevices() { return BusOutput::devices(); }
@@ -81,15 +86,16 @@ public:
 	void setHeadphoneVolume(float mul) { headphones_->setGain(mul); }
 	BusOutput &headphoneOutput() { return *headphones_; }
 
-	// BUS A·B 출력 장치 (bus 1 = A, 2 = B). 장치 선택은 앱 설정에 저장 (UI가 맡음)
-	BusOutput &busOutput(int bus) { return *busOutputs_[bus == 2 ? 1 : 0]; }
-	const BusOutput &busOutput(int bus) const { return *busOutputs_[bus == 2 ? 1 : 0]; }
+	// 버스 출력 장치 (bus 0 = MASTER, 1 = A, 2 = B). 장치 선택은 앱 설정에 저장 (UI가 맡음)
+	BusOutput &busOutput(int bus) { return *busOutputs_[size_t(bus)]; }
+	const BusOutput &busOutput(int bus) const { return *busOutputs_[size_t(bus)]; }
 
 	// 버스 오디오 설정 (bus 0 = MASTER, 1 = A, 2 = B, D-072).
 	// 채널 · 채널 믹서 · 게인 · 자동 게인 · 지연 · EQ · 컴프레서 · 노이즈 게이트만 쓴다 (나머지 항목은 입력 전용)
 	const AudioOptions &busOptions(int bus) const { return busOptions_[size_t(bus)]; }
 	void setBusOptions(int bus, const AudioOptions &options);
 	const input_audio::PostState &busState(int bus) const { return buses_.state(bus); }
+	PluginChain &busPlugins(int bus) { return buses_.plugins(bus); }
 
 	// 마지막 읽은 뒤의 버스 최대 피크 dBFS를 돌려주고 초기화. reader: 0 = 믹서 스트립, 1 = 설정 창
 	void takeBusPeaks(int bus, float &leftDb, float &rightDb, int reader = 0);
@@ -120,7 +126,8 @@ private:
 	std::map<Input *, OBSSourceAutoRelease> delays_; // 입력마다 오디오 지연 필터 (소유)
 	std::map<Input *, std::array<std::unique_ptr<BusSend>, kSendCount>> sends_; // 입력마다 BUS A·B·헤드폰 보내기 (소유)
 	std::array<float, kBusCount> busVolume_ = {1.0f, 1.0f, 1.0f};
-	std::array<std::unique_ptr<BusOutput>, 2> busOutputs_;
+	std::array<std::unique_ptr<BusOutput>, kBusCount> busOutputs_;
+	bool black_ = false;
 	std::unique_ptr<BusOutput> headphones_;
 	float master_ = 1.0f;
 	bool masterMuted_ = false;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // 오디오 설정 창 (vMix "Audio Settings", D-055·D-072). 믹서의 입력·MASTER·BUS A·BUS B 스트립의 톱니 단추로 연다.
-// 왼쪽 탭(일반 · EQ · 컴프레서 · 노이즈 게이트 · 채널 믹서 · 버스 믹서) | 처리 전/후 L·R 미터 | 탭 내용
+// 왼쪽 탭(일반 · 플러그인 · EQ · 컴프레서 · 노이즈 게이트 · 채널 믹서 · 버스 믹서) | 처리 전/후 L·R 미터 | 탭 내용
 // 아래 줄: 입력 헤드폰 볼륨 · 믹서에 보이기 · 솔로 PFL · 닫기
 // 버스 창에는 입력에만 뜻이 있는 것(버스 믹서, 아래 줄의 헤드폰·보이기·PFL)이 없다
 // 창을 연 채로 믹서를 만질 수 있게 모달이 아니다. 바꾸는 즉시 적용된다.
@@ -30,6 +30,7 @@ class Studio;
 namespace goyo::ui {
 
 class LevelMeter;
+class PluginPage;
 class SettingsMeter;
 
 class AudioSettingsDialog : public QDialog {
@@ -45,7 +46,7 @@ public:
 	int bus() const { return bus_; }              // 입력 창이면 -1
 	// 다른 곳(믹서 등)에서 바뀐 값을 다시 보여 준다
 	void refresh();
-	// 탭 고르기 (0 일반, 1 EQ, 2 컴프레서, 3 노이즈 게이트, 4 채널 믹서, 5 버스 믹서)
+	// 탭 고르기 (0 일반, 1 플러그인, 2 EQ, 3 컴프레서, 4 노이즈 게이트, 5 채널 믹서, 6 버스 믹서)
 	void showTab(int index);
 
 private:
@@ -69,6 +70,7 @@ private:
 
 	QListWidget *tabs_ = nullptr;
 	QStackedWidget *pages_ = nullptr;
+	PluginPage *plugins_ = nullptr;
 
 	// 처리 전 / 처리 후 미터와 숫자 (숫자는 0.3초 동안의 최대값)
 	SettingsMeter *meter_ = nullptr;

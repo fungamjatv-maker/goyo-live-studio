@@ -50,8 +50,30 @@ public:
 	// vMix식 분류 색 지정 (입력 창 색 탭)
 	void setColorTag(Input *input, Input::ColorTag tag);
 	// vMix "Input Categories": 분류 색마다 사용자가 붙이는 이름 (빈 문자열 = 이름 없음, 색만 표시)
-	const std::string &categoryLabel(Input::ColorTag tag) const;
-	void setCategoryLabels(const std::array<std::string, Input::kColorTagCount> &labels);
+	// 사용자 분류(7번부터)는 켠 것만 쓰고 색도 정한다. [0]은 전체 탭의 이름
+	struct Category {
+		std::string label;
+		uint32_t colour = 0x000000; // 0xRRGGBB, 사용자 분류만
+		bool on = false;            // 사용자 분류만
+		bool operator==(const Category &) const = default;
+	};
+	using Categories = std::array<Category, Input::kColorTagCount>;
+	const Categories &categories() const { return categories_; }
+	// 끈 사용자 분류의 입력은 분류 없음으로 바뀐다
+	void setCategories(const Categories &categories);
+	bool categoryUsed(Input::ColorTag tag) const
+	{
+		return int(tag) < Input::kBuiltInTags || categories_[size_t(tag)].on;
+	}
+
+	// 새로 만드는 입력의 기본값 (앱 설정, vMix Settings > Audio). 프로젝트를 열 때는 쓰지 않는다
+	struct InputDefaults {
+		uint32_t buses = Input::BusMaster;
+		bool autoMix = true; // 끄면 화면에 없어도 소리가 나는 입력으로 시작
+		bool soloPfl = false;
+		int delayMs = 0;
+	};
+	void setInputDefaults(const InputDefaults &d) { defaults_ = d; }
 	// ---- 화면 처리 (vMix Input Settings, D-064) ----
 	void setInputLook(Input *input, const Look &look);
 	void setInputKey(Input *input, Input *key);
@@ -93,6 +115,8 @@ public:
 	void setBusVolume(int bus, float mul);
 	// 버스 오디오 설정 창 (bus 0 = MASTER, 1 = A, 2 = B, D-072). 프로젝트에 저장
 	void setBusOptions(int bus, const AudioOptions &options);
+	// 입력·버스의 플러그인 목록이나 값을 바꾼 뒤 (D-073)
+	void pluginsChanged();
 	// 오디오 싱크 보정 (ms, 양수 = 소리를 늦춤). 프로젝트에 저장
 	void setAudioSyncOffsetMs(int ms);
 	AudioMixer &audio() { return *audio_; }
@@ -137,7 +161,8 @@ private:
 	std::vector<std::unique_ptr<Input>> inputs_;
 	std::array<Input *, transitions::kStingerCount> stingerInputs_{};
 	bool direct_ = false;
-	std::array<std::string, Input::kColorTagCount> categoryLabels_; // [0](None)은 쓰지 않음
+	Categories categories_;
+	InputDefaults defaults_;
 	std::unique_ptr<Switcher> switcher_;
 	std::unique_ptr<Overlays> overlays_;
 	std::unique_ptr<Playlist> playlist_; // 스위처를 쓰므로 스위처보다 먼저 파괴

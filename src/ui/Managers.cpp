@@ -7,7 +7,9 @@
 #include "core/Picture.h"
 #include "core/Studio.h"
 #include "ui/InputTile.h"
+#include "ui/ShortcutDialog.h"
 #include "ui/Theme.h"
+#include "ui/VmixWidgets.h"
 
 #include <QComboBox>
 #include <QDateTime>
@@ -20,14 +22,16 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QStandardPaths>
-#include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 namespace goyo::ui {
 
 namespace {
+
+constexpr int kBusCell = 32; // Audio Bus Manager 칸
 
 QTableWidget *makeTable(const QStringList &columns, QWidget *parent)
 {
@@ -57,21 +61,37 @@ QString inputText(const core::Input *in)
 	return in ? QStringLiteral("%1 %2").arg(in->number()).arg(QString::fromStdString(in->name())) : QString();
 }
 
-QString valueText(const core::Macros::Step &s)
+// vMix 창 모양: 흰 본문 + 어두운 아래 줄. 돌려준 레이아웃에 아래 단추를 넣는다
+QHBoxLayout *vmixFrame(QDialog *dialog, QWidget *body)
 {
-	switch (core::Macros::info(s.action).value) {
-	case core::Macros::Value::Effect:
-		return QString::fromUtf8(core::transitions::label(core::transitions::fromInt(s.value)));
-	case core::Macros::Value::Channel:
-		return QString::number(s.value + 1);
-	case core::Macros::Value::Ms:
-		return QStringLiteral("%1 ms").arg(s.value);
-	case core::Macros::Value::Percent:
-		return QStringLiteral("%1%").arg(s.value);
-	case core::Macros::Value::None:
-		break;
-	}
-	return {};
+	auto *root = new QVBoxLayout(dialog);
+	root->setContentsMargins(0, 0, 0, 0);
+	root->setSpacing(0);
+	root->addWidget(body, 1);
+	auto *foot = new QWidget(dialog);
+	foot->setObjectName(QStringLiteral("AudioFoot"));
+	foot->setAttribute(Qt::WA_StyledBackground);
+	auto *h = new QHBoxLayout(foot);
+	h->setContentsMargins(8, 8, 8, 8);
+	root->addWidget(foot);
+	return h;
+}
+
+QWidget *lightBody(QDialog *dialog)
+{
+	auto *w = new QWidget(dialog);
+	w->setProperty("light", true);
+	w->setAttribute(Qt::WA_StyledBackground);
+	return w;
+}
+
+QPushButton *footButton(const QString &text, QWidget *parent)
+{
+	auto *b = new QPushButton(text, parent);
+	b->setObjectName(QStringLiteral("AudioClose"));
+	b->setAutoDefault(false);
+	b->setMinimumHeight(32);
+	return b;
 }
 
 } // namespace
@@ -82,7 +102,9 @@ TriggersManager::TriggersManager(core::Studio &studio, QWidget *parent) : QDialo
 {
 	setWindowTitle(QStringLiteral("Triggers Manager"));
 	resize(820, 420);
-	auto *v = new QVBoxLayout(this);
+	QWidget *body = lightBody(this);
+	QHBoxLayout *h = vmixFrame(this, body);
+	auto *v = new QVBoxLayout(body);
 	auto *table = makeTable({QStringLiteral("Source Input"), QStringLiteral("Trigger"), QStringLiteral("Function"),
 				 QStringLiteral("Input"), QStringLiteral("Value"), QStringLiteral("Delay")},
 				this);
@@ -99,20 +121,18 @@ TriggersManager::TriggersManager(core::Studio &studio, QWidget *parent) : QDialo
 			setCell(table, r, 1, event);
 			setCell(table, r, 2, QString::fromUtf8(core::Macros::info(t.step.action).label));
 			setCell(table, r, 3, inputText(t.step.input));
-			setCell(table, r, 4, valueText(t.step));
+			setCell(table, r, 4, stepValueText(t.step));
 			setCell(table, r, 5, t.delayMs ? QStringLiteral("%1 ms").arg(t.delayMs) : QString());
 		}
 	v->addWidget(table, 1);
 	if (table->rowCount() == 0)
 		v->addWidget(new QLabel(QStringLiteral("There are no triggers. Add them in Input Settings > Triggers."), this));
-	auto *h = new QHBoxLayout();
-	auto *go = new QPushButton(QStringLiteral("Go To Input Settings"), this);
+	auto *go = footButton(QStringLiteral("Go To Input Settings"), this);
 	go->setEnabled(false);
-	auto *close = new QPushButton(QStringLiteral("Close"), this);
+	auto *close = footButton(QStringLiteral("Close"), this);
 	h->addWidget(go);
 	h->addStretch(1);
 	h->addWidget(close);
-	v->addLayout(h);
 	const auto open = [this, table, &studio]() {
 		const int r = table->currentRow();
 		if (r < 0)
@@ -132,41 +152,56 @@ TriggersManager::TriggersManager(core::Studio &studio, QWidget *parent) : QDialo
 
 AudioBusManager::AudioBusManager(core::Studio &studio, QWidget *parent) : QDialog(parent), studio_(studio)
 {
+	setObjectName(QStringLiteral("BusManager"));
 	setWindowTitle(QStringLiteral("Audio Bus Manager"));
-	resize(520, 460);
-	auto *v = new QVBoxLayout(this);
-	filter_ = new QComboBox(this);
-	filter_->addItem(QStringLiteral("All Inputs"), -1);
+	resize(560, 400);
+	auto *root = new QVBoxLayout(this);
+	root->setContentsMargins(0, 0, 0, 0);
+	root->setSpacing(0);
+	// 위: 입력 종류 + 버스 이름
+	auto *bar = new QWidget(this);
+	bar->setObjectName(QStringLiteral("AudioFoot"));
+	bar->setAttribute(Qt::WA_StyledBackground);
+	auto *bl = new QHBoxLayout(bar);
+	bl->setContentsMargins(12, 10, 12, 10);
+	bl->setSpacing(0);
+	filter_ = new QComboBox(bar);
+	filter_->setMinimumWidth(230);
+	filter_->addItem(QStringLiteral("All"), -1);
 	filter_->addItem(QStringLiteral("Camera"), int(core::Input::Kind::Camera));
 	filter_->addItem(QStringLiteral("Video"), int(core::Input::Kind::Media));
 	filter_->addItem(QStringLiteral("List"), int(core::Input::Kind::List));
 	filter_->addItem(QStringLiteral("Audio"), int(core::Input::Kind::Audio));
 	filter_->addItem(QStringLiteral("Stream / SRT"), int(core::Input::Kind::Srt));
 	filter_->addItem(QStringLiteral("Web Browser"), int(core::Input::Kind::Browser));
-	v->addWidget(filter_);
-	table_ = makeTable({QStringLiteral("Input"), QStringLiteral("M"), QStringLiteral("A"), QStringLiteral("B"), QString()}, this);
+	bl->addWidget(filter_);
+	bl->addStretch(1);
+	for (const char *name : {"M", "A", "B"}) {
+		auto *l = new QLabel(QString::fromLatin1(name), bar);
+		l->setObjectName(QStringLiteral("BusHead"));
+		l->setAlignment(Qt::AlignCenter);
+		l->setFixedWidth(kBusCell);
+		bl->addWidget(l);
+	}
+	root->addWidget(bar);
+	table_ = makeTable({QString(), QString(), QString(), QString(), QString()}, this);
+	table_->setObjectName(QStringLiteral("BusTable"));
+	table_->setFrameShape(QFrame::NoFrame);
+	table_->setShowGrid(false);
+	table_->setFocusPolicy(Qt::NoFocus);
 	table_->setSelectionMode(QAbstractItemView::NoSelection);
+	table_->horizontalHeader()->hide();
+	table_->verticalHeader()->setDefaultSectionSize(32);
+	table_->horizontalHeader()->setMinimumSectionSize(kBusCell);
 	table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Fixed);
 	table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
 	for (int c = 1; c < 5; ++c)
-		table_->setColumnWidth(c, 44);
-	v->addWidget(table_, 1);
-	auto *close = new QPushButton(QStringLiteral("Close"), this);
-	v->addWidget(close, 0, Qt::AlignRight);
-	connect(close, &QPushButton::clicked, this, &QDialog::close);
+		table_->setColumnWidth(c, kBusCell);
+	auto *tl = new QHBoxLayout();
+	tl->setContentsMargins(12, 8, 12, 8);
+	tl->addWidget(table_);
+	root->addLayout(tl, 1);
 	connect(filter_, &QComboBox::currentIndexChanged, this, &AudioBusManager::refresh);
-	connect(table_, &QTableWidget::cellClicked, this, [this](int row, int col) {
-		core::Input *in = studio_.inputByNumber(table_->item(row, 0)->data(Qt::UserRole).toInt());
-		if (!in || col == 0)
-			return;
-		if (col == 4) {
-			emit audioRequested(in);
-			return;
-		}
-		const uint32_t bus = 1u << (col - 1);
-		studio_.setInputBus(in, bus, !(in->buses() & bus));
-		refresh();
-	});
 	refresh();
 }
 
@@ -177,21 +212,41 @@ void AudioBusManager::refresh()
 	for (const auto &in : studio_.inputs())
 		if (in->hasAudio() && (kind < 0 || int(in->kind()) == kind))
 			list.push_back(in.get());
-	table_->setRowCount(int(list.size()));
-	for (int r = 0; r < int(list.size()); ++r) {
-		setCell(table_, r, 0, inputText(list[size_t(r)]));
-		table_->item(r, 0)->setData(Qt::UserRole, list[size_t(r)]->number());
-		for (int b = 0; b < 3; ++b) {
-			const bool on = list[size_t(r)]->buses() & (1u << b);
-			setCell(table_, r, 1 + b, on ? QStringLiteral("MAB").mid(b, 1) : QString());
-			table_->item(r, 1 + b)->setTextAlignment(Qt::AlignCenter);
-			table_->item(r, 1 + b)->setBackground(on ? QColor(0x1e9c3b) : QColor(0x2a2a2a));
-			table_->item(r, 1 + b)->setForeground(Qt::white);
+	QString shape; // 줄이 그대로면 단추 상태만 바꾼다
+	for (const core::Input *in : list)
+		shape += inputText(in) + QLatin1Char('\n');
+	if (shape != shape_) {
+		shape_ = shape;
+		table_->setRowCount(0);
+		table_->setRowCount(int(list.size()));
+		for (int r = 0; r < int(list.size()); ++r) {
+			const int number = list[size_t(r)]->number();
+			setCell(table_, r, 0, inputText(list[size_t(r)]));
+			auto *gear = new QToolButton(table_);
+			gear->setObjectName(QStringLiteral("BusGear"));
+			gear->setIcon(theme::icon(QStringLiteral("gear"), Qt::white));
+			gear->setToolTip(QStringLiteral("Bus Mixer"));
+			connect(gear, &QToolButton::clicked, this, [this, number]() {
+				if (core::Input *in = studio_.inputByNumber(number))
+					emit audioRequested(in);
+			});
+			table_->setCellWidget(r, 1, gear);
+			for (int b = 0; b < 3; ++b) {
+				auto *cell = new QToolButton(table_);
+				cell->setObjectName(QStringLiteral("BusCell"));
+				cell->setCheckable(true);
+				cell->setAccessibleName(QStringLiteral("Input %1 bus %2").arg(number).arg(QStringLiteral("MAB").mid(b, 1)));
+				connect(cell, &QToolButton::clicked, this, [this, number, b](bool on) {
+					if (core::Input *in = studio_.inputByNumber(number))
+						studio_.setInputBus(in, 1u << b, on);
+				});
+				table_->setCellWidget(r, 2 + b, cell);
+			}
 		}
-		setCell(table_, r, 4, QString());
-		table_->item(r, 4)->setIcon(theme::icon(QStringLiteral("gear"), Qt::white));
-		table_->item(r, 4)->setToolTip(QStringLiteral("Audio Settings"));
 	}
+	for (int r = 0; r < int(list.size()); ++r)
+		for (int b = 0; b < 3; ++b)
+			static_cast<QToolButton *>(table_->cellWidget(r, 2 + b))->setChecked(list[size_t(r)]->buses() & (1u << b));
 }
 
 // ---------------------------------------------------------------- Statistics
@@ -202,9 +257,14 @@ StatisticsDialog::StatisticsDialog(core::Studio &studio, QWidget *parent)
 	  perf_(std::make_unique<core::Performance>(studio.outputs()))
 {
 	setWindowTitle(QStringLiteral("Statistics"));
-	resize(760, 420);
-	auto *v = new QVBoxLayout(this);
-	auto *tabs = new QTabWidget(this);
+	resize(820, 420);
+	auto *tabs = new TabPages(this);
+	QHBoxLayout *h = vmixFrame(this, tabs);
+	const auto page = [tabs](const QString &title, QTableWidget *table) {
+		auto *l = new QVBoxLayout(tabs->addPage(title));
+		l->setContentsMargins(8, 8, 8, 8);
+		l->addWidget(table);
+	};
 	inputs_ = makeTable({QStringLiteral("Input"), QStringLiteral("Type"), QStringLiteral("Video"), QStringLiteral("Audio"),
 			     QStringLiteral("Position")},
 			    tabs);
@@ -213,18 +273,16 @@ StatisticsDialog::StatisticsDialog(core::Studio &studio, QWidget *parent)
 			      QStringLiteral("Dropped"), QStringLiteral("Data")},
 			     tabs);
 	outputs_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-	tabs->addTab(outputs_, QStringLiteral("Outputs"));
-	tabs->addTab(inputs_, QStringLiteral("Inputs"));
-	v->addWidget(tabs, 1);
-	auto *h = new QHBoxLayout();
-	auto *refreshButton = new QPushButton(QStringLiteral("Refresh"), this);
-	auto *reset = new QPushButton(QStringLiteral("Reset"), this);
-	auto *close = new QPushButton(QStringLiteral("Close"), this);
+	page(QStringLiteral("Inputs"), inputs_);
+	page(QStringLiteral("Outputs"), outputs_);
+	tabs->setCurrent(0);
+	auto *refreshButton = footButton(QStringLiteral("Refresh"), this);
+	auto *reset = footButton(QStringLiteral("Reset"), this);
+	auto *close = footButton(QStringLiteral("Close"), this);
 	h->addWidget(refreshButton);
 	h->addWidget(reset);
 	h->addStretch(1);
 	h->addWidget(close);
-	v->addLayout(h);
 	connect(refreshButton, &QPushButton::clicked, this, &StatisticsDialog::refresh);
 	connect(reset, &QPushButton::clicked, this, [this]() {
 		perf_->reset();

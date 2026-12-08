@@ -25,7 +25,8 @@ QLabel *fieldLabel(const QString &text, QWidget *parent, const QColor &colour)
 {
 	auto *l = new QLabel(text, parent);
 	l->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-	l->setMinimumWidth(90);
+	// 최소 폭을 직접 정하면 글자 길이가 무시되므로 긴 글자는 그만큼 넓힌다
+	l->setMinimumWidth(std::max(90, l->fontMetrics().horizontalAdvance(text) + 4));
 	if (colour.isValid())
 		l->setStyleSheet(QStringLiteral("color: %1;").arg(colour.name()));
 	return l;

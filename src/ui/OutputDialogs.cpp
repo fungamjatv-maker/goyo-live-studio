@@ -7,7 +7,9 @@
 #include "ui/ProjectorWindow.h"
 #include "ui/Theme.h"
 
+#include <QAbstractItemView>
 #include <QAction>
+#include <QStyle>
 
 #include <algorithm>
 #include <QButtonGroup>
@@ -215,26 +217,70 @@ void RecordSettingsDialog::accept()
 IsoDialog::IsoDialog(core::Studio &studio, QWidget *parent) : QDialog(parent), studio_(studio)
 {
 	setWindowTitle(QStringLiteral("MultiCorder"));
-	setProperty("light", true);
-	resize(680, 440);
+	setProperty("vmixDark", true);
+	resize(760, 560);
 	auto *root = new QVBoxLayout(this);
-	root->setContentsMargins(14, 12, 14, 12);
-	root->setSpacing(8);
+	root->setContentsMargins(0, 0, 0, 12);
+	root->setSpacing(10);
+	const auto button = [](const QString &text, QWidget *parent) {
+		auto *b = new QPushButton(text, parent);
+		b->setAutoDefault(false);
+		return b;
+	};
 
-	auto *top = new QHBoxLayout();
-	start_ = new QPushButton(this);
-	start_->setMinimumSize(120, 44);
-	start_->setAutoDefault(false);
-	top->addWidget(start_);
-	summary_ = helpLabel({}, this);
-	top->addWidget(summary_, 1);
-	auto *settings = new QPushButton(QStringLiteral("Recording Setup"), this);
-	settings->setAutoDefault(false);
-	top->addWidget(settings);
-	root->addLayout(top);
+	// ---- 위: 형식 단추, Audio, New File Every | Start, Recording Setup ----
+	auto *head = new QWidget(this);
+	head->setObjectName(QStringLiteral("DarkHead"));
+	auto *hl = new QHBoxLayout(head);
+	hl->setContentsMargins(12, 12, 12, 12);
+	hl->setSpacing(16);
+	options_ = new QWidget(head);
+	auto *left = new QVBoxLayout(options_);
+	left->setContentsMargins(0, 0, 0, 0);
+	auto *formats = new QHBoxLayout();
+	formats->setSpacing(6);
+	format_ = new QButtonGroup(this);
+	for (const char *name : {"mp4", "mov", "mkv"}) {
+		auto *b = button(QString::fromLatin1(name).toUpper(), options_);
+		b->setCheckable(true);
+		b->setMinimumSize(92, 30);
+		b->setProperty("format", QString::fromLatin1(name));
+		format_->addButton(b);
+		formats->addWidget(b);
+	}
+	formats->addStretch(1);
+	left->addLayout(formats);
+	left->addStretch(1);
+	auto *form = new QFormLayout();
+	form->setLabelAlignment(Qt::AlignRight);
+	audio_ = new QComboBox(options_);
+	audio_->addItems({QStringLiteral("Master"), QStringLiteral("Bus A"), QStringLiteral("Bus B")});
+	audio_->setMinimumWidth(220);
+	form->addRow(QStringLiteral("Audio"), audio_);
+	split_ = new QSpinBox(options_);
+	split_->setRange(0, 24 * 60);
+	split_->setSpecialValueText(QStringLiteral("None"));
+	split_->setSuffix(QStringLiteral(" Minutes"));
+	split_->setKeyboardTracking(false);
+	split_->setMinimumWidth(220);
+	form->addRow(QStringLiteral("New File Every"), split_);
+	left->addLayout(form);
+	left->addWidget(helpLabel(QStringLiteral("Record uses the same format, audio and folder."), options_));
+	hl->addWidget(options_, 1);
+	auto *right = new QVBoxLayout();
+	start_ = button({}, head);
+	start_->setObjectName(QStringLiteral("PlaylistStart"));
+	start_->setFixedSize(140, 110);
+	right->addWidget(start_);
+	right->addStretch(1);
+	auto *settings = button(QStringLiteral("Recording Setup"), head);
+	settings->setFixedSize(140, 32);
+	right->addWidget(settings);
+	hl->addLayout(right);
+	root->addWidget(head);
 
 	table_ = new QTableWidget(0, 4, this);
-	table_->setHorizontalHeaderLabels({QStringLiteral("Input"), QStringLiteral("Status"), QStringLiteral("Duration"), QStringLiteral("File")});
+	table_->setHorizontalHeaderLabels({QStringLiteral("Input"), QStringLiteral("Status"), QStringLiteral("Duration"), QStringLiteral("Folder / File")});
 	table_->verticalHeader()->hide();
 	table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
 	table_->setSelectionMode(QAbstractItemView::NoSelection);
@@ -253,19 +299,27 @@ IsoDialog::IsoDialog(core::Studio &studio, QWidget *parent) : QDialog(parent), s
 		for (int c = 1; c < 4; ++c)
 			table_->setItem(r, c, new QTableWidgetItem());
 	}
-	root->addWidget(table_, 1);
+	table_->setShowGrid(false);
+	auto *body = new QVBoxLayout();
+	body->setContentsMargins(12, 0, 12, 0);
+	body->setSpacing(10);
+	root->addLayout(body, 1);
+	body->addWidget(table_, 1);
 
 	auto *row = new QHBoxLayout();
-	auto *all = new QPushButton(QStringLiteral("Select All"), this);
-	auto *none = new QPushButton(QStringLiteral("Select None"), this);
-	auto *folder = new QPushButton(QStringLiteral("Open Recording Folder"), this);
-	for (QPushButton *b : {all, none, folder}) {
-		b->setAutoDefault(false);
-		row->addWidget(b);
-	}
+	auto *all = button(QStringLiteral("Select All"), this);
+	auto *none = button(QStringLiteral("Select None"), this);
+	auto *open = button(QStringLiteral("Open Recording Folder"), this);
+	folder_ = button(QStringLiteral("Change Recording Folder"), this);
+	for (QPushButton *b : {all, none, open, folder_})
+		b->setMinimumHeight(32);
+	row->addWidget(all);
+	row->addWidget(none);
+	row->addWidget(open);
 	row->addStretch(1);
-	root->addLayout(row);
-	root->addWidget(okCancel(this));
+	folder_->setMinimumWidth(220);
+	row->addWidget(folder_);
+	body->addLayout(row);
 
 	const auto setAll = [this](bool on) {
 		for (int r = 0; r < table_->rowCount(); ++r)
@@ -273,11 +327,23 @@ IsoDialog::IsoDialog(core::Studio &studio, QWidget *parent) : QDialog(parent), s
 	};
 	connect(all, &QPushButton::clicked, this, [setAll]() { setAll(true); });
 	connect(none, &QPushButton::clicked, this, [setAll]() { setAll(false); });
+	connect(format_, &QButtonGroup::buttonClicked, this, [this](QAbstractButton *b) {
+		editSettings([b](auto &s) { s.format = b->property("format").toString().toStdString(); });
+	});
+	connect(audio_, &QComboBox::activated, this, [this](int i) { editSettings([i](auto &s) { s.audioTrack = i; }); });
+	connect(split_, &QSpinBox::valueChanged, this, [this](int m) { editSettings([m](auto &s) { s.splitMinutes = m; }); });
+	connect(folder_, &QPushButton::clicked, this, [this]() {
+		const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("Recording Folder"),
+								      QString::fromStdString(studio_.outputs().recordFolder()));
+		if (!dir.isEmpty())
+			editSettings([&dir](auto &s) { s.folder = dir.toStdString(); });
+	});
 	connect(settings, &QPushButton::clicked, this, [this]() {
 		emit recordSettingsRequested();
+		split_->clearFocus(); // 입력 칸에 커서가 있으면 refresh()가 값을 건드리지 않는다
 		refresh();
 	});
-	connect(folder, &QPushButton::clicked, this, [this]() {
+	connect(open, &QPushButton::clicked, this, [this]() {
 		const QString dir = QString::fromStdString(studio_.outputs().recordFolder());
 		QDir().mkpath(dir);
 		QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
@@ -306,26 +372,40 @@ void IsoDialog::refresh()
 {
 	core::Outputs &out = studio_.outputs();
 	const core::Outputs::RecordSettings &s = out.recordSettings();
-	start_->setText(out.isIsoRecording() ? QStringLiteral("Stop") : QStringLiteral("Start"));
-	start_->setEnabled(out.isoState() != core::Outputs::State::Stopping);
-	summary_->setText(QStringLiteral("%1, %2, audio %3\n%4")
-				  .arg(QString::fromStdString(s.format).toUpper(),
-				       QString::fromStdString(core::Outputs::codecLabel(s.codec)),
-				       QStringList{QStringLiteral("Master"), QStringLiteral("Bus A"), QStringLiteral("Bus B")}[s.audioTrack],
-				       QDir::toNativeSeparators(QString::fromStdString(out.recordFolder()))));
+	const bool live = out.isIsoRecording(), stopping = out.isoState() == core::Outputs::State::Stopping;
+	start_->setText(live ? QStringLiteral("Stop") : QStringLiteral("Start"));
+	start_->setEnabled(!stopping);
+	if (const QString tone = live ? QStringLiteral("live") : QString(); start_->property("tone").toString() != tone) {
+		start_->setProperty("tone", tone);
+		start_->style()->unpolish(start_);
+		start_->style()->polish(start_);
+	}
+	// 녹화 중에는 설정을 바꿀 수 없다 (Outputs::setRecordSettings와 같은 조건)
+	const bool busy = live || stopping || out.isRecording() || out.recordingState() == core::Outputs::State::Stopping;
+	options_->setEnabled(!busy);
+	folder_->setEnabled(!busy);
+	loading_ = true;
+	for (QAbstractButton *b : format_->buttons())
+		b->setChecked(b->property("format").toString().toStdString() == s.format);
+	if (!audio_->view()->isVisible())
+		audio_->setCurrentIndex(s.audioTrack);
+	if (!split_->hasFocus())
+		split_->setValue(s.splitMinutes);
+	loading_ = false;
+	const QString folder = QDir::toNativeSeparators(QString::fromStdString(out.recordFolder()));
 	const auto status = out.isoStatus();
 	const int64_t started = out.isoStartedNs();
 	for (int r = 0; r < table_->rowCount(); ++r) {
 		const int number = table_->item(r, 0)->data(Qt::UserRole).toInt();
 		const auto it = std::find_if(status.begin(), status.end(), [number](const auto &i) { return i.number == number; });
-		const bool have = it != status.end(), live = have && it->state == core::Outputs::State::Live;
-		table_->item(r, 1)->setText(!have ? QString() : live ? QStringLiteral("Recording")
+		const bool have = it != status.end(), recording = have && it->state == core::Outputs::State::Live;
+		table_->item(r, 1)->setText(!have ? QString() : recording ? QStringLiteral("Recording")
 						  : it->state == core::Outputs::State::Idle ? QStringLiteral("Saved")
 						  : QString::fromUtf8(core::Outputs::stateText(it->state)));
-		if (live && started > 0)
+		if (recording && started > 0)
 			table_->item(r, 2)->setText(
 				QTime(0, 0).addSecs(int((int64_t(os_gettime_ns()) - started) / 1000000000)).toString(QStringLiteral("HH:mm:ss")));
-		table_->item(r, 3)->setText(!have ? QString()
+		table_->item(r, 3)->setText(!have ? folder
 					    : it->error.empty() ? QFileInfo(QString::fromStdString(it->path)).fileName()
 								: QString::fromStdString(it->error));
 	}
@@ -335,13 +415,28 @@ void IsoDialog::applySelection()
 {
 	for (int r = 0; r < table_->rowCount(); ++r)
 		if (core::Input *in = studio_.inputByNumber(table_->item(r, 0)->data(Qt::UserRole).toInt()))
-			studio_.setIso(in, table_->item(r, 0)->checkState() == Qt::Checked);
+			if (const bool on = table_->item(r, 0)->checkState() == Qt::Checked; on != in->isIso()) {
+				studio_.setIso(in, on);
+				changed_ = true;
+			}
 }
 
-void IsoDialog::accept()
+void IsoDialog::editSettings(const std::function<void(core::Outputs::RecordSettings &)> &change)
+{
+	if (loading_)
+		return;
+	core::Outputs::RecordSettings s = studio_.outputs().recordSettings();
+	const core::Outputs::RecordSettings before = s;
+	change(s);
+	if (!(s == before) && studio_.outputs().setRecordSettings(s))
+		changed_ = true;
+	refresh();
+}
+
+void IsoDialog::reject()
 {
 	applySelection();
-	QDialog::accept();
+	done(changed_ ? QDialog::Accepted : QDialog::Rejected);
 }
 
 // ---- 외부 출력 설정 ----

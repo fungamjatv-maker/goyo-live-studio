@@ -9,6 +9,7 @@
 #include "core/WebController.h"
 #include "ui/OutputDialogs.h"
 #include "ui/Prefs.h"
+#include "ui/ShortcutDialog.h"
 #include "ui/VmixWidgets.h"
 
 #include <QCheckBox>
@@ -24,6 +25,7 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTableWidget>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <obs.h>
@@ -77,12 +79,14 @@ SettingsDialog::SettingsDialog(core::Studio &studio, Hooks hooks, QWidget *paren
 	buildAbout(tabs_->addPage(QStringLiteral("About")));
 
 	// ---- 왼쪽 아래: Import · Export · Default ----
-	auto *fl = new QVBoxLayout(tabs_->leftFooter());
-	fl->setContentsMargins(8, 8, 8, 8);
-	fl->setSpacing(5);
+	auto *fl = new QHBoxLayout(tabs_->leftFooter());
+	fl->setContentsMargins(5, 8, 5, 8);
+	fl->setSpacing(4);
 	const auto foot = [&](const QString &text) {
 		auto *b = new QPushButton(text, tabs_->leftFooter());
 		b->setAutoDefault(false);
+		b->setObjectName(QStringLiteral("SettingsSide"));
+		b->setFixedHeight(28);
 		fl->addWidget(b);
 		return b;
 	};
@@ -119,6 +123,10 @@ SettingsDialog::SettingsDialog(core::Studio &studio, Hooks hooks, QWidget *paren
 	bl->addStretch(1);
 	auto *ok = new QPushButton(QStringLiteral("OK"), bar);
 	auto *cancel = new QPushButton(QStringLiteral("Cancel"), bar);
+	for (QPushButton *b : {ok, cancel})
+		b->setObjectName(QStringLiteral("AudioClose"));
+	ok->setFixedSize(100, 32);
+	cancel->setFixedSize(130, 32);
 	ok->setDefault(true);
 	bl->addWidget(ok);
 	bl->addWidget(cancel);
@@ -225,7 +233,7 @@ void SettingsDialog::buildOptions(QWidget *page)
 {
 	auto *v = new QVBoxLayout(page);
 	v->setContentsMargins(20, 14, 20, 14);
-	v->setSpacing(5);
+	v->setSpacing(7);
 	const auto check = [this](const prefs::Flag &f, QWidget *parent) {
 		auto *c = new QCheckBox(QString::fromLatin1(f.label), parent);
 		c->setChecked(prefs::flag(f));
@@ -279,31 +287,49 @@ void SettingsDialog::buildOptions(QWidget *page)
 
 void SettingsDialog::buildAudio(QWidget *page)
 {
-	auto *v = new QVBoxLayout(page);
-	v->setContentsMargins(20, 18, 20, 18);
-	v->setSpacing(8);
-	for (const prefs::Flag *f : {&prefs::kInputMeters}) {
-		auto *c = new QCheckBox(QString::fromLatin1(f->label), page);
-		c->setChecked(prefs::flag(*f));
-		v->addWidget(c);
-		apply_.push_back([c, f]() { prefs::setFlag(*f, c->isChecked()); });
-	}
-	auto *h = new QHBoxLayout();
-	auto *delay = new QSpinBox(page);
-	delay->setRange(0, 1000);
-	delay->setSingleStep(5);
-	delay->setSuffix(QStringLiteral(" ms"));
-	delay->setValue(studio_.audio().syncOffsetMs());
-	h->addWidget(new QLabel(QStringLiteral("Input Audio Delay"), page));
-	h->addWidget(delay);
-	h->addStretch(1);
-	v->addLayout(h);
-	v->addWidget(note(QStringLiteral("Delays the audio of every input so it matches the picture. The default is %1 ms. "
+	QGridLayout *g = grid(page);
+	int r = 0;
+	const auto check = [this, page](const prefs::Flag &f) {
+		auto *c = new QCheckBox(QString::fromLatin1(f.label), page);
+		c->setChecked(prefs::flag(f));
+		apply_.push_back([c, &f]() { prefs::setFlag(f, c->isChecked()); });
+		return c;
+	};
+	for (const prefs::Flag *f : {&prefs::kAutoMix, &prefs::kInputMeters, &prefs::kMixerCategory, &prefs::kMixerNoWheel, &prefs::kFtbAudio})
+		g->addWidget(check(*f), r++, 1);
+	const auto spin = [page](int value) {
+		auto *s = new QSpinBox(page);
+		s->setRange(0, 1000);
+		s->setSingleStep(5);
+		s->setSuffix(QStringLiteral(" ms"));
+		s->setValue(value);
+		s->setFixedWidth(160);
+		return s;
+	};
+	const auto head = [page](const QString &text) {
+		QLabel *l = fieldLabel(text, page);
+		l->setObjectName(QStringLiteral("VBold"));
+		return l;
+	};
+	g->setRowMinimumHeight(r++, 8);
+	auto *input = spin(prefs::value("options/inputDelay", 0).toInt());
+	g->addWidget(head(QStringLiteral("Default Input Audio Delay:")), r, 0);
+	g->addWidget(input, r++, 1, Qt::AlignLeft);
+	g->addWidget(note(QStringLiteral("Only for inputs added from now on."), page), r++, 1);
+	g->addWidget(head(QStringLiteral("Default Input Solo Mode:")), r, 0);
+	g->addWidget(check(prefs::kSoloPfl), r++, 1);
+	g->setRowMinimumHeight(r++, 8);
+	auto *delay = spin(studio_.audio().syncOffsetMs());
+	g->addWidget(head(QStringLiteral("Audio Delay:")), r, 0);
+	g->addWidget(delay, r++, 1, Qt::AlignLeft);
+	g->addWidget(note(QStringLiteral("Delays the audio of every input so it matches the picture. The default is %1 ms. "
 					 "Increase it if audio is earlier than video, decrease it if audio is later.")
 				  .arg(core::AudioMixer::kDefaultSyncOffsetMs),
-			  page));
-	v->addStretch(1);
-	apply_.push_back([this, delay]() {
+			  page),
+		     r++, 1);
+	g->setRowStretch(r, 1);
+	apply_.push_back([this, input, delay]() {
+		prefs::setValue("options/inputDelay", input->value());
 		if (delay->value() != studio_.audio().syncOffsetMs())
 			studio_.setAudioSyncOffsetMs(delay->value());
 	});
@@ -312,31 +338,49 @@ void SettingsDialog::buildAudio(QWidget *page)
 void SettingsDialog::buildAudioOutputs(QWidget *page)
 {
 	QGridLayout *g = grid(page);
-	const char *names[] = {"Headphones", "A", "B"};
+	// bus: 0 = MASTER, -1 = 헤드폰, 1 = A, 2 = B
+	const std::pair<const char *, int> rows[] = {{"Master Output", 0}, {"Headphones", -1}, {"A", 1}, {"B", 2}};
 	const auto devices = core::BusOutput::devices();
-	for (int bus = 0; bus < 3; ++bus) {
+	int r = 0;
+	for (const auto &[name, bus] : rows) {
+		if (bus == 1)
+			g->setRowMinimumHeight(r++, 14);
 		auto *c = new QComboBox(page);
 		c->addItem(QStringLiteral("None"), QString());
 		for (const auto &d : devices)
 			c->addItem(QString::fromStdString(d.name), QString::fromStdString(d.id));
 		core::AudioMixer &a = studio_.audio();
-		const QString now = QString::fromStdString(bus == 0 ? a.monitoringDeviceId() : a.busOutput(bus).deviceId());
+		const QString now = QString::fromStdString(bus < 0 ? a.monitoringDeviceId() : a.busOutput(bus).deviceId());
 		if (c->findData(now) < 0)
 			c->addItem(QStringLiteral("(not connected)"), now);
 		c->setCurrentIndex(c->findData(now));
-		g->addWidget(fieldLabel(QString::fromLatin1(names[bus]), page), bus, 0);
-		g->addWidget(c, bus, 1);
-		apply_.push_back([this, c, bus, now]() {
+		QLabel *l = fieldLabel(QString::fromLatin1(name), page);
+		l->setObjectName(QStringLiteral("VBold"));
+		g->addWidget(l, r, 0);
+		g->addWidget(c, r++, 1);
+		apply_.push_back([this, c, bus = bus, now]() {
 			const QString id = c->currentData().toString();
 			if (id != now)
 				hooks_.setAudioDevice(bus, id.isEmpty() ? QString() : c->currentText(), id);
 		});
 	}
-	g->addWidget(note(QStringLiteral("Headphones plays Master, or only the inputs with Solo enabled. "
-					 "A and B are separate mixes: select the inputs with the A and B buttons of the Audio Mixer."),
+	g->addWidget(note(QStringLiteral("Headphones plays Master, or only the inputs with Solo enabled. If Master Output and Headphones use "
+					 "the same device, only Headphones is heard. A and B are separate mixes: select the inputs with the "
+					 "A and B buttons of the Audio Mixer."),
 			  page),
-		     3, 1);
-	g->setRowStretch(4, 1);
+		     r++, 1);
+	g->setRowMinimumHeight(r++, 14);
+	auto *def = new QComboBox(page);
+	def->addItem(QStringLiteral("Master"), int(core::Input::BusMaster));
+	def->addItem(QStringLiteral("A"), int(core::Input::BusA));
+	def->addItem(QStringLiteral("B"), int(core::Input::BusB));
+	def->setCurrentIndex(std::max(0, def->findData(prefs::value("options/defaultBus", int(core::Input::BusMaster)).toInt())));
+	QLabel *l = fieldLabel(QStringLiteral("Default Bus for New Inputs"), page);
+	l->setObjectName(QStringLiteral("VBold"));
+	g->addWidget(l, r, 0);
+	g->addWidget(def, r++, 1);
+	apply_.push_back([def]() { prefs::setValue("options/defaultBus", def->currentData()); });
+	g->setRowStretch(r, 1);
 }
 
 // ---------------------------------------------------------------- Web Controller
@@ -397,37 +441,141 @@ void SettingsDialog::buildWeb(QWidget *page)
 
 void SettingsDialog::buildShortcuts(QWidget *page)
 {
-	auto *v = new QVBoxLayout(page);
-	v->setContentsMargins(14, 14, 14, 14);
-	auto *t = new QTableWidget(0, 3, page);
-	t->setHorizontalHeaderLabels({QStringLiteral("Key"), QStringLiteral("Name"), QStringLiteral("Functions")});
+	auto *g = new QGridLayout(page);
+	g->setContentsMargins(10, 12, 10, 12);
+	auto *t = new QTableWidget(0, 5, page);
+	t->setHorizontalHeaderLabels({QStringLiteral("Key"), QStringLiteral("Function"), QStringLiteral("Value"), QStringLiteral("Input"),
+				      QStringLiteral("Title")});
+	t->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+	t->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
 	t->verticalHeader()->hide();
-	t->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
-	t->setColumnWidth(0, 110);
-	t->setColumnWidth(1, 170);
+	t->verticalHeader()->setDefaultSectionSize(22);
+	for (int c = 0; const int w : {100, 170, 90, 120})
+		t->setColumnWidth(c++, w);
 	t->setEditTriggers(QAbstractItemView::NoEditTriggers);
 	t->setSelectionBehavior(QAbstractItemView::SelectRows);
-	for (const auto &m : studio_.macros().macros()) {
-		QStringList steps;
-		for (const auto &s : m.steps)
-			steps << QString::fromUtf8(core::Macros::info(s.action).label) +
-					 (s.input ? QStringLiteral(" %1").arg(s.input->number()) : QString());
-		const int r = t->rowCount();
-		t->insertRow(r);
-		t->setItem(r, 0, new QTableWidgetItem(QString::fromStdString(m.shortcut)));
-		t->setItem(r, 1, new QTableWidgetItem(QString::fromStdString(m.name)));
-		t->setItem(r, 2, new QTableWidgetItem(steps.join(QStringLiteral(", "))));
+	t->setSelectionMode(QAbstractItemView::SingleSelection);
+	g->addWidget(t, 0, 0);
+
+	shortcuts_ = studio_.macros().macros();
+	const auto fill = [this, t](int select) {
+		t->setRowCount(int(shortcuts_.size()));
+		for (int r = 0; r < int(shortcuts_.size()); ++r) {
+			const core::Macros::Macro &m = shortcuts_[size_t(r)];
+			const core::Macros::Step *s = m.steps.size() == 1 ? &m.steps.front() : nullptr;
+			const QString cells[] = {
+				QKeySequence::fromString(QString::fromStdString(m.shortcut), QKeySequence::PortableText)
+					.toString(QKeySequence::NativeText),
+				s ? QString::fromUtf8(core::Macros::info(s->action).label) : QStringLiteral("%1 functions").arg(m.steps.size()),
+				s ? stepValueText(*s) : QString(),
+				s && s->input ? QStringLiteral("%1 %2").arg(s->input->number()).arg(QString::fromStdString(s->input->name())) : QString(),
+				QString::fromStdString(m.name)};
+			for (int c = 0; c < 5; ++c)
+				t->setItem(r, c, new QTableWidgetItem(cells[c]));
+		}
+		if (select >= 0 && select < t->rowCount())
+			t->selectRow(select);
+	};
+
+	auto *order = new QVBoxLayout();
+	auto *up = new QToolButton(page);
+	auto *down = new QToolButton(page);
+	up->setText(QStringLiteral("▲"));
+	down->setText(QStringLiteral("▼"));
+	order->addStretch(1);
+	for (QToolButton *b : {up, down}) {
+		b->setFixedSize(26, 24);
+		b->setStyleSheet(QStringLiteral("padding: 0;"));
+		order->addWidget(b);
 	}
-	v->addWidget(t, 1);
-	auto *edit = new QPushButton(QStringLiteral("Add / Edit"), page);
-	v->addWidget(edit, 0, Qt::AlignLeft);
-	const auto open = [this]() {
+	order->addStretch(1);
+	g->addLayout(order, 0, 1);
+
+	auto *h = new QHBoxLayout();
+	const auto button = [&](const QString &text) {
+		auto *b = new QPushButton(text, page);
+		b->setAutoDefault(false);
+		b->setFixedSize(84, 28);
+		h->addWidget(b);
+		return b;
+	};
+	auto *add = button(QStringLiteral("Add"));
+	auto *edit = button(QStringLiteral("Edit"));
+	auto *clone = button(QStringLiteral("Clone"));
+	auto *remove = button(QStringLiteral("Remove"));
+	h->addStretch(1);
+	auto *macros = button(QStringLiteral("Macros"));
+	macros->setToolTip(QStringLiteral("Assign several functions to one key"));
+	g->addLayout(h, 1, 0);
+
+	const auto buttons = [this, t, edit, clone, remove, up, down]() {
+		const int row = t->currentRow(), n = int(shortcuts_.size());
+		const bool any = row >= 0 && row < n;
+		for (QPushButton *b : {edit, clone, remove})
+			b->setEnabled(any);
+		up->setEnabled(any && row > 0);
+		down->setEnabled(any && row < n - 1);
+	};
+	const auto changed = [this, fill, buttons](int select) {
+		shortcutsChanged_ = true;
+		fill(select);
+		buttons();
+	};
+	// 기능이 여러 개인 것은 매크로 창에서
+	const auto openMacros = [this]() {
 		accept();
 		if (result() == QDialog::Accepted)
 			hooks_.showShortcuts();
 	};
-	connect(edit, &QPushButton::clicked, this, open);
-	connect(t, &QTableWidget::cellDoubleClicked, this, open);
+	const auto openEdit = [this, t, changed, openMacros]() {
+		const int row = t->currentRow();
+		if (row < 0 || row >= int(shortcuts_.size()))
+			return;
+		if (shortcuts_[size_t(row)].steps.size() > 1) {
+			openMacros();
+			return;
+		}
+		ShortcutDialog dlg(studio_, shortcuts_[size_t(row)], false, this);
+		if (dlg.exec() != QDialog::Accepted)
+			return;
+		shortcuts_[size_t(row)] = dlg.macro();
+		changed(row);
+	};
+	connect(add, &QPushButton::clicked, this, [this, changed]() {
+		ShortcutDialog dlg(studio_, {}, true, this);
+		if (dlg.exec() != QDialog::Accepted)
+			return;
+		shortcuts_.push_back(dlg.macro());
+		changed(int(shortcuts_.size()) - 1);
+	});
+	connect(edit, &QPushButton::clicked, this, openEdit);
+	connect(t, &QTableWidget::cellDoubleClicked, this, openEdit);
+	connect(clone, &QPushButton::clicked, this, [this, t, changed]() {
+		core::Macros::Macro m = shortcuts_[size_t(t->currentRow())];
+		m.shortcut.clear(); // 같은 키가 둘이면 둘 다 동작하지 않는다
+		shortcuts_.insert(shortcuts_.begin() + t->currentRow() + 1, m);
+		changed(t->currentRow() + 1);
+	});
+	connect(remove, &QPushButton::clicked, this, [this, t, changed]() {
+		const int row = t->currentRow();
+		shortcuts_.erase(shortcuts_.begin() + row);
+		changed(std::min(row, int(shortcuts_.size()) - 1));
+	});
+	const auto move = [this, t, changed](int by) {
+		const int row = t->currentRow();
+		std::swap(shortcuts_[size_t(row)], shortcuts_[size_t(row + by)]);
+		changed(row + by);
+	};
+	connect(up, &QToolButton::clicked, this, [move]() { move(-1); });
+	connect(down, &QToolButton::clicked, this, [move]() { move(1); });
+	connect(macros, &QPushButton::clicked, this, openMacros);
+	connect(t, &QTableWidget::itemSelectionChanged, this, buttons);
+	fill(0);
+	buttons();
+	apply_.push_back([this]() {
+		if (shortcutsChanged_)
+			studio_.macros().setMacros(shortcuts_);
+	});
 }
 
 // ---------------------------------------------------------------- Alerts
@@ -436,30 +584,47 @@ void SettingsDialog::buildAlerts(QWidget *page)
 {
 	auto *v = new QVBoxLayout(page);
 	v->setContentsMargins(20, 18, 20, 18);
-	v->setSpacing(8);
+	v->setSpacing(10);
+	const auto head = [page, v](const char *text) {
+		auto *l = new QLabel(QString::fromLatin1(text), page);
+		l->setObjectName(QStringLiteral("VBold"));
+		v->addWidget(l);
+	};
 	const auto check = [this, page](const prefs::Flag &f) {
 		auto *c = new QCheckBox(QString::fromLatin1(f.label), page);
 		c->setChecked(prefs::flag(f));
 		apply_.push_back([c, &f]() { prefs::setFlag(f, c->isChecked()); });
 		return c;
 	};
+	head("Volume Alert");
 	auto *h = new QHBoxLayout();
 	h->addWidget(check(prefs::kAlertVolume));
-	h->addSpacing(6);
-	h->addWidget(new QLabel(QStringLiteral("when Master is below"), page));
+	h->addSpacing(10);
 	auto *db = new QSpinBox(page);
 	db->setRange(-60, 0);
-	db->setSuffix(QStringLiteral(" dB"));
 	db->setValue(prefs::value("alerts/volumeDb", -20).toInt());
+	auto *seconds = new QSpinBox(page);
+	seconds->setRange(1, 600);
+	seconds->setValue(prefs::value("alerts/volumeSeconds", 5).toInt());
 	h->addWidget(db);
-	h->addWidget(new QLabel(QStringLiteral("for 5 seconds"), page));
+	h->addWidget(new QLabel(QStringLiteral("dB for"), page));
+	h->addWidget(seconds);
+	h->addWidget(new QLabel(QStringLiteral("seconds."), page));
 	h->addStretch(1);
 	v->addLayout(h);
+	v->addSpacing(8);
+	head("Fade To Black Alert");
 	v->addWidget(check(prefs::kAlertFtb));
+	v->addSpacing(8);
+	head("No Recording Alert");
 	v->addWidget(check(prefs::kAlertRecording));
+	v->addSpacing(8);
 	v->addWidget(note(QStringLiteral("Alerts are shown above the Output window only. They are not recorded or streamed."), page));
 	v->addStretch(1);
-	apply_.push_back([db]() { prefs::setValue("alerts/volumeDb", db->value()); });
+	apply_.push_back([db, seconds]() {
+		prefs::setValue("alerts/volumeDb", db->value());
+		prefs::setValue("alerts/volumeSeconds", seconds->value());
+	});
 }
 
 void SettingsDialog::buildAbout(QWidget *page)

@@ -143,7 +143,7 @@ private:
 PlaylistWindow::PlaylistWindow(core::Studio &studio, QWidget *parent) : QDialog(parent), studio_(studio)
 {
 	setWindowTitle(QStringLiteral("PlayList"));
-	setProperty("light", true);
+	setProperty("vmixDark", true); // vMix: 어두운 바탕에 흰 목록 (Theme.cpp)
 	resize(820, 520);
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(14, 12, 14, 12);
@@ -156,13 +156,16 @@ PlaylistWindow::PlaylistWindow(core::Studio &studio, QWidget *parent) : QDialog(
 
 	// ---- 플레이리스트 고르기 ----
 	auto *top = new QHBoxLayout();
-	top->addWidget(new QLabel(QStringLiteral("Playlist"), this));
+	auto *create = button(QStringLiteral("New PlayList"));
+	auto *erase = button(QStringLiteral("Delete PlayList"));
+	for (QPushButton *b : {create, erase}) {
+		b->setMinimumSize(120, 28);
+		top->addWidget(b);
+	}
+	top->addStretch(1);
 	lists_ = new QComboBox(this);
-	top->addWidget(lists_, 1);
-	auto *create = button(QStringLiteral("New"));
-	auto *erase = button(QStringLiteral("Delete"));
-	top->addWidget(create);
-	top->addWidget(erase);
+	lists_->setMinimumWidth(190);
+	top->addWidget(lists_);
 	root->addLayout(top);
 	connect(lists_, &QComboBox::activated, this, [this](int i) {
 		studio_.playlist().selectList(i);
@@ -269,12 +272,11 @@ PlaylistWindow::PlaylistWindow(core::Studio &studio, QWidget *parent) : QDialog(
 	fromSelected_ = option(QStringLiteral("Begin from selected item"), QStringLiteral("Start from the item selected in the list"));
 	clearOverlays_ = option(QStringLiteral("Clear Overlays"), QStringLiteral("Turn off all overlays before starting"));
 	manual_ = option(QStringLiteral("Manual Mode"), QStringLiteral("Only Next moves to the next item"));
-	opts->addStretch(1);
+	opts->insertStretch(0, 1);
 	root->addLayout(opts);
 
 	// ---- 진행 ----
 	status_ = new QLabel(this);
-	root->addWidget(status_);
 	progress_ = new QProgressBar(this);
 	progress_->setTextVisible(false);
 	progress_->setFixedHeight(6);
@@ -300,10 +302,10 @@ PlaylistWindow::PlaylistWindow(core::Studio &studio, QWidget *parent) : QDialog(
 	connect(next, &QPushButton::clicked, this, [this]() { studio_.playlist().next(); });
 	connect(close, &QPushButton::clicked, this, &QDialog::hide);
 	close->setToolTip(QStringLiteral("The PlayList continues after this window is closed"));
+	play->addWidget(status_, 1);
 	play->addWidget(startStop_);
 	play->addWidget(prev);
 	play->addWidget(next);
-	play->addStretch(1);
 	play->addWidget(close);
 	root->addLayout(play);
 

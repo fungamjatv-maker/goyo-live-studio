@@ -7,6 +7,7 @@
 #include "core/LiveInput.h"
 #include "ui/CameraForm.h"
 #include "ui/AudioSettingsDialog.h"
+#include "ui/PluginWidgets.h"
 #include "ui/DisplayWidget.h"
 #include "ui/SlideImporter.h"
 #include "ui/SlideshowDialog.h"
@@ -29,6 +30,7 @@
 #include "ui/OverlaySettingsDialog.h"
 #include "ui/Prefs.h"
 #include "ui/SettingsDialog.h"
+#include "ui/ShortcutDialog.h"
 #include "core/WebController.h"
 #include "ui/Theme.h"
 #include "ui/PropertiesDialog.h"
@@ -309,6 +311,10 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 
 	// ---- core → UI 알림 (모두 메인 스레드에서 호출됨) ----
 	studio_->switcher().onChanged = [this]() { onSwitcherChanged(); };
+	connect(inputs_, &InputPanel::filterChanged, this, [this]() {
+		if (prefs::flag(prefs::kMixerCategory))
+			mixer_->relayout();
+	});
 	studio_->overlays().onChanged = [this]() {
 		inputs_->refreshStates();
 		transitions_->refresh();
@@ -995,6 +1001,7 @@ void MainWindow::onSwitcherChanged()
 	transitions_->refresh();
 	inputs_->refreshStates();
 	mixer_->refresh(); // AFV 채널의 "소리 나감" 표시
+	studio_->audio().setBlack(sw.isBlack() && prefs::flag(prefs::kFtbAudio), sw.fadeToBlackMs());
 }
 
 // ---------------------------------------------------------------- 입력
@@ -1564,6 +1571,24 @@ void MainWindow::showForTest(const QString &what)
 		showBusManager();
 	} else if (p[0] == QLatin1String("triggers")) {
 		showTriggersManager();
+	} else if (p[0] == QLatin1String("shortcut")) {
+		QTimer::singleShot(0, this, [this]() { ShortcutDialog(*studio_, {}, true, this).exec(); });
+	} else if (p[0] == QLatin1String("macros")) {
+		showMacroWindow();
+	} else if (p[0] == QLatin1String("categories")) {
+		QTimer::singleShot(0, this, [this]() { inputs_->editCategories(0); });
+	} else if (p[0] == QLatin1String("record")) {
+		QTimer::singleShot(0, this, &MainWindow::editRecordSettings);
+	} else if (p[0] == QLatin1String("external")) {
+		QTimer::singleShot(0, this, &MainWindow::editExternalSettings);
+	} else if (p[0] == QLatin1String("stream")) {
+		QTimer::singleShot(0, this, [this]() { openStreamDialog(QString()); });
+	} else if (p[0] == QLatin1String("status")) {
+		openStreamStatus();
+	} else if (p[0] == QLatin1String("delay")) {
+		QTimer::singleShot(0, this, &MainWindow::editAudioSync);
+	} else if (p[0] == QLatin1String("title")) {
+		QTimer::singleShot(0, this, [this]() { addInput(int(core::Input::Kind::Template)); });
 	} else if (p[0] == QLatin1String("input")) {
 		editInput(studio_->inputByNumber(number(1)));
 		if (inputDialog_)
@@ -1600,7 +1625,11 @@ void MainWindow::showBusManager()
 	if (!busManager_) {
 		busManager_ = new AudioBusManager(*studio_, this);
 		busManager_->setAttribute(Qt::WA_DeleteOnClose);
-		connect(busManager_, &AudioBusManager::audioRequested, this, &MainWindow::editInputAudio);
+		connect(busManager_, &AudioBusManager::audioRequested, this, [this](core::Input *in) {
+			editInputAudio(in);
+			if (audioDialog_)
+				audioDialog_->showTab(6); // Bus Mixer
+		});
 	}
 	busManager_->show();
 	busManager_->raise();
@@ -1743,7 +1772,7 @@ void MainWindow::updateAlerts()
 	QString text;
 	const bool loud = studio_->audio().takeAlertPeak() >= float(prefs::value("alerts/volumeDb", -20).toInt());
 	quietSeconds_ = loud ? 0 : quietSeconds_ + 1;
-	if (prefs::flag(prefs::kAlertVolume) && quietSeconds_ >= 5)
+	if (prefs::flag(prefs::kAlertVolume) && quietSeconds_ >= prefs::value("alerts/volumeSeconds", 5).toInt())
 		text = QStringLiteral("LOW VOLUME");
 	else if (prefs::flag(prefs::kAlertFtb) && studio_->switcher().isBlack())
 		text = QStringLiteral("FADE TO BLACK");
@@ -1758,6 +1787,16 @@ void MainWindow::applyPrefs()
 	qApp->setStyleSheet(theme::styleSheet() + prefs::colourStyle());
 	transitions_->applyPrefs();
 	inputs_->applyPrefs();
+	mixer_->setFilter(prefs::flag(prefs::kMixerCategory)
+				  ? std::function<bool(const core::Input *)>([this](const core::Input *in) { return inputs_->matchesFilter(in); })
+				  : nullptr);
+	core::Studio::InputDefaults d;
+	d.buses = uint32_t(prefs::value("options/defaultBus", core::Input::BusMaster).toInt());
+	d.autoMix = prefs::flag(prefs::kAutoMix);
+	d.soloPfl = prefs::flag(prefs::kSoloPfl);
+	d.delayMs = std::clamp(prefs::value("options/inputDelay", 0).toInt(), 0, 1000);
+	studio_->setInputDefaults(d);
+	onSwitcherChanged();
 	updateRowHeights();
 }
 
@@ -1944,6 +1983,60 @@ void MainWindow::openAudioSettingsForTest(int tab)
 			audioDialog_->showTab(tab);
 		return;
 	}
+}
+
+// 편집 창을 모두 열고 → 닫았다 다시 열고 → 창을 연 채 순서 바꾸기·빼기·입력 지우기·프로젝트 다시 열기 → 종료 (D-073 시험)
+void MainWindow::runPluginEditorTest(int seconds)
+{
+	const auto openAll = [this]() {
+		const auto open = [this](core::PluginChain &chain, const QString &title) {
+			for (const auto &item : chain.items())
+				if (item->plugin)
+					blog(LOG_INFO, "[plugin-test] %s: %s", item->info.name.c_str(),
+					     PluginEditor::open(item, title, [this]() { studio_->pluginsChanged(); }, this) ? "열림" : "편집 화면 없음");
+		};
+		open(studio_->audio().busPlugins(0), QStringLiteral("Master"));
+		for (const auto &in : studio_->inputs())
+			if (in->plugins())
+				open(*in->plugins(), QString::fromStdString(in->name()));
+	};
+	const auto count = [this](const char *when) {
+		blog(LOG_INFO, "[plugin-test] %s: 편집 창 %d개", when, int(findChildren<PluginEditor *>().size()));
+	};
+	openAll();
+	count("열기");
+	QTimer::singleShot(seconds * 1000, this, [this, openAll, count]() {
+		for (PluginEditor *e : findChildren<PluginEditor *>())
+			e->close();
+		QTimer::singleShot(500, this, [this, openAll, count]() {
+			count("모두 닫은 뒤");
+			openAll();
+			count("다시 열기");
+			core::PluginChain &chain = studio_->audio().busPlugins(0);
+			chain.move(0, 1);
+			chain.remove(0);
+			count("순서 바꾸고 하나 뺀 뒤");
+			for (const auto &in : studio_->inputs())
+				if (in->plugins() && !in->plugins()->items().empty()) {
+					studio_->removeInput(in.get());
+					break;
+				}
+			count("플러그인 있는 입력을 지운 뒤");
+			QTimer::singleShot(500, this, [this, openAll, count]() {
+				std::string error;
+				const bool ok = studio_->loadProject(projectPath_.toStdString(), error);
+				count(ok ? "프로젝트 다시 연 뒤" : "프로젝트 열기 실패");
+				openAll();
+				count("종료 직전");
+				updateQuit_ = true; // 저장할지 묻지 않고 닫는다
+				QTimer::singleShot(1000, this, [this]() {
+					std::string e; // 편집 창에서 바꾼 플러그인 상태가 저장되는지 비교용
+					studio_->saveProject((projectPath_ + QStringLiteral(".saved")).toStdString(), e);
+					qApp->quit();
+				});
+			});
+		});
+	});
 }
 
 void MainWindow::removeInput(core::Input *input)
@@ -3231,24 +3324,34 @@ void MainWindow::runBusTest(int seconds)
 
 void MainWindow::runBusOutputTest(int seconds)
 {
-	core::BusOutput &out = studio_->audio().busOutput(1);
 	for (const auto &d : core::BusOutput::devices())
 		blog(LOG_INFO, "[test] 출력 장치: %s", d.name.c_str());
+	studio_->setMasterVolume(0.00316f);
 	studio_->setBusVolume(1, 0.00316f); // -50 dB: 들리지 않을 만큼 작게
-	std::string error;
-	if (!out.setDevice("System Default Output", "default", error)) {
-		blog(LOG_WARNING, "[test] 장치 열기 실패: %s", error.c_str());
-		QApplication::exit(1);
-		return;
+	QTimer::singleShot(500, this, [this, seconds]() { openBusOutputs(seconds); }); // 볼륨이 반영된 뒤 장치를 연다
+}
+
+void MainWindow::openBusOutputs(int seconds)
+{
+	for (const int bus : {0, 1}) {
+		std::string error;
+		if (!studio_->audio().busOutput(bus).setDevice("System Default Output", "default", error)) {
+			blog(LOG_WARNING, "[test] 장치 열기 실패: %s", error.c_str());
+			QApplication::exit(1);
+			return;
+		}
+		studio_->audio().busOutput(bus).takeOutputPeak();
 	}
-	out.takeOutputPeak();
 	QTimer::singleShot(seconds * 1000, this, [this, seconds]() {
-		core::BusOutput &o = studio_->audio().busOutput(1);
-		const float peak = o.takeOutputPeak();
-		blog(LOG_INFO, "[test] %d초 동안 장치 재생 %lld ms, 끊김 %zu번, 장치로 보낸 피크 %.1f dBFS (BUS A -50 dB)", seconds,
-		     o.playedMs(), o.underruns(), peak > 0.0f ? 20.0 * std::log10(double(peak)) : -100.0);
-		std::string e;
-		o.setDevice(std::string(), std::string(), e);
+		for (const int bus : {0, 1}) {
+			core::BusOutput &o = studio_->audio().busOutput(bus);
+			const float peak = o.takeOutputPeak();
+			blog(LOG_INFO, "[test] %s: %d초 동안 장치 재생 %lld ms, 끊김 %zu번, 장치로 보낸 피크 %.1f dBFS (버스 -50 dB)",
+			     bus == 0 ? "MASTER" : "BUS A", seconds, o.playedMs(), o.underruns(),
+			     peak > 0.0f ? 20.0 * std::log10(double(peak)) : -100.0);
+			std::string e;
+			o.setDevice(std::string(), std::string(), e);
+		}
 		QApplication::exit(0);
 	});
 }

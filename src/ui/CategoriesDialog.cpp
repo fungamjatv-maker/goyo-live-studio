@@ -1,68 +1,123 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ui/CategoriesDialog.h"
 
-#include "ui/InputTile.h"
+#include "ui/VmixWidgets.h"
 
-#include <QDialogButtonBox>
+#include <QCheckBox>
 #include <QGridLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace goyo::ui {
 
-CategoriesDialog::CategoriesDialog(const Labels &labels, core::Input::ColorTag focus, QWidget *parent)
-	: QDialog(parent)
+namespace {
+// 탭과 같은 색 (Theme.cpp CategoryTab)
+constexpr const char *kTabColours[core::Input::kBuiltInTags] = {"#5c5c5c", "#c0392b", "#1e9c3b", "#e07d0c",
+								"#8e4fc9", "#179fa6", "#2b62c0"};
+} // namespace
+
+CategoriesDialog::CategoriesDialog(const core::Studio::Categories &categories, int focus, QWidget *parent) : QDialog(parent)
 {
+	setObjectName(QStringLiteral("Categories"));
 	setWindowTitle(QStringLiteral("Input Categories"));
 	auto *root = new QVBoxLayout(this);
-	root->setContentsMargins(16, 14, 16, 12);
-	root->setSpacing(10);
+	root->setContentsMargins(0, 0, 0, 0);
+	root->setSpacing(0);
 
-	auto *help = new QLabel(QStringLiteral("Names are shown on the colour tabs above the inputs.\n"
-					       "Leave a name blank to show the colour only."),
-				this);
-	help->setObjectName(QStringLiteral("DialogHelp"));
-	root->addWidget(help);
-
-	auto *grid = new QGridLayout();
-	grid->setHorizontalSpacing(10);
-	grid->setVerticalSpacing(6);
-	for (int i = 1; i < core::Input::kColorTagCount; ++i) {
-		const auto tag = core::Input::ColorTag(i);
-		auto *swatch = new QLabel(this);
-		swatch->setFixedSize(28, 20);
-		swatch->setStyleSheet(QStringLiteral("background-color: %1; border-radius: 3px;")
-					      .arg(colorTagColor(tag).name()));
-		auto *edit = new QLineEdit(QString::fromStdString(labels[i]), this);
-		edit->setPlaceholderText(QStringLiteral("%1 (no name)").arg(colorTagLabel(tag)));
-		edit->setMaxLength(24);
-		edit->setMinimumWidth(220);
-		grid->addWidget(swatch, i - 1, 0);
-		grid->addWidget(edit, i - 1, 1);
-		edits_[i] = edit;
+	auto *scroll = new QScrollArea(this);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setWidgetResizable(true);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+	auto *body = new QWidget();
+	body->setObjectName(QStringLiteral("CategoriesBody"));
+	auto *g = new QGridLayout(body);
+	g->setContentsMargins(16, 14, 40, 14);
+	g->setHorizontalSpacing(3);
+	g->setVerticalSpacing(3);
+	g->setColumnMinimumWidth(0, 22);
+	g->setColumnStretch(2, 1);
+	const auto head = [&](const QString &text, int row) {
+		auto *l = new QLabel(text, body);
+		l->setObjectName(QStringLiteral("CategoriesHead"));
+		g->addWidget(l, row, 0, 1, 3);
+	};
+	head(QStringLiteral("Built-in Categories"), 0);
+	head(QStringLiteral("Custom Categories (click square to change colours)"), core::Input::kBuiltInTags + 1);
+	for (int i = 0; i < core::Input::kColorTagCount; ++i) {
+		const auto &c = categories[size_t(i)];
+		const bool custom = i >= core::Input::kBuiltInTags;
+		const int row = custom ? i + 2 : i + 1;
+		edits_[size_t(i)] = new QLineEdit(QString::fromStdString(c.label), body);
+		edits_[size_t(i)]->setMaxLength(24);
+		g->addWidget(edits_[size_t(i)], row, 2);
+		if (!custom) {
+			auto *swatch = new QLabel(body);
+			swatch->setFixedSize(24, 24);
+			swatch->setStyleSheet(QStringLiteral("background-color: %1;").arg(QLatin1String(kTabColours[i])));
+			g->addWidget(swatch, row, 1);
+			continue;
+		}
+		auto *on = new QCheckBox(body);
+		on->setChecked(c.on);
+		g->addWidget(on, row, 0);
+		auto *colour = new ColourButton(body);
+		colour->setFixedSize(24, 24);
+		colour->setColour(QColor::fromRgb(QRgb(c.colour)));
+		g->addWidget(colour, row, 1);
+		checks_[size_t(i)] = on;
+		colours_[size_t(i)] = colour;
+		// 이름을 쓰거나 색을 고르면 그 분류를 쓰려는 것이다
+		connect(edits_[size_t(i)], &QLineEdit::textEdited, on, [on](const QString &t) {
+			if (!t.isEmpty())
+				on->setChecked(true);
+		});
+		connect(colour, &ColourButton::edited, on, [on]() { on->setChecked(true); });
 	}
-	root->addLayout(grid);
+	g->setRowStretch(core::Input::kColorTagCount + 2, 1);
+	scroll->setWidget(body);
+	root->addWidget(scroll, 1);
 
-	auto *buttons = new QDialogButtonBox(this);
-	buttons->addButton(QStringLiteral("Cancel"), QDialogButtonBox::RejectRole);
-	QPushButton *ok = buttons->addButton(QStringLiteral("OK"), QDialogButtonBox::AcceptRole);
+	auto *foot = new QWidget(this);
+	foot->setObjectName(QStringLiteral("AudioFoot"));
+	foot->setAttribute(Qt::WA_StyledBackground);
+	auto *fl = new QHBoxLayout(foot);
+	fl->setContentsMargins(8, 8, 8, 8);
+	fl->addStretch(1);
+	auto *ok = new QPushButton(QStringLiteral("OK"), foot);
+	auto *cancel = new QPushButton(QStringLiteral("Cancel"), foot);
+	ok->setFixedSize(82, 34);
+	cancel->setFixedSize(126, 34);
 	ok->setDefault(true);
-	connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-	root->addWidget(buttons);
+	for (QPushButton *b : {ok, cancel}) {
+		b->setObjectName(QStringLiteral("AudioClose"));
+		fl->addWidget(b);
+	}
+	root->addWidget(foot);
+	connect(ok, &QPushButton::clicked, this, &QDialog::accept);
+	connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+	setFixedSize(470, 500);
 
-	const int f = int(focus) > 0 ? int(focus) : 1;
-	edits_[f]->setFocus();
-	edits_[f]->selectAll();
+	QLineEdit *first = edits_[size_t(focus)];
+	first->setFocus();
+	first->selectAll();
+	QTimer::singleShot(0, this, [scroll, first]() { scroll->ensureWidgetVisible(first); });
 }
 
-CategoriesDialog::Labels CategoriesDialog::labels() const
+core::Studio::Categories CategoriesDialog::categories() const
 {
-	Labels out;
-	for (int i = 1; i < core::Input::kColorTagCount; ++i)
-		out[i] = edits_[i]->text().trimmed().toStdString();
+	core::Studio::Categories out;
+	for (size_t i = 0; i < out.size(); ++i) {
+		out[i].label = edits_[i]->text().trimmed().toStdString();
+		if (checks_[i]) {
+			out[i].on = checks_[i]->isChecked();
+			out[i].colour = uint32_t(colours_[i]->colour().rgb()) & 0xffffff;
+		}
+	}
 	return out;
 }
 

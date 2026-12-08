@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "ui/ShortcutDialog.h"
+
+#include "core/Input.h"
+#include "core/Studio.h"
+#include "ui/VmixWidgets.h"
+
+#include <QComboBox>
+#include <QGridLayout>
+#include <QKeySequenceEdit>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QVBoxLayout>
+
+namespace goyo::ui {
+
+using Macros = core::Macros;
+
+QString stepValueText(const Macros::Step &s)
+{
+	switch (Macros::info(s.action).value) {
+	case Macros::Value::Effect:
+		return QString::fromUtf8(core::transitions::label(core::transitions::fromInt(s.value)));
+	case Macros::Value::Channel:
+		return QStringLiteral("Overlay %1").arg(s.value + 1);
+	case Macros::Value::Ms:
+		return QStringLiteral("%1 ms").arg(s.value);
+	case Macros::Value::Percent:
+		return QStringLiteral("%1%").arg(s.value);
+	case Macros::Value::None:
+		break;
+	}
+	return {};
+}
+
+ShortcutDialog::ShortcutDialog(core::Studio &studio, const Macros::Macro &macro, bool adding, QWidget *parent)
+	: QDialog(parent),
+	  macro_(macro)
+{
+	setWindowTitle(adding ? QStringLiteral("Add Shortcut") : QStringLiteral("Edit Shortcut"));
+	if (macro_.steps.empty())
+		macro_.steps.emplace_back();
+	const Macros::Step step = macro_.steps.front();
+	auto *root = new QVBoxLayout(this);
+	root->setContentsMargins(0, 0, 0, 0);
+	root->setSpacing(0);
+	auto *tabs = new TabPages(this);
+	root->addWidget(tabs, 1);
+	QWidget *page = tabs->addPage(QStringLiteral("General"));
+	auto *g = new QGridLayout(page);
+	g->setContentsMargins(16, 14, 16, 14);
+	g->setHorizontalSpacing(10);
+	g->setVerticalSpacing(8);
+	g->setColumnStretch(1, 1);
+
+	key_ = new QKeySequenceEdit(QKeySequence::fromString(QString::fromStdString(macro_.shortcut), QKeySequence::PortableText), page);
+	key_->setMaximumSequenceLength(1);
+	auto *find = new QPushButton(QStringLiteral("Find ..."), page);
+	find->setAutoDefault(false);
+	find->setToolTip(QStringLiteral("Click, then press the key to use"));
+	connect(find, &QPushButton::clicked, this, [this]() {
+		key_->clear();
+		key_->setFocus();
+	});
+	g->addWidget(fieldLabel(QStringLiteral("Key:"), page), 0, 0);
+	g->addWidget(key_, 0, 1);
+	g->addWidget(find, 0, 2);
+	g->setRowMinimumHeight(1, 20);
+
+	function_ = new QComboBox(page);
+	function_->setMaxVisibleItems(20);
+	for (const Macros::ActionInfo &a : Macros::actions())
+		if (a.action != Macros::Action::Wait) // 기다리기는 여러 기능을 이을 때만 뜻이 있다
+			function_->addItem(QString::fromUtf8(a.label), int(a.action));
+	function_->setCurrentIndex(std::max(0, function_->findData(int(step.action))));
+	g->addWidget(fieldLabel(QStringLiteral("Function:"), page), 2, 0);
+	g->addWidget(function_, 2, 1, 1, 2);
+
+	valueLabel_ = fieldLabel(QString(), page);
+	choice_ = new QComboBox(page);
+	number_ = new QSpinBox(page);
+	g->addWidget(valueLabel_, 3, 0);
+	g->addWidget(choice_, 3, 1, 1, 2);
+	g->addWidget(number_, 4, 1, 1, 2);
+
+	inputLabel_ = fieldLabel(QStringLiteral("Input:"), page);
+	input_ = new QComboBox(page);
+	for (const auto &in : studio.inputs())
+		input_->addItem(QStringLiteral("%1 %2").arg(in->number()).arg(QString::fromStdString(in->name())), quintptr(in.get()));
+	input_->setCurrentIndex(input_->findData(quintptr(step.input ? step.input : adding ? studio.switcher().preview() : nullptr)));
+	g->addWidget(inputLabel_, 5, 0);
+	g->addWidget(input_, 5, 1, 1, 2);
+	g->setRowStretch(6, 1);
+
+	title_ = new QLineEdit(QString::fromStdString(macro_.name), page);
+	g->addWidget(fieldLabel(QStringLiteral("Title:"), page), 7, 0);
+	g->addWidget(title_, 7, 1, 1, 2);
+
+	auto *foot = new QWidget(this);
+	foot->setObjectName(QStringLiteral("AudioFoot"));
+	foot->setAttribute(Qt::WA_StyledBackground);
+	auto *fl = new QHBoxLayout(foot);
+	fl->setContentsMargins(8, 8, 8, 8);
+	fl->addStretch(1);
+	auto *ok = new QPushButton(QStringLiteral("OK"), foot);
+	auto *cancel = new QPushButton(QStringLiteral("Cancel"), foot);
+	ok->setFixedSize(72, 34);
+	cancel->setFixedSize(112, 34);
+	for (QPushButton *b : {ok, cancel}) {
+		b->setObjectName(QStringLiteral("AudioClose"));
+		b->setAutoDefault(false); // Return도 단축키로 고를 수 있게
+		fl->addWidget(b);
+	}
+	root->addWidget(foot);
+	connect(ok, &QPushButton::clicked, this, &QDialog::accept);
+	connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+	connect(function_, &QComboBox::currentIndexChanged, this, [this]() {
+		const Macros::ActionInfo &info = Macros::info(Macros::Action(function_->currentData().toInt()));
+		if (info.value != shown_)
+			macro_.steps.front().value = info.defaultValue;
+		showFields();
+	});
+	showFields();
+	resize(570, 400);
+	if (adding)
+		key_->setFocus();
+}
+
+void ShortcutDialog::showFields()
+{
+	const Macros::ActionInfo &info = Macros::info(Macros::Action(function_->currentData().toInt()));
+	const int value = macro_.steps.front().value;
+	const bool list = info.value == Macros::Value::Effect || info.value == Macros::Value::Channel;
+	const bool number = info.value == Macros::Value::Ms || info.value == Macros::Value::Percent;
+	inputLabel_->setVisible(info.needsInput);
+	input_->setVisible(info.needsInput);
+	valueLabel_->setVisible(list || number);
+	choice_->setVisible(list);
+	number_->setVisible(number);
+	if (info.value != shown_) {
+		choice_->clear();
+		if (info.value == Macros::Value::Effect) {
+			fillEffects(choice_, core::transitions::fromInt(value), true, true);
+		} else if (info.value == Macros::Value::Channel) {
+			for (int c = 0; c < core::Overlays::kCount; ++c)
+				choice_->addItem(QStringLiteral("Overlay %1").arg(c + 1), c);
+			choice_->setCurrentIndex(std::clamp(value, 0, core::Overlays::kCount - 1));
+		} else if (number) {
+			const bool ms = info.value == Macros::Value::Ms;
+			number_->setRange(0, ms ? 3600000 : 100);
+			number_->setSuffix(ms ? QStringLiteral(" ms") : QStringLiteral(" %"));
+			number_->setValue(value);
+		}
+	}
+	valueLabel_->setText(info.value == Macros::Value::Effect ? QStringLiteral("Transition:")
+			     : info.value == Macros::Value::Channel ? QStringLiteral("Overlay:")
+			     : info.value == Macros::Value::Ms	    ? QStringLiteral("Duration:")
+								    : QStringLiteral("Value:"));
+	shown_ = info.value;
+}
+
+Macros::Macro ShortcutDialog::macro() const
+{
+	Macros::Macro m = macro_;
+	Macros::Step &s = m.steps.front();
+	const Macros::ActionInfo &info = Macros::info(Macros::Action(function_->currentData().toInt()));
+	s.action = info.action;
+	s.input = info.needsInput ? reinterpret_cast<core::Input *>(input_->currentData().value<quintptr>()) : nullptr;
+	if (info.value == Macros::Value::Effect || info.value == Macros::Value::Channel)
+		s.value = choice_->currentData().toInt();
+	else if (info.value == Macros::Value::Ms || info.value == Macros::Value::Percent)
+		s.value = number_->value();
+	else
+		s.value = 0;
+	m.shortcut = key_->keySequence().toString(QKeySequence::PortableText).toStdString();
+	const QString title = title_->text().trimmed();
+	m.name = (title.isEmpty() ? function_->currentText() : title).toStdString();
+	return m;
+}
+
+} // namespace goyo::ui

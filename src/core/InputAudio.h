@@ -2,10 +2,12 @@
 // 입력 하나의 오디오 처리 (vMix 입력 "오디오 설정" 창, D-054·D-055).
 // 우리 코드로 만든 libobs 오디오 필터 두 개를 입력 내용 소스 맨 앞과 맨 뒤에 붙인다:
 //   앞(goyo_input_pre) : 처리 전 미터 → 채널(스테레오/왼쪽만/오른쪽만/좌우 따로) + 채널 믹서(L·R 볼륨) → 채널별 미터
-//   뒤(goyo_input_post): 노이즈 게이트 → EQ → 컴프레서 (D-071) → 게인(dB) → 자동 게인 → 처리 후 미터
+//   뒤(goyo_input_post): 플러그인 (D-073) → 노이즈 게이트 → EQ → 컴프레서 (D-071) → 게인(dB) → 자동 게인 → 처리 후 미터
 // 그 뒤 libobs 소스 볼륨(입력 페이더 × 버스 M)과 싱크 보정 지연이 이어진다.
 // 필터는 오디오 스레드에서 돌고, 설정과 미터는 원자 변수로만 주고받는다 (잠금 없음).
 #pragma once
+
+#include "core/AudioPlugins.h"
 
 #include <obs.h>
 
@@ -60,6 +62,7 @@ struct PreState {
 
 // 뒤 필터 상태
 struct PostState {
+	PluginChain plugins; // 목록은 메인 스레드에서 바꾸고, 필터를 떼기 전에 메인 스레드에서 비운다
 	std::atomic<bool> eqOn{false}, compOn{false}, gateOn{false};
 	std::array<std::atomic<float>, 10> eqDb{};
 	std::atomic<float> compRatio{1.0f}, compThreshold{-18.0f}, gateThreshold{-100.0f};

@@ -10,6 +10,7 @@
 #include <QFrame>
 #include <QString>
 
+#include <functional>
 #include <map>
 
 class QButtonGroup;
@@ -59,7 +60,11 @@ public:
 	// 헤드폰 장치 메뉴 채우기 ("사용 안 함" + 장치 목록). 메뉴 막대에서도 쓴다
 	void fillHeadphonesMenu(QMenu *menu);
 	// Settings > Audio Outputs (bus 0 = 헤드폰, 1 = A, 2 = B)
+	// 출력 장치 고르기: bus -1 = 헤드폰, 0 = MASTER, 1 = A, 2 = B
 	void chooseDevice(int bus, const QString &name, const QString &id);
+	// 보일 입력 고르기 (빈 값 = 모두)
+	void setFilter(std::function<bool(const core::Input *)> filter);
+	void relayout();
 
 	// 떼어 낸 창에 있는지 (핀 버튼 표시, 폭 고정 해제)
 	void setDetached(bool detached);
@@ -82,7 +87,6 @@ signals:
 	void detachRequested(bool detach);
 
 private:
-	void relayout();
 	// 보이는 스트립 수에 맞춰 패널 폭을 정한다 (vMix처럼 남는 폭은 입력 영역으로)
 	void fitWidth();
 	// interactive: 사용자가 메뉴에서 고름 (실패하면 알림, 앱 설정에 저장)
@@ -116,6 +120,7 @@ private:
 	bool fill_ = false;
 	int fitted_ = 0;
 	std::map<core::Input *, MixerStrip *> inputStrips_;
+	std::function<bool(const core::Input *)> filter_;
 };
 
 } // namespace goyo::ui

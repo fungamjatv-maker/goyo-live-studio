@@ -95,20 +95,22 @@ bool Input::kindFromKey(const char *key, Kind &kind)
 }
 
 namespace {
-constexpr const char *kColorTagKeys[Input::kColorTagCount] = {"", "red", "green", "orange", "purple", "aqua", "blue"};
+constexpr const char *kColorTagKeys[Input::kBuiltInTags] = {"", "red", "green", "orange", "purple", "aqua", "blue"};
 }
 
-const char *Input::colorTagKey(ColorTag tag)
+std::string Input::colorTagKey(ColorTag tag)
 {
 	const int i = int(tag);
-	return i >= 0 && i < kColorTagCount ? kColorTagKeys[i] : "";
+	if (i < 0 || i >= kColorTagCount)
+		return {};
+	return i < kBuiltInTags ? kColorTagKeys[i] : "custom" + std::to_string(i - kBuiltInTags + 1);
 }
 
 Input::ColorTag Input::colorTagFromKey(const char *key)
 {
 	if (key)
 		for (int i = 1; i < kColorTagCount; ++i)
-			if (std::strcmp(kColorTagKeys[i], key) == 0)
+			if (colorTagKey(ColorTag(i)) == key)
 				return ColorTag(i);
 	return ColorTag::None;
 }
@@ -281,6 +283,8 @@ Input::Input(int number, std::string name, Kind kind, obs_source_t *content)
 Input::~Input()
 {
 	audioFeed_.reset(); // 내용 소스에 소리를 넣는 일을 먼저 멈춘다
+	if (PluginChain *p = plugins())
+		p->clear(); // 필터는 libobs가 다른 스레드에서 지울 수 있으므로 플러그인은 여기서 닫는다
 	if (pictureScene_)
 		for (obs_source_t *f : {freeze_.Get(), lookFilter_.Get(), delayFilter_.Get()})
 			if (f)
@@ -616,6 +620,12 @@ void Input::takeChannelPeaks(int reader, float &leftDb, float &rightDb, bool wit
 	const float f = withFader ? (isMuted() ? 0.0f : fader_) : 1.0f;
 	leftDb = toDb(pre ? input_audio::takePeak(pre->channelPeak[reader & 1][0]) * f : 0.0f);
 	rightDb = toDb(pre ? input_audio::takePeak(pre->channelPeak[reader & 1][1]) * f : 0.0f);
+}
+
+PluginChain *Input::plugins() const
+{
+	auto *post = input_audio::postOf(postFilter_);
+	return post ? &post->plugins : nullptr;
 }
 
 float Input::autoGainDb() const

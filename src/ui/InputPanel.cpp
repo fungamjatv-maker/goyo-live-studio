@@ -94,7 +94,7 @@ InputPanel::InputPanel(core::Studio &studio, QWidget *parent) : QWidget(parent),
 			b->setToolTip(QStringLiteral("Show all inputs (drop an input here to clear its category)"));
 		} else {
 			const auto tag = core::Input::ColorTag(i);
-			b->setProperty("tag", QString::fromLatin1(core::Input::colorTagKey(tag)));
+			b->setProperty("tag", QString::fromStdString(core::Input::colorTagKey(tag)));
 		}
 		// vMix: 분류 버튼을 오른쪽 클릭하면 입력 분류(이름 붙이기) 창.
 		// 버튼 이벤트 처리 중에 대화 상자를 띄우지 않도록 다음 이벤트 루프에서 연다
@@ -212,10 +212,13 @@ void InputPanel::syncInputs()
 
 void InputPanel::refreshTabs()
 {
-	// 이름을 붙인 분류는 색 위에 이름을 보인다 (vMix Input Categories 라벨)
-	for (int i = 1; i < kSearchTab; ++i) {
+	// 이름을 붙인 분류는 색 위에 이름을 보인다 (vMix Input Categories 라벨). 사용자 분류는 켠 것만
+	for (int i = 0; i < kSearchTab; ++i) {
 		const auto tag = core::Input::ColorTag(i);
-		const QString label = QString::fromStdString(studio_.categoryLabel(tag));
+		const core::Studio::Category &c = studio_.categories()[size_t(i)];
+		QString label = QString::fromStdString(c.label);
+		if (i == 0 && label.isEmpty())
+			label = QStringLiteral("All");
 		QToolButton *b = tabs_[i];
 		b->setText(label);
 		const bool named = !label.isEmpty();
@@ -224,19 +227,37 @@ void InputPanel::refreshTabs()
 			b->style()->unpolish(b);
 			b->style()->polish(b);
 		}
-		b->setToolTip(QStringLiteral("Show %1 inputs only\nDrop an input here to set its category. Right click to rename the category")
-				      .arg(categoryName(studio_, tag)));
+		if (i >= core::Input::kBuiltInTags) {
+			const QString style = QStringLiteral("background-color: %1;").arg(colorTagColor(studio_, tag).name());
+			if (b->styleSheet() != style)
+				b->setStyleSheet(style);
+			b->setVisible(c.on);
+		}
+		if (i > 0)
+			b->setToolTip(QStringLiteral("Show %1 inputs only\nDrop an input here to set its category. Right click to rename the category")
+					      .arg(categoryName(studio_, tag)));
 	}
+	if (tab_ != kSearchTab && !studio_.categoryUsed(core::Input::ColorTag(tab_)))
+		selectTab(0);
+	else
+		colourLine();
+}
+
+// 탭과 입력 사이의 선: 고른 분류의 색
+void InputPanel::colourLine()
+{
+	const QString style = tab_ >= core::Input::kBuiltInTags && tab_ != kSearchTab
+				      ? QStringLiteral("background-color: %1;").arg(colorTagColor(studio_, core::Input::ColorTag(tab_)).name())
+				      : QString();
+	if (line_->styleSheet() != style)
+		line_->setStyleSheet(style);
 }
 
 void InputPanel::editCategories(int tab)
 {
-	CategoriesDialog::Labels labels;
-	for (int i = 1; i < core::Input::kColorTagCount; ++i)
-		labels[i] = studio_.categoryLabel(core::Input::ColorTag(i));
-	CategoriesDialog dialog(labels, core::Input::ColorTag(tab > 0 && tab < kSearchTab ? tab : 1), this);
+	CategoriesDialog dialog(studio_.categories(), tab >= 0 && tab < kSearchTab ? tab : 1, this);
 	if (dialog.exec() == QDialog::Accepted)
-		studio_.setCategoryLabels(dialog.labels());
+		studio_.setCategories(dialog.categories());
 }
 
 void InputPanel::dropInput(core::Input *input)
@@ -288,11 +309,13 @@ void InputPanel::selectTab(int tab)
 		line_->style()->unpolish(line_);
 		line_->style()->polish(line_);
 	}
+	colourLine();
 	filterLabel_->setText(tab == kSearchTab ? QStringLiteral("Search: \"%1\"").arg(query_) : QString());
 	tabs_[kSearchTab]->setToolTip(tab == kSearchTab
 					      ? QStringLiteral("Search: \"%1\" (click to change)").arg(query_)
 					      : QStringLiteral("Search: show only inputs containing the text"));
 	relayout();
+	emit filterChanged();
 }
 
 void InputPanel::askSearch()
@@ -319,7 +342,7 @@ int InputPanel::tabAt(const QPoint &panelPos) const
 {
 	for (int i = 0; i <= kSearchTab; ++i) {
 		QToolButton *b = tabs_[i];
-		if (QRect(b->mapTo(this, QPoint(0, 0)), b->size()).contains(panelPos))
+		if (b->isVisible() && QRect(b->mapTo(this, QPoint(0, 0)), b->size()).contains(panelPos))
 			return i;
 	}
 	return -1;
