@@ -1031,9 +1031,9 @@ Outputs::EncoderSet *Outputs::ensureStreamEncoders(const StreamSettings &q, std:
 		}
 	}
 	obs_encoder_set_video(set->video, videoOut);
-	// 오디오 채널: 믹서 0 = MASTER, 1 = BUS A, 2 = BUS B (vMix "Channels")
+	// 오디오 채널: 믹서 0 = MASTER, 1 = BUS A … (vMix "Channels")
 	set->audio = obs_audio_encoder_create(aid, ("goyo_stream_audio_" + n).c_str(), nullptr,
-					      size_t(std::clamp(q.audioTrack, 0, 2)), nullptr);
+					      size_t(std::clamp(q.audioTrack, 0, AudioMixer::kBusCount - 1)), nullptr);
 	if (!set->audio) {
 		error = "Unable to create the audio encoder: " + std::string(aid);
 		return nullptr;

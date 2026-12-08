@@ -26,6 +26,7 @@ public:
 	// 사람이 고치는 값은 창이 저장하고, 화면에 반영하는 일은 MainWindow가 한다
 	struct Hooks {
 		// 헤드폰 · BUS 장치: bus -1 = 헤드폰, 0 = MASTER, 1 = A, 2 = B
+		std::function<bool(int bus)> busEnabled; // 장치 없이 켠 버스
 		std::function<void(int bus, const QString &name, const QString &id)> setAudioDevice;
 		std::function<void()> showUpdate;
 		std::function<void()> showShortcuts;

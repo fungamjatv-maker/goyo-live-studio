@@ -142,7 +142,12 @@ MultiViewDialog::MultiViewDialog(core::Studio &studio, const mv::Settings &setti
 	};
 	title_ = combo("Title Location", {QStringLiteral("Top"), QStringLiteral("Bottom")});
 	headings_ = combo("Preview/Output Headings", {QStringLiteral("Preview / Output"), QStringLiteral("Input Title")});
-	meters_ = combo("Output Audio Meters", {QStringLiteral("Master"), QStringLiteral("A"), QStringLiteral("B")});
+	meters_ = combo("Output Audio Meters", []() {
+		QStringList names{QStringLiteral("Master")};
+		for (int bus = 1; bus < core::AudioMixer::kBusCount; ++bus)
+			names << QString(QLatin1Char(core::AudioMixer::busLetter(bus)));
+		return names;
+	}());
 	inputsOnly_ = new QCheckBox(QStringLiteral("Show Inputs Only"), head);
 	g->addWidget(inputsOnly_, g->rowCount(), 1, 1, 2);
 	click_ = new QCheckBox(QStringLiteral("Enable Click to select Input"), head);

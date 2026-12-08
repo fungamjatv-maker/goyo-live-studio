@@ -196,9 +196,9 @@ public:
 	void refreshSlides();
 
 	// ---- 오디오 (UI는 Studio의 setInput… 함수를 쓴다. 믹서·화면 갱신 알림이 함께 간다) ----
-	// 오디오 버스 = libobs 오디오 트랙(믹서) 번호: MASTER = 트랙 1, BUS A = 트랙 2, BUS B = 트랙 3
-	enum Bus : uint32_t { BusMaster = 1u << 0, BusA = 1u << 1, BusB = 1u << 2 };
-	static constexpr uint32_t kAllBuses = BusMaster | BusA | BusB;
+	// 오디오 버스 = libobs 오디오 트랙(믹서) 번호: MASTER = 트랙 1, BUS A ~ D = 트랙 2 ~ 5. 비트 자리 = 버스 번호
+	enum Bus : uint32_t { BusMaster = 1u << 0, BusA = 1u << 1, BusB = 1u << 2, BusC = 1u << 3, BusD = 1u << 4 };
+	static constexpr uint32_t kAllBuses = (1u << AudioOptions::kBuses) - 1;
 
 	// 플러그인 목록 (소리가 없는 입력이면 빈 값)
 	PluginChain *plugins() const;

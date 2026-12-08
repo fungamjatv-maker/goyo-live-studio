@@ -334,8 +334,10 @@ void SettingsDialog::buildAudio(QWidget *page)
 void SettingsDialog::buildAudioOutputs(QWidget *page)
 {
 	QGridLayout *g = grid(page);
-	// bus: 0 = MASTER, -1 = 헤드폰, 1 = A, 2 = B
-	const std::pair<const char *, int> rows[] = {{"Master Output", 0}, {"Headphones", -1}, {"A", 1}, {"B", 2}};
+	// bus: 0 = MASTER, -1 = 헤드폰, 1 = A …
+	std::vector<std::pair<QString, int>> rows = {{QStringLiteral("Master Output"), 0}, {QStringLiteral("Headphones"), -1}};
+	for (int bus = 1; bus < core::AudioMixer::kBusCount; ++bus)
+		rows.emplace_back(QString(QLatin1Char(core::AudioMixer::busLetter(bus))), bus);
 	const auto devices = core::BusOutput::devices();
 	int r = 0;
 	for (const auto &[name, bus] : rows) {
@@ -343,14 +345,18 @@ void SettingsDialog::buildAudioOutputs(QWidget *page)
 			g->setRowMinimumHeight(r++, 14);
 		auto *c = new QComboBox(page);
 		c->addItem(QStringLiteral("None"), QString());
+		if (bus > 0) // 장치로 내보내지 않고 버스만 켜기
+			c->addItem(QStringLiteral("Enabled"), QString::fromLatin1(prefs::kBusEnabled));
 		for (const auto &d : devices)
 			c->addItem(QString::fromStdString(d.name), QString::fromStdString(d.id));
 		core::AudioMixer &a = studio_.audio();
-		const QString now = QString::fromStdString(bus < 0 ? a.monitoringDeviceId() : a.busOutput(bus).deviceId());
+		QString now = QString::fromStdString(bus < 0 ? a.monitoringDeviceId() : a.busOutput(bus).deviceId());
+		if (bus > 0 && now.isEmpty() && hooks_.busEnabled(bus))
+			now = QString::fromLatin1(prefs::kBusEnabled);
 		if (c->findData(now) < 0)
 			c->addItem(QStringLiteral("(not connected)"), now);
 		c->setCurrentIndex(c->findData(now));
-		g->addWidget(fieldLabel(QString::fromLatin1(name), page), r, 0);
+		g->addWidget(fieldLabel(name, page), r, 0);
 		g->addWidget(c, r++, 1);
 		apply_.push_back([this, c, bus = bus, now]() {
 			const QString id = c->currentData().toString();
@@ -359,15 +365,14 @@ void SettingsDialog::buildAudioOutputs(QWidget *page)
 		});
 	}
 	g->addWidget(note(QStringLiteral("Headphones plays Master, or only the inputs with Solo enabled. If Master Output and Headphones use "
-					 "the same device, only Headphones is heard. A and B are separate mixes: select the inputs with the "
-					 "A and B buttons of the Audio Mixer."),
+					 "the same device, only Headphones is heard. A to D are separate mixes: select the inputs with the "
+					 "bus buttons of the Audio Mixer (right click A or B for C and D)."),
 			  page),
 		     r++, 1);
 	g->setRowMinimumHeight(r++, 14);
 	auto *def = new QComboBox(page);
-	def->addItem(QStringLiteral("Master"), int(core::Input::BusMaster));
-	def->addItem(QStringLiteral("A"), int(core::Input::BusA));
-	def->addItem(QStringLiteral("B"), int(core::Input::BusB));
+	for (int bus = 0; bus < core::AudioMixer::kBusCount; ++bus)
+		def->addItem(bus == 0 ? QStringLiteral("Master") : QString(QLatin1Char(core::AudioMixer::busLetter(bus))), 1 << bus);
 	def->setCurrentIndex(std::max(0, def->findData(prefs::value("options/defaultBus", int(core::Input::BusMaster)).toInt())));
 	g->addWidget(fieldLabel(QStringLiteral("Default Bus for New Inputs"), page), r, 0);
 	g->addWidget(def, r++, 1);

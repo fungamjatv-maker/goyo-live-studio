@@ -108,8 +108,26 @@ float BusAudio::takeAlert()
 	return input_audio::takePeak(alert_);
 }
 
-void BusAudio::process(Mix &m, float **ch, int count, uint32_t n)
+void BusAudio::add(int from, int to, float &now, float goal)
 {
+	if (now == 0.0f && goal == 0.0f)
+		return;
+	constexpr int n = AUDIO_OUTPUT_FRAMES;
+	for (int c = 0; c < channels_; ++c) {
+		const float *in = work_.samples[from][c];
+		float *out = work_.samples[to][c];
+		for (int i = 0; i < n; ++i)
+			out[i] += in[i] * (now + (goal - now) * float(i + 1) / float(n));
+	}
+	now = goal;
+}
+
+void BusAudio::process(int mix)
+{
+	Mix &m = mixes_[size_t(mix)];
+	constexpr uint32_t n = AUDIO_OUTPUT_FRAMES;
+	const int count = std::min(channels_, 2);
+	float *ch[2] = {work_.samples[mix][0], count == 2 ? work_.samples[mix][1] : nullptr};
 	input_audio::processPre(&m.pre, ch[0], count == 2 ? ch[1] : nullptr, n);
 	input_audio::processPost(&m.post, ch, count, n, float(rate_));
 
@@ -156,20 +174,26 @@ void BusAudio::captured(void *param, size_t mix, struct audio_data *data)
 		self->filled_ = 0;
 		self->work_.timestamp = data->timestamp;
 	}
-	// 붙이거나 떼는 중에는 트랙 일부만 올 수 있다: 네 트랙이 다 모인 블록만 쓴다
+	// 붙이거나 떼는 중에는 트랙 일부만 올 수 있다: 트랙이 모두 모인 블록만 쓴다
 	if (int(mix) != self->filled_ || data->timestamp != self->work_.timestamp || data->frames != AUDIO_OUTPUT_FRAMES)
 		return;
-	float *ch[MAX_AUDIO_CHANNELS] = {};
-	for (int c = 0; c < self->channels_; ++c) {
-		ch[c] = self->work_.samples[mix][c];
-		std::memcpy(ch[c], data->data[c], sizeof(float) * AUDIO_OUTPUT_FRAMES);
-	}
-	if (mix == kMixes - 1 && self->followMaster_.load(std::memory_order_relaxed))
-		std::memcpy(self->work_.samples[mix], self->work_.samples[0], sizeof(self->work_.samples[0]));
-	else
-		self->process(self->mixes_[mix], ch, std::min(self->channels_, 2), AUDIO_OUTPUT_FRAMES);
+	for (int c = 0; c < self->channels_; ++c)
+		std::memcpy(self->work_.samples[mix][c], data->data[c], sizeof(float) * AUDIO_OUTPUT_FRAMES);
 	if (++self->filled_ < kMixes)
 		return;
+	const bool solo = self->solo_.load(std::memory_order_relaxed);
+	for (int bus = 1; bus < kHeadphones; ++bus) {
+		self->process(bus);
+		Mix &m = self->mixes_[size_t(bus)];
+		const bool on = m.toMaster.load(std::memory_order_relaxed);
+		self->add(bus, 0, m.toMasterNow, on ? 1.0f : 0.0f);
+		self->add(bus, kHeadphones, m.toHeadphonesNow, on && !solo ? 1.0f : 0.0f);
+	}
+	self->process(0);
+	if (self->followMaster_.load(std::memory_order_relaxed))
+		std::memcpy(self->work_.samples[kHeadphones], self->work_.samples[0], sizeof(self->work_.samples[0]));
+	else
+		self->process(kHeadphones);
 	std::lock_guard lock(self->mutex_);
 	if (self->queue_.size() >= kMaxQueue) {
 		self->queue_.pop_front();

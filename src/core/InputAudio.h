@@ -25,7 +25,8 @@ struct AudioOptions {
 	float gainDb = 0.0f;                 // 게인 0 ~ +24 dB (소리 키우기)
 	bool autoGain = false;               // 자동 게인
 	int delayMs = 0;                     // 이 입력만 늦추기 0 ~ 1000 ms
-	float busGain[3] = {1.0f, 1.0f, 1.0f}; // 버스 믹서: M·A·B로 보내는 양 (배율 0~1)
+	static constexpr int kBuses = 5;     // MASTER, BUS A ~ D
+	std::array<float, kBuses> busGain = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f}; // 버스 믹서: 버스마다 보내는 양 (배율 0~1)
 	float headphones = 1.0f;             // 이 입력의 헤드폰 볼륨 (배율 0~1)
 	bool visibleInMixer = true;          // 믹서에 보이기
 	bool soloPfl = false;                // 솔로를 페이더 앞(PFL)으로 듣기 (끄면 AFL)

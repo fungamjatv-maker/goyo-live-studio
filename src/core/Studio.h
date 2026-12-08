@@ -118,8 +118,9 @@ public:
 	void setInputSolo(Input *input, bool solo);
 	void setMasterVolume(float mul);
 	void setMasterMuted(bool muted);
-	// BUS A·B 볼륨 (bus 1 = A, 2 = B). 프로젝트에 저장
+	// BUS A ~ D 볼륨 (bus 1 = A …). 프로젝트에 저장
 	void setBusVolume(int bus, float mul);
+	void setBusToMaster(int bus, bool on); // 버스를 MASTER와 헤드폰에도 섞기
 	// 버스 오디오 설정 창 (bus 0 = MASTER, 1 = A, 2 = B, D-072). 프로젝트에 저장
 	void setBusOptions(int bus, const AudioOptions &options);
 	// 입력·버스의 플러그인 목록이나 값을 바꾼 뒤 (D-073)

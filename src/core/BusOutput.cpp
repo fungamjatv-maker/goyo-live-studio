@@ -51,13 +51,13 @@ public:
 		if (size_ >= target)
 			primed_ = true;
 	}
-	// 모자라면 나머지를 0으로 채우고 false
+	// 내보내다 모자라면 나머지를 0으로 채우고 false
 	bool pop(float *out, size_t count)
 	{
 		std::lock_guard lock(mutex_);
 		if (!primed_) {
 			std::fill(out, out + count, 0.0f);
-			return false;
+			return true; // 쌓는 중 (시작할 때, 끊긴 뒤): 끊김으로 세지 않는다
 		}
 		const size_t cap = buf_.size();
 		const size_t n = std::min(count, size_);

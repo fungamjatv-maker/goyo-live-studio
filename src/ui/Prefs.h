@@ -37,6 +37,8 @@ inline constexpr Flag kInputMeters{"options/inputMeters", "Show Audio Meter next
 inline constexpr Flag kAutoMix{"options/autoMix", "Automatically Mix Audio for new inputs", true};
 inline constexpr Flag kMixerCategory{"options/mixerCategory", "Hide Audio Mixers based on selected Category", false};
 inline constexpr Flag kMixerNoWheel{"options/mixerNoWheel", "Disable Mouse Scroll Wheel on Audio Mixers", false};
+inline constexpr Flag kAllBusButtons{"audio/allBusButtons", "Show all Bus Buttons", false};
+inline constexpr const char *kBusEnabled = "enabled"; // 버스 출력 장치 자리의 값: 장치 없이 켬 (vMix "Enabled")
 inline constexpr Flag kFtbAudio{"options/ftbAudio", "Fade To Black includes Audio", true};
 inline constexpr Flag kSoloPfl{"options/soloPfl", "PFL", false}; // 값: options/inputDelay(ms), options/defaultBus(버스 비트)
 // Alerts

@@ -132,12 +132,13 @@ float toDb(float peak)
 
 const char *AudioMixer::busLabel(int bus)
 {
-	static constexpr const char *labels[kBusCount] = {"Master", "Bus A", "Bus B"};
+	static constexpr const char *labels[kBusCount] = {"Master", "Bus A", "Bus B", "Bus C", "Bus D"};
 	return bus >= 0 && bus < kBusCount ? labels[bus] : "";
 }
 
 AudioMixer::AudioMixer()
 {
+	busVolume_.fill(1.0f);
 	registerAudioOnlyFilter();
 	registerAudioDelayFilter();
 	registerBusSend();
@@ -240,7 +241,7 @@ void AudioMixer::applyDelay(Input *input)
 	obs_source_update(d->second, settings);
 }
 
-// ---- BUS A·B 보내기 (D-037) ----
+// ---- 버스·헤드폰 보내기 (D-037) ----
 
 struct AudioMixer::BusSend {
 	Input *input = nullptr;
@@ -267,18 +268,17 @@ void AudioMixer::addSends(Input *input)
 		send->content = input->content();
 		send->speakers = oai.speakers;
 		send->sampleRate = oai.samples_per_sec;
-		static const char *suffix[kSendCount] = {" → BUS A", " → BUS B", " → Headphones"};
-		const std::string name = input->name() + suffix[i];
+		const size_t mix = size_t(i) + 1;
+		const std::string name = input->name() + " → " + (mix == kHeadphoneMix ? "Headphones" : busLabel(int(mix)));
 		send->source = obs_source_create_private(kBusSendId, name.c_str(), nullptr);
 		if (!send->source) {
 			blog(LOG_WARNING, "[audio] 버스 보내기 소스를 만들지 못함: %s", name.c_str());
 			continue;
 		}
-		// 트랙 2 = BUS A, 트랙 3 = BUS B, 트랙 4 = 헤드폰
-		obs_source_set_audio_mixers(send->source, i < 2 ? 1u << (i + 1) : 1u << kHeadphoneMix);
+		obs_source_set_audio_mixers(send->source, 1u << mix);
 		obs_source_set_monitoring_enabled(send->source, false);
 		// 입력 내용 소스와 똑같이 두 곳에 넣는다 (D-039):
-		// - 입력 장면: 프로그램·오버레이 전환이 이 장면을 페이드하므로 BUS A·B도 MASTER와 같은 곡선으로 페이드된다
+		// - 입력 장면: 프로그램·오버레이 전환이 이 장면을 페이드하므로 버스도 MASTER와 같은 곡선으로 페이드된다
 		// - 오디오 버스 장면: AFV 꺼짐일 때만 보여 항상 믹스. 둘 다에 있으면 libobs가 한 번만 섞는다 (중복 제거)
 		send->inputItem = obs_scene_add(obs_scene_from_source(input->source()), send->source);
 		send->item = obs_scene_add(scene_, send->source);
@@ -312,19 +312,18 @@ void AudioMixer::syncSends(Input *input)
 	auto it = sends_.find(input);
 	if (it == sends_.end())
 		return;
-	const uint32_t bits[2] = {Input::BusA, Input::BusB};
-	for (int i = 0; i < 2; ++i) {
-		BusSend *send = it->second[i].get();
+	for (int bus = 1; bus < kBusCount; ++bus) {
+		BusSend *send = it->second[size_t(bus - 1)].get();
 		if (!send)
 			continue;
-		obs_source_set_muted(send->source, (input->buses() & bits[i]) == 0 || input->isMuted());
+		obs_source_set_muted(send->source, (input->buses() & (1u << bus)) == 0 || input->isMuted());
 		if (send->item)
 			obs_sceneitem_set_visible(send->item, !input->isAfv());
-		// 버스 믹서(입력별 A·B 보내는 양, D-055). 버스 페이더는 BusAudio에서 (D-072)
-		obs_source_set_volume(send->source, input->volume() * input->audioOptions().busGain[i + 1]);
+		// 버스 믹서(입력별로 보내는 양, D-055). 버스 페이더는 BusAudio에서 (D-072)
+		obs_source_set_volume(send->source, input->volume() * input->audioOptions().busGain[size_t(bus)]);
 	}
 	// 헤드폰 (D-040)
-	if (BusSend *hp = it->second[2].get()) {
+	if (BusSend *hp = it->second[kHeadphoneMix - 1].get()) {
 		if (anySolo()) {
 			// 솔로(AFL): 솔로 입력만, 페이더 뒤, 음소거여도 들림. 프로그램에 없어도 들리게 항상 믹스
 			obs_source_set_muted(hp->source, !input->isSolo()); // 입력 음소거는 무시 (AFL)
@@ -382,6 +381,14 @@ void AudioMixer::setBusVolume(int bus, float mul)
 	syncBuses();
 }
 
+void AudioMixer::setBusToMaster(int bus, bool on)
+{
+	if (bus < 1 || bus >= kBusCount)
+		return;
+	toMaster_[size_t(bus)] = on;
+	syncBuses();
+}
+
 bool AudioMixer::anySolo() const
 {
 	return std::any_of(items_.begin(), items_.end(), [](const auto &kv) { return kv.first->isSolo(); });
@@ -399,10 +406,13 @@ void AudioMixer::syncBuses()
 {
 	const float master = masterMuted_ ? 0.0f : master_;
 	buses_.setVolume(0, master);
-	buses_.setVolume(1, busVolume_[1]);
-	buses_.setVolume(2, busVolume_[2]);
+	for (int bus = 1; bus < kBusCount; ++bus) {
+		buses_.setVolume(bus, busVolume_[size_t(bus)]);
+		buses_.setToMaster(bus, toMaster_[size_t(bus)]);
+	}
 	// 헤드폰: 솔로가 없으면 MASTER와 같은 소리 (설정·페이더·음소거), 솔로 중에는 솔로 입력의 소리 그대로
 	const bool solo = anySolo();
+	buses_.setHeadphonesSolo(solo);
 	buses_.setVolume(int(kHeadphoneMix), solo ? 1.0f : master);
 	buses_.setOptions(int(kHeadphoneMix), solo ? AudioOptions() : busOptions_[0]);
 	// 입력별 헤드폰 볼륨을 줄이지 않았으면 MASTER 결과를 그대로 쓴다 (플러그인까지 똑같이 들린다, D-073)

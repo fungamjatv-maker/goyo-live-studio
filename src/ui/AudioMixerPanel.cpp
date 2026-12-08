@@ -40,8 +40,9 @@ namespace goyo::ui {
 namespace {
 
 constexpr int kStripWidth = 100;   // 입력 스트립 (vMix와 같은 폭)
-constexpr int kBusStripWidth = 72; // BUS A·B 스트립 (MASTER는 버튼 열이 있어 kStripWidth)
+constexpr int kBusStripWidth = 72; // BUS A ~ D 스트립 (MASTER는 버튼 열이 있어 kStripWidth)
 constexpr int kFaderSteps = 1000;
+constexpr int kBusCount = core::AudioMixer::kBusCount;
 constexpr const char *kHeadphoneNameKey = "audio/headphonesName";
 constexpr const char *kHeadphoneIdKey = "audio/headphonesId";
 constexpr const char *kHeadphoneVolumeKey = "audio/headphonesVolume"; // 다이얼 값 0~100
@@ -241,6 +242,7 @@ private:
 constexpr int kPanSteps = 100;
 constexpr int kPanRowHeight = 14;
 constexpr int kBottomRowHeight = 22;
+constexpr int kBusButton = 20; // 버스 스트립 아래 줄의 단추 셋
 
 class PanSlider : public QSlider {
 public:
@@ -314,7 +316,16 @@ protected:
 	}
 };
 
-// 페이더 아래 한 줄 (M·A·B 또는 헤드폰). 모든 스트립이 같은 높이라 페이더 길이가 맞는다
+QString busLabel(int bus)
+{
+	return QString::fromLatin1(core::AudioMixer::busLabel(bus)).toUpper();
+}
+QString busLetter(int bus)
+{
+	return QString(QLatin1Char(core::AudioMixer::busLetter(bus)));
+}
+
+// 페이더 아래 한 줄 (버스 단추 또는 헤드폰). 모든 스트립이 같은 높이라 페이더 길이가 맞는다
 QHBoxLayout *bottomRow(QVBoxLayout *strip, QWidget *parent)
 {
 	auto *row = new QWidget(parent);
@@ -413,22 +424,22 @@ public:
 		l->addLayout(body, 1);
 
 		auto *bl = bottomRow(l, this);
-		const struct {
-			uint32_t bus;
-			const char *text;
-			const char *tip;
-		} buses[] = {
-			{core::Input::BusMaster, "M", "Send to Master (track 1)"},
-			{core::Input::BusA, "A", "Send to Bus A (track 2)"},
-			{core::Input::BusB, "B", "Send to Bus B (track 3)"},
-		};
-		for (int i = 0; i < 3; ++i) {
-			auto *b = stripButton(QString::fromLatin1(buses[i].text), "stripBus", QString::fromUtf8(buses[i].tip),
-					      this);
-			bl->addWidget(b);
+		for (int i = 0; i < kBusCount; ++i) {
+			auto *b = stripButton(busLetter(i), "stripBus", QString(), this);
+			b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred); // 단추가 늘어도 스트립 폭은 그대로
+			bl->addWidget(b, 1);
 			busButtons_[i] = b;
-			const uint32_t bus = buses[i].bus;
-			connect(b, &QPushButton::toggled, this, [this, bus](bool on) { studio_.setInputBus(input_, bus, on); });
+			connect(b, &QPushButton::toggled, this, [this, i](bool on) { studio_.setInputBus(input_, 1u << i, on); });
+			if (i == 0)
+				continue;
+			// vMix: A·B 단추 오른쪽 클릭으로 나머지 버스를 고른다
+			b->setContextMenuPolicy(Qt::CustomContextMenu);
+			connect(b, &QWidget::customContextMenuRequested, this, [this, panel, b](const QPoint &at) {
+				auto *menu = new QMenu(this);
+				menu->setAttribute(Qt::WA_DeleteOnClose);
+				panel->fillBusMenu(menu, input_);
+				menu->popup(b->mapToGlobal(at));
+			});
 		}
 
 		connect(fader_, &QSlider::valueChanged, this, [this](int v) {
@@ -497,10 +508,23 @@ public:
 		audio_->setIcon(theme::icon(input_->isMuted() ? QStringLiteral("speaker-mute") : QStringLiteral("speaker"),
 					    QColor(0xf0, 0xf0, 0xf0)));
 		solo_->setChecked(input_->isSolo());
-		const uint32_t bits[] = {core::Input::BusMaster, core::Input::BusA, core::Input::BusB};
-		for (int i = 0; i < 3; ++i) {
+		const bool all = prefs::flag(prefs::kAllBusButtons);
+		QStringList hidden; // 단추가 없는 버스 중 켜진 것
+		for (int i = 0; i < kBusCount; ++i) {
 			const QSignalBlocker bb(busButtons_[i]);
-			busButtons_[i]->setChecked((input_->buses() & bits[i]) != 0);
+			const bool on = input_->buses() & (1u << i);
+			busButtons_[i]->setChecked(on);
+			busButtons_[i]->setVisible(all || i < 3);
+			if (on && !all && i >= 3)
+				hidden << busLetter(i);
+		}
+		for (int i = 0; i < kBusCount; ++i) {
+			QString tip = QStringLiteral("Send to %1").arg(i == 0 ? QStringLiteral("Master") : busLabel(i));
+			if (i > 0)
+				tip += QStringLiteral("\nRight click for more buses");
+			if (i > 0 && !hidden.isEmpty())
+				tip += QStringLiteral("\nAlso sent to: %1").arg(hidden.join(QStringLiteral(", ")));
+			busButtons_[i]->setToolTip(tip);
 		}
 
 		// 지금 소리가 나가는 채널(AFV 꺼짐, 또는 AFV 켜짐 + 프로그램·오버레이에 있음)은 이름 칸을 밝힌다
@@ -536,21 +560,19 @@ private:
 	QToolButton *afv_ = nullptr;
 	QToolButton *audio_ = nullptr;
 	QToolButton *solo_ = nullptr;
-	QPushButton *busButtons_[3] = {};
+	QPushButton *busButtons_[kBusCount] = {};
 	QWidget *stereoBlock_ = nullptr;
 	QWidget *separateBlock_ = nullptr;
 	QSlider *chFader_[2] = {};
 	LevelMeter *chLevel_[2] = {};
 };
 
-// ---------------------------------------------------------------- 출력 스트립 (MASTER / BUS A / BUS B)
+// ---------------------------------------------------------------- 출력 스트립 (MASTER / BUS A ~ D)
 
 class BusStrip : public QFrame {
 public:
-	// bus: 0 = MASTER, 1 = BUS A, 2 = BUS B
 	BusStrip(core::Studio &studio, int bus, QWidget *parent) : QFrame(parent), studio_(studio), bus_(bus)
 	{
-		static const char *names[] = {"MASTER", "BUS A", "BUS B"};
 		setObjectName(QStringLiteral("MixerStrip"));
 		setProperty("bus", true);
 		setAttribute(Qt::WA_StyledBackground);
@@ -560,7 +582,7 @@ public:
 		l->setContentsMargins(0, 0, 0, 4);
 		l->setSpacing(4);
 
-		auto *name = new QLabel(QString::fromLatin1(names[bus]), this);
+		auto *name = new QLabel(busLabel(bus), this);
 		name->setObjectName(QStringLiteral("StripName"));
 		name->setProperty("master", bus == 0);
 		name->setAlignment(Qt::AlignCenter);
@@ -580,6 +602,13 @@ public:
 		body->addLayout(faderBlock(this, fader_, level_), 1);
 		l->addLayout(body, 1);
 		bottom_ = bottomRow(l, this);
+		if (bus > 0) {
+			// vMix: 버스 아래 M = 이 버스를 MASTER와 헤드폰에도 섞기
+			toMaster_ = stripButton(QStringLiteral("M"), "stripBus", QStringLiteral("Send %1 to Master and Headphones").arg(busLabel(bus)), this);
+			toMaster_->setFixedWidth(kBusButton);
+			bottom_->addWidget(toMaster_);
+			connect(toMaster_, &QPushButton::toggled, this, [this](bool on) { studio_.setBusToMaster(bus_, on); });
+		}
 
 		connect(fader_, &QSlider::valueChanged, this, [this](int v) {
 			const float mul = scale_.mulFromSlider(v);
@@ -608,7 +637,7 @@ public:
 		if (!column_)
 			return;
 		mute_ = squareButton(QString(), QStringLiteral("speaker"), "stripAudio",
-				     QStringLiteral("Master Audio On / Off (green = on)\nBuses A and B are not affected. Headphones are muted too"), this);
+				     QStringLiteral("Master Audio On / Off (green = on)\nBuses A to D are not affected. Headphones are muted too"), this);
 		mute_->setCheckable(true);
 		connect(mute_, &QToolButton::toggled, this, [this](bool on) { studio_.setMasterMuted(!on); });
 		column_->addWidget(mute_);
@@ -624,6 +653,10 @@ public:
 		const QSignalBlocker block(fader_);
 		const float mul = studio_.audio().busVolume(bus_);
 		fader_->setValue(scale_.sliderFromMul(mul));
+		if (toMaster_) {
+			const QSignalBlocker bt(toMaster_);
+			toMaster_->setChecked(studio_.audio().busToMaster(bus_));
+		}
 		if (mute_) {
 			const bool muted = studio_.audio().isMasterMuted();
 			const QSignalBlocker bm(mute_);
@@ -633,7 +666,7 @@ public:
 		}
 		fader_->setToolTip(master ? QStringLiteral("Master Volume %1 (applies to every input sent to Master)").arg(dbText(mul))
 					  : QStringLiteral("%1 Volume %2 (applies to every input sent to this bus, independent of Master)")
-						    .arg(bus_ == 1 ? QStringLiteral("BUS A") : QStringLiteral("BUS B"), dbText(mul)));
+						    .arg(busLabel(bus_), dbText(mul)));
 	}
 
 	void tick()
@@ -650,6 +683,7 @@ private:
 	QVBoxLayout *column_ = nullptr;
 	QHBoxLayout *bottom_ = nullptr;
 	QToolButton *mute_ = nullptr;
+	QPushButton *toMaster_ = nullptr;
 	LevelMeter *level_ = nullptr;
 	QSlider *fader_ = nullptr;
 };
@@ -708,7 +742,7 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	});
 	tabGroup_ = tabGroup;
 
-	// ---- 믹서: [출력] MASTER · BUS A · BUS B | [입력] 입력 스트립 ----
+	// ---- 믹서: [출력] MASTER · BUS A ~ D | [입력] 입력 스트립 ----
 	auto *mixerPage = new QWidget(pages_);
 	mixerPage->setObjectName(QStringLiteral("MixerPage"));
 	pages_->addWidget(mixerPage);
@@ -717,7 +751,7 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	mixer->setSpacing(4);
 
 	mixer->addWidget(new SideLabel(QStringLiteral("Outputs"), mixerPage));
-	for (int i = 0; i < 3; ++i) {
+	for (int i = 0; i < kBusCount; ++i) {
 		buses_[i] = new BusStrip(studio_, i, mixerPage);
 		mixer->addWidget(buses_[i]);
 	}
@@ -746,17 +780,18 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	});
 	buses_[0]->addBottomWidget(hpKnob_);
 	buses_[0]->finishBottom();
-	// BUS A·B: 아래 줄에 출력 장치 버튼 (vMix Audio Outputs)
-	for (int bus = 1; bus <= 2; ++bus) {
+	// BUS A ~ D: 아래 줄에 출력 장치 버튼 (vMix Audio Outputs)
+	for (int bus = 1; bus < kBusCount; ++bus) {
 		auto *b = squareButton(QString(), QStringLiteral("speaker"), "stripTool", QString(), buses_[bus]);
 		b->setObjectName(QStringLiteral("BusDevice"));
-		b->setFixedWidth(kBusStripWidth - 40);
+		b->setFixedWidth(kBusButton);
 		b->setPopupMode(QToolButton::InstantPopup);
 		auto *menu = new QMenu(b);
 		connect(menu, &QMenu::aboutToShow, this, [this, menu, bus]() { fillBusDeviceMenu(menu, bus); });
 		b->setMenu(menu);
 		// 설정 톱니 (D-072) + 장치 버튼
 		auto *gear = squareButton(QString(), QStringLiteral("gear"), "stripTool", QStringLiteral("Audio Settings"), buses_[bus]);
+		gear->setFixedWidth(kBusButton);
 		connect(gear, &QToolButton::clicked, this, [this, bus]() { emit busAudioRequested(bus); });
 		buses_[bus]->addBottomWidget(gear);
 		buses_[bus]->addBottomWidget(b);
@@ -862,12 +897,11 @@ void AudioMixerPanel::refresh()
 		strip->refresh();
 	for (BusStrip *b : buses_)
 		b->refresh();
-	// vMix처럼 BUS A·B는 쓰일 때만 보인다: 출력 장치가 정해졌거나, 어떤 입력이 그 버스로 보내고 있을 때
-	const uint32_t bits[3] = {0, core::Input::BusA, core::Input::BusB};
-	for (int bus = 1; bus <= 2; ++bus) {
-		bool used = !studio_.audio().busOutput(bus).deviceId().empty();
+	// vMix처럼 BUS A ~ D는 쓰일 때만 보인다: 켰거나 출력 장치가 정해졌거나, 어떤 입력이 그 버스로 보내고 있을 때
+	for (int bus = 1; bus < kBusCount; ++bus) {
+		bool used = busEnabled_[bus] || !studio_.audio().busOutput(bus).deviceId().empty() || studio_.audio().busToMaster(bus);
 		for (const auto &in : studio_.inputs())
-			used = used || (in->hasAudio() && (in->buses() & bits[bus]));
+			used = used || (in->hasAudio() && (in->buses() & (1u << bus)));
 		if (buses_[bus]->isVisibleTo(this) != used)
 			buses_[bus]->setVisible(used);
 	}
@@ -879,7 +913,7 @@ void AudioMixerPanel::fitWidth()
 	// vMix처럼 믹서 폭 = 스트립이 들어가는 만큼 (남는 폭은 입력 영역으로). 너무 넓으면 가로 스크롤
 	constexpr int kMargins = 6 + 6, kSpacing = 4, kSide = 22, kMaxWidth = 900, kMinWidth = 300;
 	int w = kMargins + kSide + kSpacing + kStripWidth; // [출력] MASTER
-	for (int bus = 1; bus <= 2; ++bus)
+	for (int bus = 1; bus < kBusCount; ++bus)
 		if (buses_[bus]->isVisibleTo(this))
 			w += kSpacing + kBusStripWidth;
 	w += kSpacing + 4 + kSide + kSpacing; // 사이 간격 + [입력]
@@ -946,11 +980,7 @@ void AudioMixerPanel::tick()
 namespace {
 QString busKey(int bus, const char *what)
 {
-	return QStringLiteral("audio/bus%1%2").arg(QStringLiteral("MAB").mid(bus, 1), QLatin1String(what));
-}
-QString busLabel(int bus)
-{
-	return bus == 0 ? QStringLiteral("Master") : bus == 1 ? QStringLiteral("BUS A") : QStringLiteral("BUS B");
+	return QStringLiteral("audio/bus%1%2").arg(busLetter(bus), QLatin1String(what));
 }
 } // namespace
 
@@ -985,13 +1015,16 @@ QString AudioMixerPanel::audioInfoText()
 	html += row.arg(QStringLiteral("MASTER"),
 			audio.isMasterMuted() ? QStringLiteral("<span style='color:#ff6a5e'>Off</span>")
 					      : dbText(audio.masterVolume()));
-	html += row.arg(QStringLiteral("BUS A · B"),
-			QStringLiteral("%1 · %2").arg(dbText(audio.busVolume(1)), dbText(audio.busVolume(2))));
-	for (int bus = 1; bus <= 2; ++bus) {
+	for (int bus = 1; bus < kBusCount; ++bus) {
+		if (!buses_[bus]->isVisibleTo(this))
+			continue;
 		const auto &out = audio.busOutput(bus);
-		html += row.arg(QStringLiteral("%1 Device").arg(busLabel(bus)),
-				out.deviceId().empty() ? QStringLiteral("None")
-						       : QString::fromStdString(out.deviceName()).toHtmlEscaped());
+		QString text = dbText(audio.busVolume(bus));
+		if (audio.busToMaster(bus))
+			text += QStringLiteral(" · to Master");
+		if (!out.deviceId().empty())
+			text += QStringLiteral(" · ") + QString::fromStdString(out.deviceName()).toHtmlEscaped();
+		html += row.arg(busLabel(bus), text);
 	}
 	html += row.arg(QStringLiteral("Audio Delay"), QStringLiteral("%1 ms").arg(audio.syncOffsetMs()));
 	html += row.arg(QStringLiteral("Headphones"), hp ? headphoneName_.toHtmlEscaped() : QStringLiteral("Disabled"));
@@ -999,7 +1032,6 @@ QString AudioMixerPanel::audioInfoText()
 		html += row.arg(QStringLiteral("Headphones Volume"), dbText(audio.headphoneVolume()));
 	html += row.arg(QStringLiteral("Audio Input"), QStringLiteral("%1 (%2 off)").arg(count).arg(muted));
 	html += row.arg(QStringLiteral("Solo"), solo.isEmpty() ? QStringLiteral("None") : solo.join(QStringLiteral(", ")).toHtmlEscaped());
-	html += row.arg(QStringLiteral("Track"), QStringLiteral("MASTER 1 · BUS A 2 · BUS B 3"));
 	html += QStringLiteral("</table>");
 	return html;
 }
@@ -1096,8 +1128,29 @@ void AudioMixerPanel::updateHeadphonesButton()
 	updateHeadphoneKnob();
 }
 
-// ---------------------------------------------------------------- BUS A·B 출력 장치 (D-038)
+// ---------------------------------------------------------------- 버스 단추 메뉴와 출력 장치 (D-038, D-081)
 
+void AudioMixerPanel::fillBusMenu(QMenu *menu, core::Input *input)
+{
+	const int number = input->number(); // 메뉴가 떠 있는 동안 입력이 지워질 수 있다
+	for (int bus = 1; bus < kBusCount; ++bus) {
+		QAction *a = menu->addAction(busLetter(bus));
+		a->setCheckable(true);
+		a->setChecked(input->buses() & (1u << bus));
+		connect(a, &QAction::triggered, this, [this, number, bus](bool on) {
+			if (core::Input *in = studio_.inputByNumber(number))
+				studio_.setInputBus(in, 1u << bus, on);
+		});
+	}
+	menu->addSeparator();
+	QAction *all = menu->addAction(QString::fromLatin1(prefs::kAllBusButtons.label));
+	all->setCheckable(true);
+	all->setChecked(prefs::flag(prefs::kAllBusButtons));
+	connect(all, &QAction::triggered, this, [this](bool on) {
+		prefs::setFlag(prefs::kAllBusButtons, on);
+		refresh();
+	});
+}
 
 void AudioMixerPanel::fillBusDeviceMenu(QMenu *menu, int bus)
 {
@@ -1105,8 +1158,12 @@ void AudioMixerPanel::fillBusDeviceMenu(QMenu *menu, int bus)
 	const QString current = QString::fromStdString(studio_.audio().busOutput(bus).deviceId());
 	QAction *off = menu->addAction(QStringLiteral("None"));
 	off->setCheckable(true);
-	off->setChecked(current.isEmpty());
+	off->setChecked(current.isEmpty() && !busEnabled_[bus]);
 	connect(off, &QAction::triggered, this, [this, bus]() { setBusDevice(bus, QString(), QString(), true); });
+	QAction *enabled = menu->addAction(QStringLiteral("Enabled"));
+	enabled->setCheckable(true);
+	enabled->setChecked(current.isEmpty() && busEnabled_[bus]);
+	connect(enabled, &QAction::triggered, this, [this, bus]() { setBusDevice(bus, QString(), QString::fromLatin1(prefs::kBusEnabled), true); });
 	menu->addSeparator();
 	for (const auto &dev : core::BusOutput::devices()) {
 		const QString name = QString::fromStdString(dev.name);
@@ -1121,7 +1178,9 @@ void AudioMixerPanel::fillBusDeviceMenu(QMenu *menu, int bus)
 bool AudioMixerPanel::setBusDevice(int bus, const QString &name, const QString &id, bool interactive)
 {
 	std::string error;
-	const bool ok = studio_.audio().busOutput(bus).setDevice(name.toStdString(), id.toStdString(), error);
+	// Enabled: 장치로 내보내지 않고 버스만 켠다 (녹화·송출에서 고르거나 MASTER로 보낼 때)
+	busEnabled_[bus] = id == QLatin1String(prefs::kBusEnabled);
+	const bool ok = studio_.audio().busOutput(bus).setDevice(name.toStdString(), busEnabled_[bus] ? std::string() : id.toStdString(), error);
 	if (!ok) {
 		blog(LOG_WARNING, "[bus-out] %s: %s", busLabel(bus).toUtf8().constData(), error.c_str());
 		if (interactive)
@@ -1149,7 +1208,7 @@ void AudioMixerPanel::updateBusDeviceButton(int bus)
 		return;
 	const auto &out = studio_.audio().busOutput(bus);
 	const bool on = !out.deviceId().empty();
-	b->setToolTip(QStringLiteral("%1 output device: %2\nPlays the inputs with the A/B button enabled (independent of Master)")
+	b->setToolTip(QStringLiteral("%1 output device: %2\nPlays the inputs sent to this bus (independent of Master)")
 			      .arg(busLabel(bus), on ? QString::fromStdString(out.deviceName()) : QStringLiteral("None")));
 	if (b->property("on").toBool() != on) {
 		b->setProperty("on", on);
@@ -1160,7 +1219,7 @@ void AudioMixerPanel::updateBusDeviceButton(int bus)
 void AudioMixerPanel::restoreHeadphones()
 {
 	QSettings busSettings;
-	for (int bus = 0; bus <= 2; ++bus) {
+	for (int bus = 0; bus < kBusCount; ++bus) {
 		const QString id = busSettings.value(busKey(bus, "DeviceId")).toString();
 		if (!id.isEmpty())
 			setBusDevice(bus, busSettings.value(busKey(bus, "DeviceName")).toString(), id, false);

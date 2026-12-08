@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ui/StreamDialogs.h"
 
+#include "core/AudioMixer.h"
 #include "core/Logging.h"
 #include "ui/OutputDialogs.h"
 #include "ui/Theme.h"
@@ -473,9 +474,8 @@ void StreamDialog::reloadQuality()
 	}
 	quality_->setCurrentIndex(idx);
 	quality_->setToolTip(QString::fromStdString(Outputs::qualitySummary(s)));
-	static const char *kTracks[] = {"MASTER", "BUS A", "BUS B"};
 	QString enc = QString::fromStdString(Outputs::encoderNameFor(s.codec)) +
-		      QStringLiteral("  ·  Audio AAC %1 kbps · %2").arg(s.audioBitrate).arg(kTracks[std::clamp(s.audioTrack, 0, 2)]);
+		      QStringLiteral("  ·  Audio AAC %1 kbps · %2").arg(s.audioBitrate).arg(QString::fromLatin1(core::AudioMixer::busLabel(std::clamp(s.audioTrack, 0, core::AudioMixer::kBusCount - 1))));
 	if (outputs_.streamSettings().delaySec > 0)
 		enc += QStringLiteral("  ·  Delay %1 seconds").arg(outputs_.streamSettings().delaySec);
 	encoder_->setText(enc);
@@ -824,9 +824,8 @@ QualityDialog::QualityDialog(const core::Outputs::StreamSettings &initial, const
 	afmt->setEnabled(false);
 	form->addRow(QStringLiteral("Format"), afmt);
 	track_ = new QComboBox(this);
-	track_->addItem(QStringLiteral("MASTER"), 0);
-	track_->addItem(QStringLiteral("BUS A"), 1);
-	track_->addItem(QStringLiteral("BUS B"), 2);
+	for (int bus = 0; bus < core::AudioMixer::kBusCount; ++bus)
+		track_->addItem(QString::fromLatin1(core::AudioMixer::busLabel(bus)), bus);
 	track_->setToolTip(QStringLiteral("Audio bus to stream"));
 	form->addRow(QStringLiteral("Channel"), track_);
 
@@ -886,7 +885,7 @@ QualityDialog::QualityDialog(const core::Outputs::StreamSettings &initial, const
 	updateProfiles();
 	profile_->setCurrentIndex(std::max(0, profile_->findData(QString::fromStdString(s.profile))));
 	updateSpeeds();
-	track_->setCurrentIndex(std::max(0, track_->findData(std::clamp(s.audioTrack, 0, 2))));
+	track_->setCurrentIndex(std::max(0, track_->findData(s.audioTrack)));
 	aspect_->setCurrentIndex(std::max(0, aspect_->findData(QString::fromStdString(s.aspect))));
 	int si = source_->findData(s.sourceInput);
 	if (si < 0) {

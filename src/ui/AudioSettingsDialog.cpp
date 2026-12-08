@@ -196,7 +196,7 @@ AudioSettingsDialog::AudioSettingsDialog(core::Studio &studio, int bus, QWidget 
 	  studio_(studio),
 	  bus_(bus)
 {
-	build(bus == 0 ? QStringLiteral("Master") : bus == 1 ? QStringLiteral("Bus A") : QStringLiteral("Bus B"));
+	build(QString::fromLatin1(core::AudioMixer::busLabel(bus)));
 }
 
 void AudioSettingsDialog::build(const QString &name)
@@ -603,44 +603,42 @@ QWidget *AudioSettingsDialog::buildBusMixer()
 	v->setContentsMargins(26, 14, 22, 14);
 	auto *row = new QHBoxLayout();
 	row->setSpacing(30);
-	static const char *names[3] = {"M", "A", "B"};
-	static const char *tips[3] = {"Master", "BUS A", "BUS B"};
-	const uint32_t bits[3] = {core::Input::BusMaster, core::Input::BusA, core::Input::BusB};
-	for (int b = 0; b < 3; ++b) {
+	for (int b = 0; b < core::AudioMixer::kBusCount; ++b) {
+		const QString letter(QLatin1Char(core::AudioMixer::busLetter(b)));
+		const QString label = QString::fromLatin1(core::AudioMixer::busLabel(b));
 		auto *col = new QVBoxLayout();
 		col->setSpacing(6);
-		auto *t = tag(QString::fromLatin1(names[b]), page);
+		auto *t = tag(letter, page);
 		t->setFixedWidth(44);
-		t->setToolTip(QString::fromUtf8(tips[b]));
+		t->setToolTip(label);
 		col->addWidget(t, 0, Qt::AlignHCenter);
 		busFader_[b] = vFader(page);
-		busFader_[b]->setToolTip(QStringLiteral("Amount of this input sent to %1").arg(QString::fromUtf8(tips[b])));
+		busFader_[b]->setToolTip(QStringLiteral("Amount of this input sent to %1").arg(label));
 		col->addWidget(busFader_[b], 1, Qt::AlignHCenter);
 		busValue_[b] = new QLabel(page);
 		busValue_[b]->setObjectName(QStringLiteral("AudioSmall"));
 		busValue_[b]->setAlignment(Qt::AlignCenter);
 		col->addWidget(busValue_[b]);
-		busOn_[b] = new QPushButton(QString::fromLatin1(names[b]), page);
+		busOn_[b] = new QPushButton(letter, page);
 		busOn_[b]->setProperty("role", "stripBus");
 		busOn_[b]->setCheckable(true);
 		busOn_[b]->setFixedSize(30, 24);
-		busOn_[b]->setToolTip(QStringLiteral("Send to %1 On / Off").arg(QString::fromUtf8(tips[b])));
+		busOn_[b]->setToolTip(QStringLiteral("Send to %1 On / Off").arg(label));
 		col->addWidget(busOn_[b], 0, Qt::AlignHCenter);
 		row->addLayout(col);
 		connect(busFader_[b], &QSlider::valueChanged, this, [this, b](int val) {
 			const float mul = mulFromSlider(val);
-			edit([b, mul](core::AudioOptions &o) { o.busGain[b] = mul; });
+			edit([b, mul](core::AudioOptions &o) { o.busGain[size_t(b)] = mul; });
 			busValue_[b]->setText(dbText(mul));
 		});
-		const uint32_t bit = bits[b];
-		connect(busOn_[b], &QPushButton::toggled, this, [this, bit](bool on) {
+		connect(busOn_[b], &QPushButton::toggled, this, [this, bit = 1u << b](bool on) {
 			if (!refreshing_)
 				studio_.setInputBus(input_, bit, on);
 		});
 	}
 	row->addStretch(1);
 	v->addLayout(row, 1);
-	auto *note = new QLabel(QStringLiteral("Sets how much of this input is sent to each bus. The buttons match M, A and B in the mixer."), page);
+	auto *note = new QLabel(QStringLiteral("Sets how much of this input is sent to each bus. The buttons match the bus buttons in the mixer."), page);
 	note->setObjectName(QStringLiteral("AudioHint"));
 	v->addWidget(note);
 	return page;
@@ -721,11 +719,10 @@ void AudioSettingsDialog::refresh()
 		refreshing_ = false;
 		return;
 	}
-	const uint32_t bits[3] = {core::Input::BusMaster, core::Input::BusA, core::Input::BusB};
-	for (int b = 0; b < 3; ++b) {
-		busFader_[b]->setValue(sliderFromMul(o.busGain[b]));
-		busValue_[b]->setText(dbText(o.busGain[b]));
-		busOn_[b]->setChecked((input_->buses() & bits[b]) != 0);
+	for (int b = 0; b < core::AudioMixer::kBusCount; ++b) {
+		busFader_[b]->setValue(sliderFromMul(o.busGain[size_t(b)]));
+		busValue_[b]->setText(dbText(o.busGain[size_t(b)]));
+		busOn_[b]->setChecked((input_->buses() & (1u << b)) != 0);
 	}
 
 	hpSlider_->setValue(sliderFromMul(o.headphones));

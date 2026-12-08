@@ -26,6 +26,8 @@
 #include <QPushButton>
 #include <QTimer>
 
+#include <atomic>
+#include <cmath>
 #include <cstdlib>
 
 namespace goyo::ui {
@@ -637,7 +639,7 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 		studio.switcher().setPreview(in[1]);
 		wait(700);
 		core::MultiView view(studio, 0);
-		const std::array<core::MultiView::Levels, 3> buses = {{{-10, -60}, {-100, -100}, {-3, -3}}};
+		const core::MultiView::Buses buses = {{{-10, -60}, {-100, -100}, {-3, -3}, {-100, -100}, {-100, -100}}};
 		const uint32_t orange = 0xff8c00, dark = 0x006400;
 		const auto grab = [&]() {
 			view.update(buses, orange, dark);
@@ -713,7 +715,7 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 		// 저장
 		es.fullscreenSource = core::ExternalOutputs::Source::MultiView2;
 		studio.external().setSettings(es);
-		s.meterBus = 2;
+		s.meterBus = 4;
 		s.clickSelect = s.inputTitles = true;
 		s.places[5] = {"camera", 2};
 		studio.setMultiView(1, s);
@@ -803,6 +805,69 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 		truth("MultiCorder: 지운 입력의 파일", files("iso/own") == 2);
 		studio.clear();
 		out.setIsoSettings(before);
+	}
+	// ---- 오디오 버스 A ~ D (D-081) ----
+	{
+		using Mixer = core::AudioMixer;
+		studio.clear();
+		Mixer &audio = studio.audio();
+		Input *beep = studio.createInput(Input::Kind::SyncTest, "beep"); // 1초마다 -6 dB 1 kHz
+		studio.setInputAfv(beep, false);
+		studio.setInputVolume(beep, 0.02f); // -34 dB: 스피커로 나가도 작게
+		const auto level = [&](int mix) { // 1.2초 동안의 최대값 (mix 5 = 헤드폰)
+			std::atomic<float> peak{0.0f};
+			const audio_output_callback_t tap = [](void *param, size_t, audio_data *data) {
+				auto &p = *static_cast<std::atomic<float> *>(param);
+				const auto *s = reinterpret_cast<const float *>(data->data[0]);
+				for (uint32_t i = 0; i < data->frames; ++i)
+					p = std::max(p.load(), std::fabs(s[i]));
+			};
+			audio_output_connect(core::BusAudio::audio(), size_t(mix), nullptr, tap, &peak);
+			wait(1300);
+			audio_output_disconnect(core::BusAudio::audio(), size_t(mix), tap, &peak);
+			return peak > 0.0f ? 20.0f * std::log10(peak.load()) : Mixer::kSilenceDb;
+		};
+		const auto near = [](float a, float b) { return std::abs(a - b) < 0.6f; };
+		const int C = 3, D = 4, phones = int(Mixer::kHeadphoneMix);
+		wait(1500);
+		const float base = level(0);
+		truth("버스: MASTER에 소리", near(base, -40.0f));
+		studio.setInputBus(beep, Input::BusMaster, false);
+		studio.setInputBus(beep, Input::BusD, true);
+		wait(300);
+		truth("버스: D에만 소리", near(level(D), base));
+		truth("버스: MASTER · C는 무음", level(0) < -90.0f && level(C) < -90.0f);
+		truth("버스: 헤드폰도 무음", level(phones) < -90.0f);
+		studio.setBusToMaster(D, true);
+		wait(300);
+		truth("버스: D를 MASTER로", near(level(0), base) && near(level(phones), base));
+		studio.setBusVolume(D, 0.5f);
+		wait(300);
+		truth("버스: 버스 페이더 뒤의 소리가 간다", near(level(0), base - 6.0f));
+		core::AudioOptions o = beep->audioOptions();
+		o.headphones = 0.5f; // 헤드폰이 MASTER를 그대로 쓰지 않는 경우
+		studio.setInputAudioOptions(beep, o);
+		wait(300);
+		truth("버스: 헤드폰을 따로 섞을 때도", near(level(phones), base - 6.0f));
+		studio.setInputSolo(beep, true);
+		wait(300);
+		truth("버스: 솔로 중에는 솔로만", near(level(phones), base - 6.0f));
+		studio.setInputSolo(beep, false);
+		o.headphones = 1.0f;
+		o.busGain[size_t(D)] = 0.25f;
+		studio.setInputAudioOptions(beep, o);
+		studio.setInputBus(beep, Input::BusC, true);
+		wait(300);
+		truth("버스: 입력의 버스 믹서", near(level(D), base - 18.0f) && near(level(C), base));
+		std::string error;
+		const std::string file = QDir(folder).filePath(QStringLiteral("buses.goyo")).toStdString();
+		truth("버스: 저장", studio.saveProject(file, error));
+		studio.clear();
+		truth("버스: 새 프로젝트는 기본값", !audio.busToMaster(D) && audio.busVolume(D) == 1.0f);
+		truth("버스: 다시 열면 그대로", studio.loadProject(file, error) && audio.busToMaster(D) && !audio.busToMaster(C) && audio.busVolume(D) == 0.5f &&
+						   studio.inputs()[0]->buses() == (Input::BusC | Input::BusD) &&
+						   studio.inputs()[0]->audioOptions().busGain[size_t(D)] == 0.25f);
+		studio.clear();
 	}
 	blog(LOG_INFO, "[test] 화면 시험 끝: 실패 %d", failed);
 	QApplication::exit(failed ? 1 : 0);

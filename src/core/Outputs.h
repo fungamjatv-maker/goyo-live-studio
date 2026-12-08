@@ -43,7 +43,7 @@ public:
 		bool cbr = true;               // 고정 비트레이트
 		bool strictCbr = false;        // 비트레이트 위로 넘지 않게 (VideoToolbox max_bitrate)
 		int delaySec = 0;              // 송출 지연 (초)
-		int audioTrack = 0;            // 오디오 채널 (vMix "Channels"): 0 MASTER, 1 BUS A, 2 BUS B (= 믹서 트랙 1~3)
+		int audioTrack = 0;            // 오디오 채널 (vMix "Channels"): 0 MASTER, 1 BUS A … (= 믹서 트랙)
 		std::string aspect = "original"; // 비율/자르기 (vMix Aspect Ratio / Crop): original, square(1:1), vertical(9:16) — 가운데를 자른다
 		int sourceInput = 0;           // 영상 소스 (vMix Source): 0 = 프로그램, N = N번 입력만
 		// 키프레임 · 송출 지연 · CBR · 엄격한 CBR은 vMix처럼 "모든 목적지 공통" (1번 품질 값을 쓴다)
@@ -111,7 +111,7 @@ public:
 		std::string codec = "h264";  // "h264" · "hevc"
 		int bitrate = 0;             // kbps, 0 = 품질 기준
 		bool hardware = true;        // 끄면 x264 (h264만)
-		int audioTrack = 0;          // 0 MASTER, 1 BUS A, 2 BUS B
+		int audioTrack = 0;          // 0 MASTER, 1 BUS A …
 		int audioBitrate = 192;
 		int splitMinutes = 0;        // 이 시간마다 새 파일 (0 = 끔)
 		bool wav = false;            // 소리를 WAV 파일로도 저장 (vMix WAV File Record, D-080)

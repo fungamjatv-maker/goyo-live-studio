@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 오디오 설정 창 (vMix "Audio Settings", D-055·D-072). 믹서의 입력·MASTER·BUS A·BUS B 스트립의 톱니 단추로 연다.
+// 오디오 설정 창 (vMix "Audio Settings", D-055·D-072). 믹서의 입력·MASTER·버스 스트립의 톱니 단추로 연다.
 // 왼쪽 탭(일반 · 플러그인 · EQ · 컴프레서 · 노이즈 게이트 · 채널 믹서 · 버스 믹서) | 처리 전/후 L·R 미터 | 탭 내용
 // 아래 줄: 입력 헤드폰 볼륨 · 믹서에 보이기 · 솔로 PFL · 닫기
 // 버스 창에는 입력에만 뜻이 있는 것(버스 믹서, 아래 줄의 헤드폰·보이기·PFL)이 없다
@@ -38,7 +38,7 @@ class AudioSettingsDialog : public QDialog {
 
 public:
 	AudioSettingsDialog(core::Studio &studio, core::Input *input, QWidget *parent = nullptr);
-	// bus: 0 = MASTER, 1 = BUS A, 2 = BUS B
+	// bus: 0 = MASTER, 1 = BUS A …
 	AudioSettingsDialog(core::Studio &studio, int bus, QWidget *parent = nullptr);
 	~AudioSettingsDialog() override;
 
@@ -104,9 +104,9 @@ private:
 	QLabel *chValue_[2] = {};
 
 	// 버스 믹서
-	QSlider *busFader_[3] = {};
-	QLabel *busValue_[3] = {};
-	QPushButton *busOn_[3] = {};
+	QSlider *busFader_[core::AudioOptions::kBuses] = {};
+	QLabel *busValue_[core::AudioOptions::kBuses] = {};
+	QPushButton *busOn_[core::AudioOptions::kBuses] = {};
 
 	// 아래 줄
 	QToolButton *hpButton_ = nullptr;

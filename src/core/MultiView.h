@@ -42,7 +42,7 @@ struct Settings {
 	Layout layout = Layout::Eight;
 	bool titleTop = true;      // 이름을 그림 위에 (아니면 아래에)
 	bool inputTitles = false;  // 프리뷰·출력 칸에 "Preview"·"Output" 대신 입력 이름
-	int meterBus = 0;          // 출력 칸의 미터: 0 = Master, 1 = A, 2 = B
+	int meterBus = 0;          // 출력 칸의 미터: 0 = Master, 1 = A …
 	bool inputsOnly = false;   // 프리뷰·출력 없이 입력만
 	bool clickSelect = false;  // 칸을 누르면 그 입력을 프리뷰로
 	std::array<Slot, kMaxSlots> places;
@@ -82,7 +82,8 @@ public:
 		float left = -100, right = -100; // dBFS
 	};
 	// 약 30 ms마다. buses: Master · A · B의 최대값, 색은 0xRRGGBB
-	void update(const std::array<Levels, 3> &buses, uint32_t previewColour, uint32_t outputColour);
+	using Buses = std::array<Levels, AudioOptions::kBuses>;
+	void update(const Buses &buses, uint32_t previewColour, uint32_t outputColour);
 	// 입력이 없어지기 직전, 또는 창이 닫힐 때(nullptr = 모두)
 	void dropInput(Input *input);
 	// 화면 안 자리(0~1)에 있는 입력 칸의 입력. 프리뷰·출력 칸이거나 빈 칸이면 nullptr

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // 오른쪽 패널 (vMix 오디오 믹서 배치, D-033): 위 탭(오디오 믹서 · 송출 채널)과 오디오 믹서.
-// [출력] MASTER · BUS A · BUS B 스트립 | [입력] 입력마다 스트립 (가로 스크롤)
+// [출력] MASTER · BUS A ~ D 스트립 | [입력] 입력마다 스트립 (가로 스크롤)
 // 입력 스트립: 이름 / 좌우 균형 / 왼쪽 버튼 열(설정·솔로·AFV·소리 켜짐) + 양쪽 눈금 페이더 + L/R 미터 / M·A·B 버스
 // MASTER 스트립: 설정(오디오 메뉴) · i(오디오 상태) · 소리 켜기/끄기 버튼, 마스터 페이더,
-//              아래 줄 헤드폰 장치 버튼 + 헤드폰 볼륨 다이얼(헤드폰 믹스에만, D-040). BUS A·B 페이더 = 버스 볼륨 (D-037)
+//              아래 줄 헤드폰 장치 버튼 + 헤드폰 볼륨 다이얼(헤드폰 믹스에만, D-040). BUS A ~ D 페이더 = 버스 볼륨 (D-037)
 // dB 값은 페이더 툴팁으로 (vMix처럼 글자 없이)
 #pragma once
+
+#include "core/AudioMixer.h"
 
 #include <QFrame>
 #include <QString>
@@ -55,16 +57,18 @@ public:
 	void showChannelsTab();
 	ChannelList *channelList() const { return channelsFull_; }
 
-	// 헤드폰 장치·BUS A·B 출력 장치를 앱 설정에서 다시 적용 (시작할 때)
+	// 헤드폰 장치·버스 출력 장치를 앱 설정에서 다시 적용 (시작할 때)
 	void restoreHeadphones();
 	// 헤드폰 장치 메뉴 채우기 ("사용 안 함" + 장치 목록). 메뉴 막대에서도 쓴다
 	void fillHeadphonesMenu(QMenu *menu);
-	// Settings > Audio Outputs (bus 0 = 헤드폰, 1 = A, 2 = B)
-	// 출력 장치 고르기: bus -1 = 헤드폰, 0 = MASTER, 1 = A, 2 = B
+	// Settings > Audio Outputs. bus -1 = 헤드폰, 0 = MASTER, 1 = A … id가 prefs::kBusEnabled면 장치 없이 켠다
+	bool isBusEnabled(int bus) const { return busEnabled_[bus]; }
 	void chooseDevice(int bus, const QString &name, const QString &id);
 	// 보일 입력 고르기 (빈 값 = 모두)
 	void setFilter(std::function<bool(const core::Input *)> filter);
 	void relayout();
+	// 입력의 버스 단추 메뉴: A ~ D 켜고 끄기, Show all Bus Buttons
+	void fillBusMenu(QMenu *menu, core::Input *input);
 
 	// 떼어 낸 창에 있는지 (핀 버튼 표시, 폭 고정 해제)
 	void setDetached(bool detached);
@@ -82,7 +86,7 @@ signals:
 	// 입력 스트립 톱니: 그 입력의 오디오 설정 창 열기
 	void inputAudioRequested(core::Input *input);
 	// MASTER 스트립의 설정 버튼 (오디오 메뉴를 띄울 화면 좌표)
-	void busAudioRequested(int bus); // 버스 오디오 설정 창 (0 = MASTER, 1 = A, 2 = B)
+	void busAudioRequested(int bus); // 버스 오디오 설정 창 (0 = MASTER, 1 = A …)
 	// 핀 버튼: true = 떼어 내기, false = 제자리로
 	void detachRequested(bool detach);
 
@@ -94,7 +98,7 @@ private:
 	void updateHeadphonesButton();
 	// 헤드폰 볼륨 다이얼 툴팁·켜짐 갱신 (헤드폰 장치가 없으면 흐리게)
 	void updateHeadphoneKnob();
-	// BUS A·B 출력 장치 (bus 1 = A, 2 = B). interactive: 사용자가 고름 (실패하면 알림, 앱 설정에 저장)
+	// 버스 출력 장치 (bus 1 = A …). interactive: 사용자가 고름 (실패하면 알림, 앱 설정에 저장)
 	void fillBusDeviceMenu(QMenu *menu, int bus);
 	bool setBusDevice(int bus, const QString &name, const QString &id, bool interactive);
 	void updateBusDeviceButton(int bus);
@@ -107,10 +111,11 @@ private:
 	QWidget *strips_ = nullptr;
 	QHBoxLayout *stripLayout_ = nullptr;
 	QLabel *emptyHint_ = nullptr;
-	BusStrip *buses_[3] = {};
+	BusStrip *buses_[core::AudioMixer::kBusCount] = {};
+	bool busEnabled_[core::AudioMixer::kBusCount] = {}; // vMix Audio Outputs "Enabled"
 	QToolButton *headphones_ = nullptr;
 	QDial *hpKnob_ = nullptr;
-	QToolButton *busDevices_[2] = {};
+	QToolButton *busDevices_[core::AudioMixer::kBusCount - 1] = {};
 	QStackedWidget *pages_ = nullptr;
 	QButtonGroup *tabGroup_ = nullptr;
 	ChannelList *channelsFull_ = nullptr;

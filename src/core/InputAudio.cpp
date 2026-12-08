@@ -329,6 +329,8 @@ void configure(PreState *pre, PostState *post, const AudioOptions &o)
 	}
 }
 
+static constexpr const char *kBusGainKeys[AudioOptions::kBuses] = {"bus_m_gain", "bus_a_gain", "bus_b_gain", "bus_c_gain", "bus_d_gain"};
+
 void save(obs_data_t *item, const AudioOptions &a)
 {
 	obs_data_set_string(item, "channel", channelKey(a.channel));
@@ -337,9 +339,8 @@ void save(obs_data_t *item, const AudioOptions &a)
 	obs_data_set_double(item, "gain_db", a.gainDb);
 	obs_data_set_bool(item, "auto_gain", a.autoGain);
 	obs_data_set_int(item, "delay_ms", a.delayMs);
-	obs_data_set_double(item, "bus_m_gain", a.busGain[0]);
-	obs_data_set_double(item, "bus_a_gain", a.busGain[1]);
-	obs_data_set_double(item, "bus_b_gain", a.busGain[2]);
+	for (int b = 0; b < AudioOptions::kBuses; ++b)
+		obs_data_set_double(item, kBusGainKeys[b], a.busGain[size_t(b)]);
 	obs_data_set_double(item, "headphones", a.headphones);
 	obs_data_set_bool(item, "mixer_visible", a.visibleInMixer);
 	obs_data_set_bool(item, "solo_pfl", a.soloPfl);
@@ -366,9 +367,8 @@ AudioOptions load(obs_data_t *item)
 	a.gainDb = dbl("gain_db", 0.0);
 	a.autoGain = obs_data_get_bool(item, "auto_gain");
 	a.delayMs = int(obs_data_get_int(item, "delay_ms"));
-	a.busGain[0] = dbl("bus_m_gain", 1.0);
-	a.busGain[1] = dbl("bus_a_gain", 1.0);
-	a.busGain[2] = dbl("bus_b_gain", 1.0);
+	for (int b = 0; b < AudioOptions::kBuses; ++b)
+		a.busGain[size_t(b)] = dbl(kBusGainKeys[b], 1.0);
 	a.headphones = dbl("headphones", 1.0);
 	obs_data_set_default_bool(item, "mixer_visible", true);
 	a.visibleInMixer = obs_data_get_bool(item, "mixer_visible");

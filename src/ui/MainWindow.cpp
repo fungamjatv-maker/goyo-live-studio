@@ -1597,6 +1597,14 @@ void MainWindow::showForTest(const QString &what)
 			playlistWindow_->editEntry(number(1));
 	} else if (p[0] == QLatin1String("iso")) {
 		QTimer::singleShot(0, this, &MainWindow::editIsoSettings);
+	} else if (p[0] == QLatin1String("busmenu")) { // 첫 소리 입력의 버스 단추 메뉴
+		for (const auto &in : studio_->inputs())
+			if (in->hasAudio()) {
+				auto *menu = new QMenu(mixer_);
+				mixer_->fillBusMenu(menu, in.get());
+				menu->popup(mixer_->mapToGlobal(QPoint(mixer_->width() / 2, mixer_->height() / 2)));
+				break;
+			}
 	} else if (p[0] == QLatin1String("buses")) {
 		showBusManager();
 	} else if (p[0] == QLatin1String("triggers")) {
@@ -1730,6 +1738,7 @@ void MainWindow::fillToolsMenu(QMenu *menu)
 void MainWindow::showSettings(int tab)
 {
 	SettingsDialog::Hooks hooks;
+	hooks.busEnabled = [this](int bus) { return mixer_->isBusEnabled(bus); };
 	hooks.setAudioDevice = [this](int bus, const QString &name, const QString &id) { mixer_->chooseDevice(bus, name, id); };
 	hooks.showUpdate = [this]() { QTimer::singleShot(0, this, [this]() { showUpdateDialog(true); }); };
 	hooks.showShortcuts = [this]() { QTimer::singleShot(0, this, &MainWindow::showMacroWindow); };
@@ -2024,7 +2033,7 @@ void MainWindow::editBusAudio(int bus)
 
 void MainWindow::openAudioSettingsForTest(int tab)
 {
-	if (tab >= 10) { // 10 = MASTER, 20 = BUS A, 30 = BUS B + 탭
+	if (tab >= 10) { // 10 = MASTER, 20 = BUS A … 50 = BUS D, + 탭
 		editBusAudio(tab / 10 - 1);
 		audioDialog_->showTab(tab % 10);
 		return;
@@ -2776,12 +2785,12 @@ ProjectorWindow::Kind MainWindow::externalKind() const
 void MainWindow::tickMultiViews()
 {
 	// 버스 최대값은 읽으면 지워지므로 한 번만 읽어 모든 창에 나눠 준다
-	std::array<core::MultiView::Levels, 3> buses;
+	core::MultiView::Buses buses;
 	bool read = false;
 	for (const auto &p : projectors_) {
 		if (!p || !p->multiView())
 			continue;
-		for (int i = 0; !read && i < 3; ++i)
+		for (int i = 0; !read && i < core::AudioMixer::kBusCount; ++i)
 			studio_->audio().takeBusPeaks(i, buses[size_t(i)].left, buses[size_t(i)].right, 2);
 		read = true;
 		p->multiView()->update(buses, prefs::previewColour().rgb() & 0xFFFFFF, prefs::outputColour().rgb() & 0xFFFFFF);
@@ -3316,12 +3325,12 @@ void MainWindow::editAudioSync()
 // ---- 시험: BUS A 볼륨 (D-037) ----
 namespace {
 struct BusTestPeaks {
-	std::atomic<float> peak[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+	std::array<std::atomic<float>, MAX_AUDIO_MIXES> peak{};
 };
 void busTestAudio(void *param, size_t mix, struct audio_data *data)
 {
 	auto *p = static_cast<BusTestPeaks *>(param);
-	if (mix > 3 || !data)
+	if (mix >= MAX_AUDIO_MIXES || !data)
 		return;
 	float m = 0.0f;
 	for (size_t c = 0; c < 2 && data->data[c]; ++c) {
@@ -3590,7 +3599,7 @@ void MainWindow::runHeadphoneTest(int seconds)
 		auto db = [](float v) { return v > 0.0f ? 20.0f * std::log10(v) : -100.0f; };
 		core::BusOutput &hp = studio_->audio().headphoneOutput();
 		if (*index > 0) {
-			const float m = peaks->peak[0].exchange(0.0f), h = peaks->peak[3].exchange(0.0f);
+			const float m = peaks->peak[0].exchange(0.0f), h = peaks->peak[core::AudioMixer::kHeadphoneMix].exchange(0.0f);
 			const float dev = hp.takeOutputPeak();
 			blog(LOG_INFO, "[test] %-34s MASTER %6.1f | 헤드폰 트랙 %6.1f | 헤드폰 장치로 %6.1f dBFS",
 			     (*steps)[*index - 1].name, db(m), db(h), db(dev));

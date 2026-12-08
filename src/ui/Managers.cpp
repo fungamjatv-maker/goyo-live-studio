@@ -201,15 +201,15 @@ AudioBusManager::AudioBusManager(core::Studio &studio, QWidget *parent) : QDialo
 	filter_->addItem(QStringLiteral("Web Browser"), int(core::Input::Kind::Browser));
 	bl->addWidget(filter_);
 	bl->addStretch(1);
-	for (const char *name : {"M", "A", "B"}) {
-		auto *l = new QLabel(QString::fromLatin1(name), bar);
+	for (int b = 0; b < core::AudioMixer::kBusCount; ++b) {
+		auto *l = new QLabel(QString(QLatin1Char(core::AudioMixer::busLetter(b))), bar);
 		l->setObjectName(QStringLiteral("BusHead"));
 		l->setAlignment(Qt::AlignCenter);
 		l->setFixedWidth(kBusCell);
 		bl->addWidget(l);
 	}
 	root->addWidget(bar);
-	table_ = makeTable({QString(), QString(), QString(), QString(), QString()}, this);
+	table_ = makeTable(QStringList(2 + core::AudioMixer::kBusCount), this);
 	table_->setObjectName(QStringLiteral("BusTable"));
 	table_->setFrameShape(QFrame::NoFrame);
 	table_->setShowGrid(false);
@@ -220,7 +220,7 @@ AudioBusManager::AudioBusManager(core::Studio &studio, QWidget *parent) : QDialo
 	table_->horizontalHeader()->setMinimumSectionSize(kBusCell);
 	table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Fixed);
 	table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-	for (int c = 1; c < 5; ++c)
+	for (int c = 1; c < table_->columnCount(); ++c)
 		table_->setColumnWidth(c, kBusCell);
 	auto *tl = new QHBoxLayout();
 	tl->setContentsMargins(12, 8, 12, 8);
@@ -256,11 +256,11 @@ void AudioBusManager::refresh()
 					emit audioRequested(in);
 			});
 			table_->setCellWidget(r, 1, gear);
-			for (int b = 0; b < 3; ++b) {
+			for (int b = 0; b < core::AudioMixer::kBusCount; ++b) {
 				auto *cell = new QToolButton(table_);
 				cell->setObjectName(QStringLiteral("BusCell"));
 				cell->setCheckable(true);
-				cell->setAccessibleName(QStringLiteral("Input %1 bus %2").arg(number).arg(QStringLiteral("MAB").mid(b, 1)));
+				cell->setAccessibleName(QStringLiteral("Input %1 bus %2").arg(number).arg(QLatin1Char(core::AudioMixer::busLetter(b))));
 				connect(cell, &QToolButton::clicked, this, [this, number, b](bool on) {
 					if (core::Input *in = studio_.inputByNumber(number))
 						studio_.setInputBus(in, 1u << b, on);
@@ -270,7 +270,7 @@ void AudioBusManager::refresh()
 		}
 	}
 	for (int r = 0; r < int(list.size()); ++r)
-		for (int b = 0; b < 3; ++b)
+		for (int b = 0; b < core::AudioMixer::kBusCount; ++b)
 			static_cast<QToolButton *>(table_->cellWidget(r, 2 + b))->setChecked(list[size_t(r)]->buses() & (1u << b));
 }
 

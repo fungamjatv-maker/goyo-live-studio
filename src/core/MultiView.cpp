@@ -255,7 +255,7 @@ std::shared_ptr<MultiView::Texture> MultiView::titleFor(Title &t, const QString 
 	return t.texture;
 }
 
-void MultiView::update(const std::array<Levels, 3> &buses, uint32_t previewColour, uint32_t outputColour)
+void MultiView::update(const Buses &buses, uint32_t previewColour, uint32_t outputColour)
 {
 	const multiview::Settings &s = studio_.multiView(index_);
 	const std::vector<Cell> cells = multiview::cells(s.layout, s.inputsOnly);

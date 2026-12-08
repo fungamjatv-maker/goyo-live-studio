@@ -139,7 +139,7 @@ private:
 	void toggleStreamDestination(int slot);
 	// 입력 오디오 설정 창 (모달 아님, 한 번에 하나)
 	void editInputAudio(core::Input *input);
-	void editBusAudio(int bus); // 0 = MASTER, 1 = BUS A, 2 = BUS B (D-072)
+	void editBusAudio(int bus); // 0 = MASTER, 1 = BUS A … (D-072)
 	// ---- 자막 템플릿 (8단계, D-030) ----
 	void editTitle(core::Input *input);
 	void fillTitleMenu(QMenu *menu);
