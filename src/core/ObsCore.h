@@ -20,6 +20,7 @@ struct VideoSettings {
 	// 앱 설정에 저장 (Settings > Display, D-068). 다음에 켤 때 쓴다
 	static VideoSettings load();
 	void save() const;
+	static VideoSettings current(); // 지금 libobs가 쓰는 값
 };
 
 struct AudioSettings {
@@ -43,6 +44,10 @@ public:
 	// libobs 시작 → 오디오/비디오 초기화 → 코어 모듈 로드.
 	// 반드시 UI 스레드(메인 스레드)에서 호출한다.
 	StartupResult startup(const VideoSettings &video, const AudioSettings &audio);
+
+	// 켜 둔 채 출력 크기 · 프레임 속도를 바꾼다 (D-086). 녹화 · 송출 · NDI 중이면 실패하고 그대로 둔다.
+	// 크기가 바뀌면 입력의 배치는 부른 쪽이 다시 만든다 (프로젝트 다시 열기)
+	static bool applyVideo(const VideoSettings &video, std::string &error);
 
 	// 모든 libobs 객체가 해제된 뒤 호출해야 한다. 여러 번 호출해도 안전.
 	void shutdown();

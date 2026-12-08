@@ -34,8 +34,6 @@ public:
 	SettingsDialog(core::Studio &studio, Hooks hooks, QWidget *parent = nullptr);
 	void accept() override;
 	void showTab(int index);
-	// 출력 크기 · 프레임 속도를 바꿈 (다시 시작해야 적용)
-	bool needsRestart() const { return restart_; }
 
 signals:
 	void replaced(); // Import · Default로 설정이 통째로 바뀜
@@ -60,7 +58,6 @@ private:
 	std::vector<std::function<void()>> apply_;
 	std::vector<core::Macros::Macro> shortcuts_; // OK를 누를 때까지의 사본
 	bool shortcutsChanged_ = false;
-	bool restart_ = false;
 };
 
 } // namespace goyo::ui

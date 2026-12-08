@@ -1398,9 +1398,9 @@ bool Outputs::ensureRecordEncoders(std::string &error)
 			error = "Unable to create the recording video encoder: " + std::string(id);
 			return false;
 		}
-		obs_encoder_set_video(recordVideo_, obs_get_video());
 		blog(LOG_INFO, "[record] 영상 인코더: %s", id);
 	}
+	obs_encoder_set_video(recordVideo_, obs_get_video()); // 출력 크기를 바꾸면 영상 줄기가 새로 생긴다 (D-086)
 	if (!recordAudio_) {
 		const char *id = pickAudioEncoder();
 		if (!id) {

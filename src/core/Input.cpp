@@ -336,7 +336,10 @@ void Input::placeContent()
 		// 타이틀: 원래 크기 그대로, 화면 아래쪽 가운데 (로워서드 위치)
 		obs_sceneitem_set_bounds_type(item, OBS_BOUNDS_NONE);
 		obs_sceneitem_set_alignment(item, OBS_ALIGN_BOTTOM);
-		vec2 pos;
+		vec2 pos, scale;
+		const float s = float(std::min(cx, cy)) / 1080.0f; // 4K에서도 같은 비율로 보이게
+		vec2_set(&scale, s, s);
+		obs_sceneitem_set_scale(item, &scale);
 		vec2_set(&pos, float(cx) * 0.5f, float(cy) * 0.9f);
 		obs_sceneitem_set_pos(item, &pos);
 		return;

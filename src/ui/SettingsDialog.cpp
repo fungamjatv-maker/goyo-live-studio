@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ui/SettingsDialog.h"
+#include "ui/VideoFormats.h"
 
 #include "core/ObsCore.h"
 #include "core/Outputs.h"
@@ -33,16 +34,6 @@
 namespace goyo::ui {
 
 namespace {
-
-struct Rate {
-	const char *label;
-	int num, den;
-};
-constexpr Rate kRates[] = {{"23.98p", 24000, 1001}, {"24p", 24, 1},	    {"25p", 25, 1}, {"29.97p", 30000, 1001},
-			   {"30p", 30, 1},	    {"50p", 50, 1},	    {"59.94p", 60000, 1001}, {"60p", 60, 1}};
-
-constexpr std::pair<int, int> kSizes[] = {{1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160},
-					  {1080, 1920}, {1080, 1080}, {1024, 768}};
 
 QLabel *note(const QString &text, QWidget *parent)
 {
@@ -186,23 +177,28 @@ void SettingsDialog::buildDisplay(QWidget *page)
 	auto *rate = new QComboBox(page);
 	auto *size = new QComboBox(page);
 	const core::VideoSettings now = core::VideoSettings::load();
-	for (const Rate &f : kRates) {
-		rate->addItem(QString::fromLatin1(f.label), QPoint(f.num, f.den));
-		if (uint32_t(f.num) == now.fpsNum && uint32_t(f.den) == now.fpsDen)
+	for (const formats::Rate &f : formats::kRates) {
+		rate->addItem(QString::fromLatin1(f.label), QPoint(int(f.num), int(f.den)));
+		if (f.num == now.fpsNum && f.den == now.fpsDen)
 			rate->setCurrentIndex(rate->count() - 1);
 	}
-	for (const auto &[w, h] : kSizes) {
-		size->addItem(QStringLiteral("%1x%2").arg(w).arg(h), QSize(w, h));
-		if (uint32_t(w) == now.baseWidth && uint32_t(h) == now.baseHeight)
+	for (const auto &[w, h] : formats::kSizes) {
+		size->addItem(formats::sizeText(w, h), QSize(int(w), int(h)));
+		if (w == now.baseWidth && h == now.baseHeight)
 			size->setCurrentIndex(size->count() - 1);
 	}
 	add(QStringLiteral("Master Frame Rate"), rate);
 	add(QStringLiteral("Output Size"), size);
-	g->addWidget(note(QStringLiteral("The Master Frame Rate and Output Size change when the program is started again. "
-					 "Match the frame rate to your cameras."),
+	const bool busy = studio_.videoInUse();
+	rate->setEnabled(!busy);
+	size->setEnabled(!busy);
+	g->addWidget(note(busy ? QStringLiteral("Stop Recording, Streaming, MultiCorder, DeckLink and NDI to change the Master Frame Rate and Output Size.")
+			       : QStringLiteral("All inputs are converted to this frame rate and size. Match the frame rate to your cameras. "
+						"Changing the Output Size reloads the inputs."),
 			  page),
 		     r++, 1);
-	apply_.push_back([this, rate, size, now]() {
+	// 저장만 한다. 적용은 창이 닫힌 뒤 MainWindow::applyVideoSettings
+	apply_.push_back([rate, size, now]() {
 		core::VideoSettings v = now;
 		const QPoint f = rate->currentData().toPoint();
 		const QSize s = size->currentData().toSize();
@@ -210,12 +206,8 @@ void SettingsDialog::buildDisplay(QWidget *page)
 		v.fpsDen = uint32_t(f.y());
 		v.baseWidth = v.outputWidth = uint32_t(s.width());
 		v.baseHeight = v.outputHeight = uint32_t(s.height());
-		if (v == now)
-			return;
-		v.save();
-		obs_video_info ovi = {};
-		obs_get_video_info(&ovi);
-		restart_ = ovi.fps_num != v.fpsNum || ovi.fps_den != v.fpsDen || ovi.base_width != v.baseWidth || ovi.base_height != v.baseHeight;
+		if (!(v == now))
+			v.save();
 	});
 
 	auto *input = new QComboBox(page);

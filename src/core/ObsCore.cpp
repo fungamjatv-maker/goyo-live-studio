@@ -71,6 +71,25 @@ const char *videoErrorText(int code)
 	}
 }
 
+int resetVideo(const VideoSettings &video)
+{
+	struct obs_video_info ovi = {};
+	ovi.graphics_module = kGraphicsModule;
+	ovi.fps_num = video.fpsNum;
+	ovi.fps_den = video.fpsDen;
+	ovi.base_width = video.baseWidth;
+	ovi.base_height = video.baseHeight;
+	ovi.output_width = video.outputWidth;
+	ovi.output_height = video.outputHeight;
+	ovi.output_format = VIDEO_FORMAT_NV12;
+	ovi.colorspace = VIDEO_CS_709;
+	ovi.range = VIDEO_RANGE_PARTIAL;
+	ovi.adapter = 0;
+	ovi.gpu_conversion = true;
+	ovi.scale_type = OBS_SCALE_BICUBIC;
+	return obs_reset_video(&ovi);
+}
+
 } // namespace
 
 VideoSettings VideoSettings::load()
@@ -100,6 +119,33 @@ void VideoSettings::save() const
 	s.setValue(QStringLiteral("display/height"), baseHeight);
 	s.setValue(QStringLiteral("display/fpsNum"), fpsNum);
 	s.setValue(QStringLiteral("display/fpsDen"), fpsDen);
+}
+
+VideoSettings VideoSettings::current()
+{
+	VideoSettings v;
+	obs_video_info ovi = {};
+	if (obs_get_video_info(&ovi))
+		v = {ovi.base_width, ovi.base_height, ovi.output_width, ovi.output_height, ovi.fps_num, ovi.fps_den};
+	return v;
+}
+
+bool ObsCore::applyVideo(const VideoSettings &video, std::string &error)
+{
+	const VideoSettings before = VideoSettings::current();
+	if (video == before)
+		return true;
+	// 녹화가 끝났다고 알린 뒤에도 libobs가 인코더를 놓을 때까지 조금 걸린다
+	for (int i = 0; i < 100 && obs_video_active(); ++i)
+		os_sleep_ms(20);
+	const int result = resetVideo(video);
+	if (result == OBS_VIDEO_SUCCESS)
+		return true;
+	error = videoErrorText(result);
+	// 쓰는 중이라 거절된 것이 아니면 영상이 이미 멈췄으므로 원래대로 되돌린다
+	if (result != OBS_VIDEO_CURRENTLY_ACTIVE && resetVideo(before) != OBS_VIDEO_SUCCESS)
+		blog(LOG_ERROR, "영상 설정을 되돌리지 못했습니다");
+	return false;
 }
 
 ObsCore::~ObsCore()
@@ -139,22 +185,7 @@ StartupResult ObsCore::startup(const VideoSettings &video, const AudioSettings &
 		return result;
 	}
 
-	struct obs_video_info ovi = {};
-	ovi.graphics_module = kGraphicsModule;
-	ovi.fps_num = video.fpsNum;
-	ovi.fps_den = video.fpsDen;
-	ovi.base_width = video.baseWidth;
-	ovi.base_height = video.baseHeight;
-	ovi.output_width = video.outputWidth;
-	ovi.output_height = video.outputHeight;
-	ovi.output_format = VIDEO_FORMAT_NV12;
-	ovi.colorspace = VIDEO_CS_709;
-	ovi.range = VIDEO_RANGE_PARTIAL;
-	ovi.adapter = 0;
-	ovi.gpu_conversion = true;
-	ovi.scale_type = OBS_SCALE_BICUBIC;
-
-	const int videoResult = obs_reset_video(&ovi);
+	const int videoResult = resetVideo(video);
 	if (videoResult != OBS_VIDEO_SUCCESS) {
 		result.error = videoErrorText(videoResult);
 		shutdown();

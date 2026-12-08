@@ -331,11 +331,16 @@ void Studio::unlinkInputs()
 			in->forgetInput(other.get());
 }
 
-void Studio::updateAwake()
+bool Studio::videoInUse() const
 {
 	// 멈추는 중에도 파일을 다 쓸 때까지. 실패로 끝난 녹화는 하지 않는 것과 같다
-	const bool want = outputs_->isStreaming() || outputs_->isRecording() || outputs_->recordingState() == Outputs::State::Stopping ||
-			  outputs_->isIsoRecording() || outputs_->isoState() == Outputs::State::Stopping || external_->deckLinkActive() || external_->ndiActive() || screensShown_;
+	return outputs_->isStreaming() || outputs_->isRecording() || outputs_->recordingState() == Outputs::State::Stopping ||
+			  outputs_->isIsoRecording() || outputs_->isoState() == Outputs::State::Stopping || external_->deckLinkActive() || external_->ndiActive();
+}
+
+void Studio::updateAwake()
+{
+	const bool want = videoInUse() || screensShown_;
 	if (want == awake_)
 		return;
 	awake_ = want;

@@ -6,6 +6,8 @@
 #include <QFrame>
 
 class QLabel;
+class QMenu;
+class QToolButton;
 
 namespace goyo::core {
 struct PerfSample;
@@ -19,10 +21,12 @@ class StatusBar : public QFrame {
 public:
 	explicit StatusBar(QWidget *parent = nullptr);
 	void update(const core::PerfSample &sample);
+	QMenu *formatMenu() const { return formatMenu_; } // 1080p30을 누르면 여는 메뉴. 열릴 때 MainWindow가 채운다
 
 private:
 	QLabel *dot_ = nullptr;
-	QLabel *format_ = nullptr;
+	QToolButton *format_ = nullptr;
+	QMenu *formatMenu_ = nullptr;
 	QLabel *render_ = nullptr;
 	QLabel *cpu_ = nullptr;
 	QLabel *gpu_ = nullptr;

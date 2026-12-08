@@ -149,6 +149,8 @@ private:
 	void showBusManager();
 	void showTriggersManager();
 	void showSettings(int tab);
+	void applyVideoSettings(); // 저장된 출력 크기 · 프레임 속도로 바꾼다 (D-086)
+	void fillFormatMenu();
 	void startWeb();
 	void applyExternalSettings();
 	void fillToolsMenu(QMenu *menu);

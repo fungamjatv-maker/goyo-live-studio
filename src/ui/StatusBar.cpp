@@ -5,14 +5,16 @@
 
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QStyle>
 #include <QSysInfo>
+#include <QToolButton>
 
 namespace goyo::ui {
 
 namespace {
 
-void setTone(QLabel *label, const char *tone)
+void setTone(QWidget *label, const char *tone)
 {
 	const QString t = QString::fromLatin1(tone);
 	if (label->property("tone").toString() == t)
@@ -62,8 +64,13 @@ StatusBar::StatusBar(QWidget *parent) : QFrame(parent)
 	};
 	dot_ = new QLabel(QStringLiteral("●"), this);
 	dot_->setObjectName(QStringLiteral("StatusDot"));
-	format_ = make(QString());
+	format_ = new QToolButton(this);
 	format_->setObjectName(QStringLiteral("StatusFormat"));
+	format_->setPopupMode(QToolButton::InstantPopup);
+	format_->setFocusPolicy(Qt::NoFocus);
+	format_->setCursor(Qt::PointingHandCursor);
+	formatMenu_ = new QMenu(format_);
+	format_->setMenu(formatMenu_);
 	render_ = make(QStringLiteral("Average time to render one frame"));
 	cpu_ = make(QStringLiteral("CPU used by this program (all cores)"));
 	gpu_ = make(QStringLiteral("GPU used by the whole system"));
@@ -97,8 +104,8 @@ void StatusBar::update(const core::PerfSample &s)
 	const double target = s.targetFps > 0 ? s.targetFps : 30.0;
 	const QString fpsText = target == double(int(target)) ? QString::number(int(target))
 							     : QString::number(target, 'f', 2);
-	format_->setText(QStringLiteral("%1p%2").arg(s.outputHeight).arg(fpsText));
-	format_->setToolTip(QStringLiteral("Output %1x%2, actual %3 / %4 fps")
+	format_->setText(QStringLiteral("%1p%2 ▾").arg(s.outputHeight).arg(fpsText));
+	format_->setToolTip(QStringLiteral("Output %1x%2, actual %3 / %4 fps\nClick to change the Output Size and Master Frame Rate")
 				    .arg(s.outputWidth)
 				    .arg(s.outputHeight)
 				    .arg(s.activeFps, 0, 'f', 2)

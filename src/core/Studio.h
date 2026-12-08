@@ -145,6 +145,8 @@ public:
 
 	// 방송 · 녹화 · 외부 출력 중에는 컴퓨터와 화면이 잠들지 않게 한다 (D-084). tick()이 출력 상태를 보고 켜고 끈다
 	// shown: 전체 화면 · MultiView 같은 외부 모니터 창이 떠 있는지 (UI가 알려 준다)
+	// 출력 크기 · 프레임 속도를 바꿀 수 없는 때: 녹화 · 송출 · MultiCorder · DeckLink · NDI (D-086)
+	bool videoInUse() const;
 	void setScreensShown(bool shown) { screensShown_ = shown; }
 	bool isKeepingAwake() const { return awake_; }
 

@@ -2,6 +2,7 @@
 #include "ui/PictureTest.h"
 
 #include "core/MultiView.h"
+#include "core/ObsCore.h"
 #include "core/Input.h"
 #include "core/Overlays.h"
 #include "core/Studio.h"
@@ -1245,6 +1246,82 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 							    ext.settings().ndiFrom == From{true, nullptr});
 		ext.setSettings(before);
 		studio.setMultiView(0, {});
+		studio.clear();
+	}
+	// ---- 켜 둔 채 출력 크기 · 프레임 속도 바꾸기 (D-086) ----
+	{
+		using core::VideoSettings;
+		studio.clear();
+		const core::VideoSettings first = VideoSettings::current();
+		const QColor red(200, 40, 40), blue(40, 60, 200);
+		QImage half(1920, 1080, QImage::Format_ARGB32);
+		half.fill(red);
+		{
+			QPainter p(&half);
+			p.fillRect(960, 0, 960, 1080, blue);
+		}
+		Input *pic = image("fmt", half);
+		Input *pip = studio.createInput(Input::Kind::Template, "fmt-title");
+		Input *m = studio.createInput(Input::Kind::Mix, "Mix2");
+		core::Layer layer;
+		layer.input = pic;
+		layer.on = true;
+		layer.place.zoom = 0.5f;
+		layer.place.panX = 0.5f; // 오른쪽 가운데
+		studio.setInputLayer(pip, 0, layer);
+		m->mixer()->restore(pic, pip);
+		studio.switcher().restore(m, pic);
+		core::Outputs &out = studio.outputs();
+		const auto record = out.recordSettings();
+		auto rs = record;
+		rs.folder = QDir(folder).filePath(QStringLiteral("fmt")).toStdString();
+		const auto film = [&](const char *name) {
+			rs.name = name;
+			out.setRecordSettings(rs);
+			std::string error;
+			truth("출력 크기: 녹화 시작", out.startRecording(error));
+			wait(2500);
+			truth("출력 크기: 녹화 중에는 쓰는 중", studio.videoInUse());
+			VideoSettings v = VideoSettings::current();
+			v.fpsNum = v.fpsNum == 25 ? 50 : 25;
+			v.fpsDen = 1;
+			const VideoSettings now = VideoSettings::current();
+			truth("출력 크기: 녹화 중에는 거절", !core::ObsCore::applyVideo(v, error) && VideoSettings::current() == now);
+			out.stopRecording();
+			for (int i = 0; i < 100 && studio.videoInUse(); ++i)
+				wait(50);
+			truth("출력 크기: 녹화 끝", !studio.videoInUse());
+		};
+		const auto change = [&](uint32_t w, uint32_t h, uint32_t num, uint32_t den) {
+			VideoSettings v{w, h, w, h, num, den};
+			std::string error;
+			const std::string file = QDir(folder).filePath(QStringLiteral("fmt.goyo")).toStdString();
+			const bool size = w != VideoSettings::current().baseWidth || h != VideoSettings::current().baseHeight;
+			bool ok = !size || studio.saveProject(file, error);
+			ok = ok && core::ObsCore::applyVideo(v, error) && VideoSettings::current() == v;
+			ok = ok && (!size || studio.loadProject(file, error));
+			truth("출력 크기: 바꿈", ok);
+			wait(1200);
+			pic = studio.inputs()[0].get();
+			pip = studio.inputs()[1].get();
+			m = studio.inputs()[2].get();
+			const QImage o = output(), l = shot(pip->source()), t = shot(m->monitorSource());
+			check("출력 크기: 본 출력 왼쪽 끝", o.pixelColor(3, 90), red);
+			check("출력 크기: 본 출력 오른쪽 끝", o.pixelColor(316, 90), blue);
+			check("출력 크기: 레이어 자리", l.pixelColor(200, 90), red);
+			check("출력 크기: 레이어 자리 끝", l.pixelColor(312, 90), blue);
+			check("출력 크기: Mix 타일", t.pixelColor(170, 90), red);
+			check("출력 크기: Mix 타일 끝", t.pixelColor(316, 90), blue);
+		};
+		film("a-before");
+		change(1920, 1080, 60000, 1001);
+		film("b-1080p5994");
+		change(3840, 2160, 60000, 1001);
+		film("c-2160p5994");
+		change(1280, 720, 50, 1);
+		film("d-720p50");
+		out.setRecordSettings(record);
+		change(first.baseWidth, first.baseHeight, first.fpsNum, first.fpsDen);
 		studio.clear();
 	}
 	blog(LOG_INFO, "[test] 화면 시험 끝: 실패 %d", failed);

@@ -550,12 +550,14 @@ QPushButton[role="channelAdd"]:hover { background-color: #3a7fd2; }
 /* ---------- 상태바 (vMix 맨 아래 한 줄) ---------- */
 QWidget#BottomToolbar { background-color: #0a0f14; }
 QFrame#StatusBar { background-color: #0a0f14; border-top: 1px solid #293038; }
-QLabel#StatusItem, QLabel#StatusFormat { color: #e4e8ec; font-size: 11px; }
-QLabel#StatusFormat { color: #00ff00; font-weight: 700; }
+QLabel#StatusItem { color: #e4e8ec; font-size: 11px; }
+QToolButton#StatusFormat { color: #00ff00; font-size: 11px; font-weight: 700; background: transparent; border: none; border-radius: 2px; padding: 1px 4px; }
+QToolButton#StatusFormat:hover, QToolButton#StatusFormat:open { background-color: #323b44; }
+QToolButton#StatusFormat::menu-indicator { image: none; width: 0; }
 QLabel#StatusDot { color: #00d000; font-size: 10px; }
 QLabel#StatusSep { color: #3e4854; }
-QLabel#StatusItem[tone="warn"], QLabel#StatusFormat[tone="warn"], QLabel#StatusDot[tone="warn"] { color: #f5a524; }
-QLabel#StatusItem[tone="bad"], QLabel#StatusFormat[tone="bad"], QLabel#StatusDot[tone="bad"] { color: #ff4d4f; }
+QLabel#StatusItem[tone="warn"], QToolButton#StatusFormat[tone="warn"], QLabel#StatusDot[tone="warn"] { color: #f5a524; }
+QLabel#StatusItem[tone="bad"], QToolButton#StatusFormat[tone="bad"], QLabel#StatusDot[tone="bad"] { color: #ff4d4f; }
 
 /* 자막 편집 창: 템플릿 목록 */
 QListWidget#TitleList, QListWidget#PresetList {

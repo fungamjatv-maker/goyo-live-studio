@@ -191,6 +191,7 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/SoakRunner.h
   src/ui/StatusBar.cpp
   src/ui/StatusBar.h
+  src/ui/VideoFormats.h
   src/ui/OutputDialogs.h
   src/ui/BottomToolbar.cpp
   src/ui/BottomToolbar.h

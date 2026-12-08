@@ -17,6 +17,8 @@
 #include "core/Performance.h"
 #include "ui/BottomToolbar.h"
 #include "ui/StatusBar.h"
+#include "ui/VideoFormats.h"
+#include "core/ObsCore.h"
 #include <util/platform.h>
 #include <QUrl>
 #include <QApplication>
@@ -310,6 +312,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	statusBar_ = new StatusBar(central);
 	statusBar_->setFixedHeight(22);
 	root->addWidget(statusBar_);
+	connect(statusBar_->formatMenu(), &QMenu::aboutToShow, this, &MainWindow::fillFormatMenu);
 	perf_ = std::make_unique<core::Performance>(studio_->outputs());
 
 	setCentralWidget(central);
@@ -1612,6 +1615,26 @@ void MainWindow::showForTest(const QString &what)
 		editOverlays(number(1));
 	} else if (p[0] == QLatin1String("settings")) {
 		showSettings(number(1));
+	} else if (p[0] == QLatin1String("format") && p.size() > 4) { // format:폭:높이:분자:분모 (저장된 설정은 되돌려 둔다)
+		const core::VideoSettings before = core::VideoSettings::load();
+		core::VideoSettings v;
+		v.baseWidth = v.outputWidth = uint32_t(number(1));
+		v.baseHeight = v.outputHeight = uint32_t(number(2));
+		v.fpsNum = uint32_t(number(3));
+		v.fpsDen = uint32_t(number(4));
+		v.save();
+		applyVideoSettings();
+		before.save();
+		QTimer::singleShot(4000, this, [this]() { perf_->reset(); });
+		QTimer::singleShot(12000, this, [this]() {
+			const core::PerfSample s = perf_->sample();
+			blog(LOG_INFO, "[test] %ux%u %.2f: 실제 %.2f fps, 렌더 %.1f ms, GPU %.0f%%, 놓침 %u / %u", s.outputWidth, s.outputHeight, s.targetFps,
+			     s.activeFps, s.renderMs, s.gpuPercent, unsigned(s.laggedFrames), unsigned(s.renderedFrames));
+		});
+	} else if (p[0] == QLatin1String("formats")) {
+		QMenu *menu = statusBar_->formatMenu();
+		fillFormatMenu();
+		menu->popup(statusBar_->mapToGlobal(QPoint(20, -menu->sizeHint().height())));
 	} else if (p[0] == QLatin1String("stats")) {
 		showStatistics();
 	} else if (p[0] == QLatin1String("playlist")) {
@@ -1772,17 +1795,97 @@ void MainWindow::showSettings(int tab)
 		applyPrefs();
 		applyExternalSettings();
 		startWeb();
+		QTimer::singleShot(0, this, &MainWindow::applyVideoSettings); // 창이 닫힌 뒤
 	};
 	connect(dlg, &SettingsDialog::replaced, this, changed);
-	connect(dlg, &QDialog::accepted, this, [this, dlg, changed]() {
+	connect(dlg, &QDialog::accepted, this, [this, changed]() {
 		changed();
 		setModified(true);
-		if (dlg->needsRestart())
-			QMessageBox::information(this, QStringLiteral("Settings"),
-						 QStringLiteral("Start the program again to use the new Master Frame Rate and Output Size."));
 	});
 	dlg->setWindowModality(Qt::ApplicationModal); // open()은 맥에서 제목 없는 시트가 된다
 	dlg->show();
+}
+
+void MainWindow::fillFormatMenu()
+{
+	QMenu *menu = statusBar_->formatMenu();
+	menu->clear();
+	const core::VideoSettings now = core::VideoSettings::current();
+	const bool busy = studio_->videoInUse();
+	if (busy) {
+		menu->addAction(QStringLiteral("Stop Recording, Streaming, MultiCorder, DeckLink and NDI to change"))->setEnabled(false);
+		menu->addSeparator();
+	}
+	for (const auto &[w, h] : formats::kSizes) {
+		const bool same = w == now.baseWidth && h == now.baseHeight;
+		QMenu *sub = menu->addMenu(formats::sizeText(w, h));
+		sub->setEnabled(!busy);
+		sub->menuAction()->setCheckable(true);
+		sub->menuAction()->setChecked(same);
+		for (const formats::Rate &f : formats::kRates) {
+			core::VideoSettings v;
+			v.baseWidth = v.outputWidth = w;
+			v.baseHeight = v.outputHeight = h;
+			v.fpsNum = f.num;
+			v.fpsDen = f.den;
+			QAction *a = sub->addAction(QString::fromLatin1(f.label), this, [this, v]() {
+				v.save();
+				applyVideoSettings();
+			});
+			a->setCheckable(true);
+			a->setChecked(v == now);
+		}
+	}
+	menu->addSeparator();
+	menu->addAction(QStringLiteral("Display Settings"), this, [this]() { showSettings(0); });
+}
+
+// 프레임 속도만 바뀌면 영상 엔진만 다시 켠다. 크기가 바뀌면 입력의 배치 · 자막 · 슬라이드가 모두 새 크기로
+// 다시 만들어지도록 지금 상태를 임시 파일에 담았다가 다시 연다 (프로젝트 파일은 건드리지 않는다)
+void MainWindow::applyVideoSettings()
+{
+	const core::VideoSettings want = core::VideoSettings::load(), now = core::VideoSettings::current();
+	if (want == now)
+		return;
+	const QString title = QStringLiteral("Display Settings");
+	if (studio_->videoInUse()) {
+		QMessageBox::information(this, title,
+					 QStringLiteral("Stop Recording, Streaming, MultiCorder, DeckLink and NDI to change the Master Frame Rate and Output Size.\n"
+							"The new values are used the next time the program is started."));
+		return;
+	}
+	const bool reload = (want.baseWidth != now.baseWidth || want.baseHeight != now.baseHeight) && !studio_->inputs().empty();
+	const QString copy = QDir(QString::fromStdString(core::logging::configDir())).filePath(QStringLiteral("resize.goyo"));
+	const std::string file = QDir::toNativeSeparators(copy).toStdString();
+	std::string error;
+	if (reload && !studio_->saveProject(file, error)) {
+		now.save();
+		QMessageBox::warning(this, title, QString::fromStdString(error));
+		return;
+	}
+	if (!core::ObsCore::applyVideo(want, error)) {
+		now.save();
+		QFile::remove(copy);
+		QMessageBox::warning(this, title, QStringLiteral("Unable to change the Output Size and Master Frame Rate.\n%1").arg(QString::fromStdString(error)));
+		return;
+	}
+	if (reload) {
+		const bool modified = modified_;
+		loading_ = true;
+		const bool ok = studio_->loadProject(file, error);
+		loading_ = false;
+		setModified(modified);
+		restoreMissingSlides();
+		if (!ok) { // 파일은 지우지 않고 남겨 둔다
+			QMessageBox::warning(this, title, QString::fromStdString(error));
+			return;
+		}
+		QFile::remove(copy);
+		QFile::remove(copy + QStringLiteral(".bak"));
+	}
+	perf_->reset();
+	statusBar_->update(perf_->sample());
+	blog(LOG_INFO, "[display] %ux%u %u/%u 로 바꿈", want.baseWidth, want.baseHeight, want.fpsNum, want.fpsDen);
 }
 
 // 웹 컨트롤러를 설정대로 켜거나 끈다 (자동 시험 중에는 켜지 않음)
