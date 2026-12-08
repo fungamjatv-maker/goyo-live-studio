@@ -55,6 +55,8 @@ add_library(goyo-core STATIC
   src/core/ObsCore.h
   src/core/Macros.cpp
   src/core/Macros.h
+  src/core/TitlePresets.cpp
+  src/core/TitlePresets.h
   src/core/Countdown.cpp
   src/core/Countdown.h
   src/core/Overlays.cpp

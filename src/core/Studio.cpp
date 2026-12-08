@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/Studio.h"
+#include "core/TitlePresets.h"
 
 #include <algorithm>
 #include <cstring>
@@ -279,6 +280,37 @@ void Studio::syncStingers()
 {
 	for (int i = 0; i < transitions::kStingerCount; ++i)
 		setStinger(i, stingerInputs_[size_t(i)], switcher_->stinger(i).cutPointMs);
+}
+
+bool Studio::selectTitlePreset(Input *input, int index)
+{
+	if (!input || input->kind() != Input::Kind::Template)
+		return false;
+	OBSDataAutoRelease s = input->settings();
+	const std::vector<titles::TextPreset> list = titles::textPresets(s);
+	if (index < 0 || index >= int(list.size()))
+		return false;
+	OBSDataAutoRelease change = obs_data_create();
+	// 시작한 카운트다운의 시간은 그대로 둔다
+	titles::applyPreset(change, list[size_t(index)],
+			    countdown_.currentMs(input) >= 0 ? Countdown::Settings::load(s).key : std::string());
+	titles::setCurrentPreset(change, index);
+	input->updateSettings(change);
+	notifyEdited();
+	return true;
+}
+
+bool Studio::stepTitlePreset(Input *input, int by)
+{
+	if (!input || input->kind() != Input::Kind::Template)
+		return false;
+	OBSDataAutoRelease s = input->settings();
+	const int count = int(titles::textPresets(s).size()), now = titles::currentPreset(s);
+	if (count == 0)
+		return false;
+	if (now < 0 || now >= count)
+		return selectTitlePreset(input, by > 0 ? 0 : count - 1);
+	return selectTitlePreset(input, ((now + by) % count + count) % count);
 }
 
 void Studio::notifyEdited()

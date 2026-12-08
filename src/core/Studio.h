@@ -97,6 +97,9 @@ public:
 	Triggers &triggers() { return *triggers_; }
 	// 자막의 카운트다운 (D-077)
 	Countdown &countdown() { return countdown_; }
+	// 자막 글자 묶음 (vMix Title Presets, D-078). index는 0부터, 없는 번호면 false. step은 끝에서 처음으로 돈다
+	bool selectTitlePreset(Input *input, int index);
+	bool stepTitlePreset(Input *input, int by);
 	// vMix Stinger 1~8: 영상 입력의 파일과 화면이 바뀌는 때 (Overlay Settings, D-065)
 	Input *stingerInput(int i) const { return stingerInputs_[size_t(i)]; }
 	void setStinger(int i, Input *input, int cutPointMs);

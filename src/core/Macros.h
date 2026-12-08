@@ -51,8 +51,11 @@ public:
 		CountdownStart,
 		CountdownPause,
 		CountdownStop,
+		PresetSelect, // 자막 글자 묶음 (번호는 1부터, D-078)
+		PresetNext,
+		PresetPrevious,
 	};
-	enum class Value { None, Effect, Channel, Ms, Percent };
+	enum class Value { None, Effect, Channel, Ms, Percent, Number };
 
 	struct ActionInfo {
 		Action action;
@@ -69,7 +72,7 @@ public:
 	struct Step {
 		Action action = Action::Cut;
 		Input *input = nullptr;
-		int value = 0; // Effect: Switcher::Effect, Channel: 0~7, Ms, Percent
+		int value = 0; // Effect: Switcher::Effect, Channel: 0~7, Ms, Percent, Number: 1부터
 	};
 	struct Macro {
 		int id = 0; // 실행 상태·단축키 연결용 (저장하지 않음, 불러올 때 새로 매김)

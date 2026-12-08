@@ -1598,10 +1598,11 @@ void InputSettingsDialog::editTrigger(int row)
 		show(1, time, Triggers::needsTime(Triggers::Event(event->currentData().toInt())));
 		show(3, target, info.needsInput);
 		show(4, effect, info.value == Macros::Value::Effect);
-		const bool channel = info.value == Macros::Value::Channel, percent = info.value == Macros::Value::Percent;
-		show(5, number, channel || percent);
-		labels[5]->setText(channel ? QStringLiteral("Overlay") : QStringLiteral("Volume %"));
-		number->setRange(channel ? 1 : 0, channel ? core::Overlays::kCount : 100);
+		const bool channel = info.value == Macros::Value::Channel, percent = info.value == Macros::Value::Percent,
+			   plain = info.value == Macros::Value::Number;
+		show(5, number, channel || percent || plain);
+		labels[5]->setText(channel ? QStringLiteral("Overlay") : plain ? QStringLiteral("Value") : QStringLiteral("Volume %"));
+		number->setRange(channel || plain ? 1 : 0, channel ? core::Overlays::kCount : plain ? 9999 : 100);
 		number->setValue((first ? t.step.value : info.defaultValue) + (channel ? 1 : 0));
 	};
 	connect(action, &QComboBox::currentIndexChanged, &dlg, [&]() { update(false); });
@@ -1617,7 +1618,7 @@ void InputSettingsDialog::editTrigger(int row)
 	t.step.input = info.needsInput ? reinterpret_cast<Input *>(target->currentData().value<quintptr>()) : nullptr;
 	t.step.value = info.value == Macros::Value::Effect    ? effect->currentData().toInt()
 		       : info.value == Macros::Value::Channel ? number->value() - 1
-		       : info.value == Macros::Value::Percent ? number->value()
+		       : info.value == Macros::Value::Percent || info.value == Macros::Value::Number ? number->value()
 							      : 0;
 	list = studio_.triggers().of(input_);
 	if (row >= 0 && size_t(row) < list.size())

@@ -47,6 +47,9 @@ const std::vector<Macros::ActionInfo> kActions = {
 	{A::CountdownStart, "countdown_start", "Start Countdown", true, V::None, 0},
 	{A::CountdownPause, "countdown_pause", "Pause Countdown", true, V::None, 0},
 	{A::CountdownStop, "countdown_stop", "Stop Countdown", true, V::None, 0},
+	{A::PresetSelect, "preset_select", "Select Title Preset", true, V::Number, 1},
+	{A::PresetNext, "preset_next", "Next Title Preset", true, V::None, 0},
+	{A::PresetPrevious, "preset_previous", "Previous Title Preset", true, V::None, 0},
 	{A::Wait, "wait", "Wait", false, V::Ms, 1000},
 };
 
@@ -373,6 +376,15 @@ void Macros::execute(const Run &run, const Step &step)
 			studio_.countdown().pause(in);
 		else
 			studio_.countdown().stop(in);
+		break;
+	case Action::PresetSelect:
+		if (!studio_.selectTitlePreset(in, step.value - 1))
+			fail("Title preset not found");
+		break;
+	case Action::PresetNext:
+	case Action::PresetPrevious:
+		if (!studio_.stepTitlePreset(in, step.action == Action::PresetNext ? 1 : -1))
+			fail("Title preset not found");
 		break;
 	case Action::Wait:
 		break;

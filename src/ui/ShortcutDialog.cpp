@@ -29,6 +29,8 @@ QString stepValueText(const Macros::Step &s)
 		return QStringLiteral("%1 ms").arg(s.value);
 	case Macros::Value::Percent:
 		return QStringLiteral("%1%").arg(s.value);
+	case Macros::Value::Number:
+		return QString::number(s.value);
 	case Macros::Value::None:
 		break;
 	}
@@ -133,7 +135,7 @@ void ShortcutDialog::showFields()
 	const Macros::ActionInfo &info = Macros::info(Macros::Action(function_->currentData().toInt()));
 	const int value = macro_.steps.front().value;
 	const bool list = info.value == Macros::Value::Effect || info.value == Macros::Value::Channel;
-	const bool number = info.value == Macros::Value::Ms || info.value == Macros::Value::Percent;
+	const bool number = info.value == Macros::Value::Ms || info.value == Macros::Value::Percent || info.value == Macros::Value::Number;
 	inputLabel_->setVisible(info.needsInput);
 	input_->setVisible(info.needsInput);
 	valueLabel_->setVisible(list || number);
@@ -148,9 +150,9 @@ void ShortcutDialog::showFields()
 				choice_->addItem(QStringLiteral("Overlay %1").arg(c + 1), c);
 			choice_->setCurrentIndex(std::clamp(value, 0, core::Overlays::kCount - 1));
 		} else if (number) {
-			const bool ms = info.value == Macros::Value::Ms;
-			number_->setRange(0, ms ? 3600000 : 100);
-			number_->setSuffix(ms ? QStringLiteral(" ms") : QStringLiteral(" %"));
+			const bool ms = info.value == Macros::Value::Ms, plain = info.value == Macros::Value::Number;
+			number_->setRange(plain ? 1 : 0, ms ? 3600000 : plain ? 9999 : 100);
+			number_->setSuffix(ms ? QStringLiteral(" ms") : plain ? QString() : QStringLiteral(" %"));
 			number_->setValue(value);
 		}
 	}
@@ -170,7 +172,7 @@ Macros::Macro ShortcutDialog::macro() const
 	s.input = info.needsInput ? reinterpret_cast<core::Input *>(input_->currentData().value<quintptr>()) : nullptr;
 	if (info.value == Macros::Value::Effect || info.value == Macros::Value::Channel)
 		s.value = choice_->currentData().toInt();
-	else if (info.value == Macros::Value::Ms || info.value == Macros::Value::Percent)
+	else if (info.value == Macros::Value::Ms || info.value == Macros::Value::Percent || info.value == Macros::Value::Number)
 		s.value = number_->value();
 	else
 		s.value = 0;

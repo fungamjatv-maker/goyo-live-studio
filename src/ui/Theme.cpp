@@ -556,13 +556,14 @@ QLabel#StatusItem[tone="warn"], QLabel#StatusFormat[tone="warn"], QLabel#StatusD
 QLabel#StatusItem[tone="bad"], QLabel#StatusFormat[tone="bad"], QLabel#StatusDot[tone="bad"] { color: #ff4d4f; }
 
 /* 자막 편집 창: 템플릿 목록 */
-QListWidget#TitleList {
+QListWidget#TitleList, QListWidget#PresetList {
 	background-color: #1e2328; color: #eceff2;
 	border: 1px solid #323b44; outline: none;
 }
-QListWidget#TitleList::item { padding: 6px 8px; border-bottom: 1px solid #293038; color: #c8c8c8; }
-QListWidget#TitleList::item:hover { background-color: #293038; }
-QListWidget#TitleList::item:selected { background-color: #0b63ce; color: #ffffff; }
+QListWidget#TitleList::item, QListWidget#PresetList::item { padding: 6px 8px; border-bottom: 1px solid #293038; color: #c8c8c8; }
+QListWidget#TitleList::item:hover, QListWidget#PresetList::item:hover { background-color: #293038; }
+QListWidget#TitleList::item:selected, QListWidget#PresetList::item:selected { background-color: #0b63ce; color: #ffffff; }
+QListWidget#PresetList::item { padding: 4px 8px; }
 
 /* 플레이리스트 창 (9단계) · 매크로 창 (10단계) */
 QTableWidget#PlaylistTable {

@@ -4,6 +4,7 @@
 #include "core/Input.h"
 #include "core/Studio.h"
 #include "core/TitleDesign.h"
+#include "core/TitlePresets.h"
 #include "ui/DisplayWidget.h"
 #include "ui/Theme.h"
 #include "ui/TitleDesigner.h"
@@ -12,14 +13,19 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QFile>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <QTimeEdit>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -84,6 +90,7 @@ TitleEditor::TitleEditor(core::Studio &studio, core::Input *input, QWidget *pare
 	}
 	list_->setCurrentRow(row);
 	left->addWidget(list_, 1);
+	left->addWidget(buildPresets());
 	root->addLayout(left, 1);
 
 	// ---- 오른쪽: 미리보기 + 필드 + 색 ----
@@ -220,6 +227,165 @@ QWidget *TitleEditor::buildCountdown()
 	return box;
 }
 
+QWidget *TitleEditor::buildPresets()
+{
+	auto *box = new QWidget(this);
+	auto *l = new QVBoxLayout(box);
+	l->setContentsMargins(0, 4, 0, 0);
+	l->addWidget(new QLabel(QStringLiteral("Presets"), box));
+	presets_ = new QListWidget(box);
+	presets_->setObjectName(QStringLiteral("PresetList"));
+	presets_->setFixedHeight(170);
+	presets_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	presets_->setDragDropMode(QAbstractItemView::InternalMove);
+	presets_->setToolTip(QStringLiteral("Click to use the saved text. Drag to change the order"));
+	l->addWidget(presets_);
+	const auto button = [&](QHBoxLayout *row, const QString &text, const QString &tip, int stretch) {
+		auto *b = new QPushButton(text, box);
+		b->setAutoDefault(false);
+		b->setToolTip(tip);
+		b->setStyleSheet(QStringLiteral("padding-left: 4px; padding-right: 4px;"));
+		row->addWidget(b, stretch);
+		return b;
+	};
+	auto *row = new QHBoxLayout();
+	row->setSpacing(4);
+	QPushButton *add = button(row, QStringLiteral("+"), QStringLiteral("Save the text as a new preset"), 1);
+	presetRemove_ = button(row, QStringLiteral("−"), QStringLiteral("Delete the selected preset"), 1);
+	presetUpdate_ = button(row, QStringLiteral("Update"), QStringLiteral("Save the text to the selected preset"), 2);
+	l->addLayout(row);
+	row = new QHBoxLayout();
+	row->setSpacing(4);
+	presetClear_ = button(row, QStringLiteral("Clear"), QStringLiteral("Delete all presets"), 1);
+	QPushButton *load = button(row, QStringLiteral("Import"), QStringLiteral("Add presets from a CSV file"), 1);
+	presetExport_ = button(row, QStringLiteral("Export"), QStringLiteral("Save the presets as a CSV file"), 1);
+	l->addLayout(row);
+
+	const auto store = [this](const std::vector<titles::TextPreset> &list, int select) {
+		titles::setTextPresets(working_, list);
+		titles::setCurrentPreset(working_, select);
+		refreshPresets(select);
+		apply();
+	};
+	connect(presets_, &QListWidget::currentRowChanged, this, &TitleEditor::recallPreset);
+	connect(presets_, &QListWidget::itemClicked, this, [this]() { recallPreset(presets_->currentRow()); }); // 고른 것을 다시 누름
+	connect(presets_->model(), &QAbstractItemModel::rowsMoved, this, [this]() {
+		const std::vector<titles::TextPreset> before = titles::textPresets(working_);
+		std::vector<titles::TextPreset> list;
+		for (int i = 0; i < presets_->count(); ++i)
+			list.push_back(before[size_t(presets_->item(i)->data(Qt::UserRole).toInt())]);
+		titles::setTextPresets(working_, list);
+		titles::setCurrentPreset(working_, presets_->currentRow());
+		apply();
+		// 옮기기가 끝난 뒤에 번호를 다시 매긴다
+		QTimer::singleShot(0, this, [this]() { refreshPresets(titles::currentPreset(working_)); });
+	});
+	connect(add, &QPushButton::clicked, this, [this, store]() {
+		std::vector<titles::TextPreset> list = titles::textPresets(working_);
+		list.push_back(titles::presetFrom(working_));
+		store(list, int(list.size()) - 1);
+	});
+	connect(presetUpdate_, &QPushButton::clicked, this, [this, store]() {
+		std::vector<titles::TextPreset> list = titles::textPresets(working_);
+		const int i = presets_->currentRow();
+		if (i < 0)
+			return;
+		list[size_t(i)] = titles::presetFrom(working_);
+		store(list, i);
+	});
+	connect(presetRemove_, &QPushButton::clicked, this, [this, store]() {
+		std::vector<titles::TextPreset> list = titles::textPresets(working_);
+		const int i = presets_->currentRow();
+		if (i < 0)
+			return;
+		list.erase(list.begin() + i);
+		store(list, -1); // 방송 중인 글자는 바꾸지 않는다
+	});
+	connect(presetClear_, &QPushButton::clicked, this, [this, store]() {
+		if (QMessageBox::question(this, windowTitle(), QStringLiteral("Delete all presets of this title?")) == QMessageBox::Yes)
+			store({}, -1);
+	});
+	connect(load, &QPushButton::clicked, this, &TitleEditor::importPresets);
+	connect(presetExport_, &QPushButton::clicked, this, &TitleEditor::exportPresets);
+	return box;
+}
+
+void TitleEditor::refreshPresets(int select)
+{
+	const QSignalBlocker block(presets_);
+	presets_->clear();
+	const std::vector<titles::TextPreset> list = titles::textPresets(working_);
+	const std::vector<titles::Field> fields = titles::fieldsOf(working_);
+	for (int i = 0; i < int(list.size()); ++i) {
+		auto *item = new QListWidgetItem(
+			QStringLiteral("%1  %2").arg(i + 1).arg(QString::fromStdString(titles::presetLabel(list[size_t(i)], fields))), presets_);
+		item->setData(Qt::UserRole, i);
+		item->setFlags(item->flags() & ~Qt::ItemIsDropEnabled);
+	}
+	presets_->setCurrentRow(select < int(list.size()) ? select : -1);
+	const bool have = presets_->currentRow() >= 0;
+	presetRemove_->setEnabled(have);
+	presetUpdate_->setEnabled(have);
+	presetClear_->setEnabled(!list.empty());
+	presetExport_->setEnabled(!list.empty());
+}
+
+void TitleEditor::recallPreset(int row)
+{
+	const std::vector<titles::TextPreset> list = titles::textPresets(working_);
+	const bool have = row >= 0 && row < int(list.size());
+	presetRemove_->setEnabled(have);
+	presetUpdate_->setEnabled(have);
+	if (!have)
+		return;
+	titles::applyPreset(working_, list[size_t(row)],
+			    studio_.countdown().currentMs(input_) >= 0 ? core::Countdown::Settings::load(working_).key : std::string());
+	titles::setCurrentPreset(working_, row);
+	for (const titles::Field &f : titles::fieldsOf(working_))
+		showField(f.key);
+	apply();
+}
+
+void TitleEditor::importPresets()
+{
+	const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Import Presets"),
+							  QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
+							  QStringLiteral("CSV (*.csv *.txt)"));
+	if (path.isEmpty())
+		return;
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly)) {
+		QMessageBox::warning(this, windowTitle(), QStringLiteral("Unable to read the file."));
+		return;
+	}
+	const std::vector<titles::TextPreset> add =
+		titles::presetsFromCsv(file.read(32 * 1024 * 1024).toStdString(), titles::fieldsOf(working_));
+	if (add.empty()) {
+		QMessageBox::information(this, windowTitle(), QStringLiteral("The file has no text to import."));
+		return;
+	}
+	std::vector<titles::TextPreset> list = titles::textPresets(working_);
+	list.insert(list.end(), add.begin(), add.end());
+	titles::setTextPresets(working_, list);
+	refreshPresets(titles::currentPreset(working_));
+	apply();
+}
+
+void TitleEditor::exportPresets()
+{
+	QString path = QFileDialog::getSaveFileName(
+		this, QStringLiteral("Export Presets"),
+		QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + QLatin1Char('/') +
+			QString::fromStdString(input_->name()).replace(QLatin1Char('/'), QLatin1Char('-')) + QStringLiteral(".csv"),
+		QStringLiteral("CSV (*.csv)"));
+	if (path.isEmpty())
+		return;
+	const QByteArray csv = QByteArray::fromStdString(titles::presetsToCsv(titles::textPresets(working_), titles::fieldsOf(working_)));
+	QSaveFile file(path);
+	if (!file.open(QIODevice::WriteOnly) || file.write(csv) != csv.size() || !file.commit())
+		QMessageBox::warning(this, windowTitle(), QStringLiteral("Unable to save the file."));
+}
+
 void TitleEditor::countdownSettings()
 {
 	using core::Countdown;
@@ -295,6 +461,12 @@ void TitleEditor::syncCountdown()
 	if (key.empty() || text == titles::fieldText(working_, key))
 		return;
 	titles::setFieldText(working_, key, text);
+	showField(key);
+}
+
+void TitleEditor::showField(const std::string &key)
+{
+	const std::string text = titles::fieldText(working_, key);
 	building_ = true;
 	const std::vector<titles::Field> fields = titles::fieldsOf(working_);
 	for (size_t i = 0; i < fields.size() && i < size_t(fieldEdits_.size()); ++i) {
@@ -336,6 +508,9 @@ void TitleEditor::selectChoice(int row)
 	if (!custom && !titles::isCustom(working_))
 		for (const titles::Phase phase : {titles::Phase::In, titles::Phase::Out})
 			titles::setMotion(next, phase, titles::motionOf(working_, phase));
+	// 저장한 글자 묶음은 자막을 바꿔도 그대로 둔다
+	titles::setTextPresets(next, titles::textPresets(working_));
+	titles::setCurrentPreset(next, -1);
 	studio_.countdown().forgetInput(input_); // 새 자막의 다른 글자에 시간을 쓰지 않게
 	working_ = obs_data_create();
 	obs_data_apply(working_, next);
@@ -350,7 +525,11 @@ void TitleEditor::editDesign()
 		return;
 	const core::Countdown::Settings countdown = core::Countdown::Settings::load(working_);
 	const bool counting = obs_data_has_user_value(working_, "cd_ms");
+	const std::vector<titles::TextPreset> presets = titles::textPresets(working_);
+	const int preset = titles::currentPreset(working_);
 	working_ = titles::designSettings(dlg.design());
+	titles::setTextPresets(working_, presets);
+	titles::setCurrentPreset(working_, preset);
 	if (counting)
 		countdown.save(working_);
 	{
@@ -395,6 +574,7 @@ void TitleEditor::buildFields()
 		countdownKey_->addItem(QString::fromStdString(f.label), QString::fromStdString(f.key));
 	countdownKey_->setCurrentIndex(countdownKey_->findData(QString::fromStdString(core::Countdown::Settings::load(working_).key)));
 	countdownBox_->setEnabled(countdownKey_->count() > 0);
+	refreshPresets(titles::currentPreset(working_));
 	if (!fieldEdits_.isEmpty())
 		fieldEdits_.front()->setFocus();
 	building_ = false;

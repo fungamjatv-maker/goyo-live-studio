@@ -4,6 +4,7 @@
 #include "core/Input.h"
 #include "core/Studio.h"
 #include "core/TitleDesign.h"
+#include "core/TitlePresets.h"
 #include "ui/DisplayWidget.h"
 #include "ui/LevelMeter.h"
 #include "ui/Managers.h"
@@ -616,6 +617,23 @@ void InputTile::showMenu(const QPoint &globalPos)
 			->setEnabled(in || out);
 		menu.addAction(QStringLiteral("TransitionOut"), this, [this]() { core::titles::play(input_->content(), Phase::Out); })
 			->setEnabled(out);
+		OBSDataAutoRelease s = input_->settings();
+		if (const auto presets = core::titles::textPresets(s); !presets.empty()) {
+			QMenu *list = menu.addMenu(QStringLiteral("Title Presets"));
+			list->addAction(QStringLiteral("Next"), this, [this]() { studio_.stepTitlePreset(input_, 1); });
+			list->addAction(QStringLiteral("Previous"), this, [this]() { studio_.stepTitlePreset(input_, -1); });
+			list->addSeparator();
+			const std::vector<core::titles::Field> fields = core::titles::fieldsOf(s);
+			const int now = core::titles::currentPreset(s);
+			for (int i = 0; i < int(presets.size()); ++i) {
+				QString label = QString::fromStdString(core::titles::presetLabel(presets[size_t(i)], fields));
+				label.replace(QLatin1Char('&'), QLatin1String("&&"));
+				QAction *a = list->addAction(QStringLiteral("%1  %2").arg(i + 1).arg(label));
+				a->setCheckable(true);
+				a->setChecked(i == now);
+				connect(a, &QAction::triggered, this, [this, i]() { studio_.selectTitlePreset(input_, i); });
+			}
+		}
 		QMenu *countdown = menu.addMenu(QStringLiteral("Countdown"));
 		countdown->setEnabled(core::Countdown::supports(input_));
 		countdown->addAction(QStringLiteral("Start"), this, [this]() { studio_.countdown().start(input_); });

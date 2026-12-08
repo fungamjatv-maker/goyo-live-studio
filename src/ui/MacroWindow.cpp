@@ -466,11 +466,13 @@ void MacroWindow::rebuildSteps()
 			steps_->setCellWidget(r, ColValue, sec);
 			break;
 		}
-		case Macros::Value::Percent: {
+		case Macros::Value::Percent:
+		case Macros::Value::Number: {
 			auto *pct = new QSpinBox(steps_);
-			pct->setRange(0, 100);
+			const bool percent = info.value == Macros::Value::Percent;
+			pct->setRange(percent ? 0 : 1, percent ? 100 : 9999);
 			pct->setButtonSymbols(QAbstractSpinBox::NoButtons);
-			pct->setSuffix(QStringLiteral(" %"));
+			pct->setSuffix(percent ? QStringLiteral(" %") : QString());
 			pct->setValue(s.value);
 			connect(pct, &QSpinBox::valueChanged, this, [edit, r](int v) {
 				edit(r, [v](Macros::Step &st) { st.value = v; }, false);

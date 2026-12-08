@@ -5,7 +5,9 @@
 #include "core/Overlays.h"
 #include "core/Studio.h"
 #include "core/TitleDesign.h"
+#include "core/TitlePresets.h"
 #include "core/Transitions.h"
+#include "ui/TitleEditor.h"
 
 #include <util/platform.h>
 
@@ -13,7 +15,10 @@
 #include <QDir>
 #include <QEventLoop>
 #include <QImage>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QPainter>
+#include <QPushButton>
 #include <QTimer>
 
 #include <cstdlib>
@@ -538,6 +543,79 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 	studio.countdown().start(clock);
 	studio.removeInput(clock);
 	wait(200);
+	// 자막 글자 묶음 (D-078)
+	{
+		const std::vector<titles::Field> f = {{"name", "Name", ""}, {"role", "Description", ""}};
+		const std::vector<titles::TextPreset> list = {{{"name", "홍길동"}, {"role", "가수, \"작곡가\""}}, {{"name", "두 줄\n이름"}, {"role", ""}}};
+		const std::string csv = titles::presetsToCsv(list, f);
+		truth("CSV 내보냈다 불러오면 그대로", titles::presetsFromCsv(csv, f) == list);
+		truth("CSV 이름 줄의 순서가 달라도 맞춤",
+		      titles::presetsFromCsv("description;Name\r\nb;a\r\n;\r\n", f) == std::vector<titles::TextPreset>{{{"name", "a"}, {"role", "b"}}});
+		truth("CSV 이름 줄이 없으면 차례로",
+		      titles::presetsFromCsv("a,b\nc", f) == std::vector<titles::TextPreset>{{{"name", "a"}, {"role", "b"}}, {{"name", "c"}, {"role", ""}}});
+		truth("한국어 엑셀의 CSV (CP949)",
+		      titles::presetsFromCsv("\xc8""\xab""\xb1""\xe6""\xb5""\xbf"",""\xb0""\xa1""\xbc""\xf6""\n", f) == std::vector<titles::TextPreset>{{{"name", "홍길동"}, {"role", "가수"}}});
+		truth("빈 CSV", titles::presetsFromCsv("", f).empty() && titles::presetsFromCsv("\xEF\xBB\xBF", f).empty());
+
+		OBSDataAutoRelease s = titles::defaultSettings("name_caption");
+		titles::setTextPresets(s, list);
+		Input *guest = studio.createInput(Input::Kind::Template, "guest", s);
+		const auto text = [](Input *in, const char *key) {
+			OBSDataAutoRelease d = in->settings();
+			return titles::fieldText(d, key);
+		};
+		wait(300);
+		const QImage before = shot(guest->source());
+		truth("글자 묶음: 없는 번호", !studio.selectTitlePreset(guest, 2) && !studio.selectTitlePreset(guest, -1) && !studio.stepTitlePreset(one, 1));
+		studio.macros().runSteps("test", {{core::Macros::Action::PresetSelect, guest, 2}});
+		truth("글자 묶음: 번호로 고르기", text(guest, "name") == "두 줄\n이름" && text(guest, "role").empty());
+		studio.stepTitlePreset(guest, 1);
+		truth("글자 묶음: 다음 (끝에서 처음으로)", text(guest, "name") == "홍길동");
+		wait(300);
+		truth("글자 묶음: 화면이 바뀜", shot(guest->source()) != before);
+
+		const std::string file = QDir(folder).filePath(QStringLiteral("presets.goyo")).toStdString();
+		std::string error;
+		truth("글자 묶음: 저장", studio.saveProject(file, error) && studio.loadProject(file, error));
+		guest = studio.inputs().back().get();
+		{
+			OBSDataAutoRelease d = guest->settings();
+			truth("글자 묶음: 다시 열면 그대로", titles::textPresets(d) == list && titles::currentPreset(d) == 0);
+		}
+		// 편집 창
+		auto *editor = new TitleEditor(studio, guest);
+		editor->show();
+		auto *presets = editor->findChild<QListWidget *>(QStringLiteral("PresetList"));
+		const auto press = [&](const char *label) {
+			for (QPushButton *b : editor->findChildren<QPushButton *>())
+				if (b->text() == QString::fromUtf8(label))
+					b->click();
+		};
+		const auto names = [&]() {
+			OBSDataAutoRelease d = guest->settings();
+			QStringList out;
+			for (const titles::TextPreset &p : titles::textPresets(d))
+				out << QString::fromStdString(p.at("name"));
+			return out.join(QLatin1Char('|'));
+		};
+		truth("편집 창: 목록과 고른 줄", presets->count() == 2 && presets->currentRow() == 0);
+		editor->findChildren<QLineEdit *>().front()->setText(QStringLiteral("새 이름"));
+		press("+");
+		truth("편집 창: +", names() == QStringLiteral("홍길동|두 줄\n이름|새 이름") && presets->currentRow() == 2);
+		presets->setCurrentRow(0);
+		truth("편집 창: 고르면 글자가 바뀜", text(guest, "name") == "홍길동" &&
+							    editor->findChildren<QLineEdit *>().front()->text() == QStringLiteral("홍길동"));
+		editor->findChildren<QLineEdit *>().front()->setText(QStringLiteral("고친 이름"));
+		press("Update");
+		presets->model()->moveRow({}, 0, {}, 3);
+		wait(50);
+		truth("편집 창: Update와 순서", names() == QStringLiteral("두 줄\n이름|새 이름|고친 이름") && presets->currentRow() == 2);
+		press("−");
+		truth("편집 창: −는 글자를 그대로 둠", names() == QStringLiteral("두 줄\n이름|새 이름") && text(guest, "name") == "고친 이름");
+		editor->reject();
+		delete editor;
+		truth("편집 창: Cancel", names() == QStringLiteral("홍길동|두 줄\n이름") && text(guest, "name") == "홍길동");
+	}
 	blog(LOG_INFO, "[test] 화면 시험 끝: 실패 %d", failed);
 	QApplication::exit(failed ? 1 : 0);
 }
