@@ -97,7 +97,7 @@ public:
 	const input_audio::PostState &busState(int bus) const { return buses_.state(bus); }
 	PluginChain &busPlugins(int bus) { return buses_.plugins(bus); }
 
-	// 마지막 읽은 뒤의 버스 최대 피크 dBFS를 돌려주고 초기화. reader: 0 = 믹서 스트립, 1 = 설정 창
+	// 마지막 읽은 뒤의 버스 최대 피크 dBFS를 돌려주고 초기화. reader: 0 = 믹서 스트립, 1 = 설정 창, 2 = MultiView
 	void takeBusPeaks(int bus, float &leftDb, float &rightDb, int reader = 0);
 	void takeBusPrePeaks(int bus, float &leftDb, float &rightDb);     // 처리 전
 	void takeBusChannelPeaks(int bus, float &leftDb, float &rightDb); // 채널 믹서 뒤

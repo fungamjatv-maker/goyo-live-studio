@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // 외부 모니터 출력 창 (7단계, D-028). OBS 프론트엔드 OBSProjector와 같은 방식:
 // 고른 화면의 geometry로 옮긴 뒤 showFullScreen, Esc로 닫기, 닫아도 앱은 끝나지 않음.
-// - Program: 프로그램 최종 화면(출력 채널), Preview: 프리뷰 입력
+// - Program: 프로그램 최종 화면(출력 채널), Preview: 프리뷰 입력, MultiView: 여러 입력을 한 화면에 (D-079)
 // - 전체화면이면 마우스 커서를 숨긴다 (vMix 외부 출력처럼)
 // - 오른쪽 클릭 메뉴: 화면 바꾸기, 창으로 보기, 닫기
 #pragma once
@@ -11,8 +11,12 @@
 
 #include <QScreen>
 
+#include <memory>
+
 namespace goyo::core {
 class Input;
+class MultiView;
+class Studio;
 }
 
 namespace goyo::ui {
@@ -23,13 +27,17 @@ class ProjectorWindow : public QWidget {
 	Q_OBJECT
 
 public:
-	enum class Kind { Program, Preview };
+	enum class Kind { Program, Preview, MultiView, MultiView2 };
+	static QString kindName(Kind kind);
 
 	// screen이 nullptr이면 일반 창
-	ProjectorWindow(Kind kind, QScreen *screen, QWidget *parent = nullptr);
+	ProjectorWindow(core::Studio &studio, Kind kind, QScreen *screen, QWidget *parent = nullptr);
 	~ProjectorWindow() override;
 
 	Kind kind() const { return kind_; }
+	void setKind(Kind kind);
+	// MultiView 창이면 그 화면, 아니면 nullptr
+	core::MultiView *multiView() { return multi_.get(); }
 	// Preview 창이 그릴 입력
 	void setInput(core::Input *input);
 	// 전체화면으로 띄운 화면 (창이면 nullptr)
@@ -47,11 +55,16 @@ protected:
 	void keyPressEvent(QKeyEvent *event) override;
 	void contextMenuEvent(QContextMenuEvent *event) override;
 	void closeEvent(QCloseEvent *event) override;
+	void mousePressEvent(QMouseEvent *event) override;
 
 private:
 	void updateTitle();
+	void updateCursor();
+	bool clickable() const;
 
+	core::Studio &studio_;
 	Kind kind_;
+	std::unique_ptr<core::MultiView> multi_; // display_보다 나중에 없앤다
 	QPointer<QScreen> screen_;
 	DisplayWidget *display_ = nullptr;
 };

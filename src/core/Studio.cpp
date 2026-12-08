@@ -817,7 +817,13 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	obs_data_set_int(external, "decklink_keyer", es.keyer);
 	obs_data_set_bool(external, "ndi_enabled", es.ndiEnabled);
 	obs_data_set_string(external, "ndi_name", es.ndiName.c_str());
+	obs_data_set_string(external, "fullscreen_source", ExternalOutputs::sourceKey(es.fullscreenSource));
 	obs_data_set_obj(root, "external", external);
+
+	OBSDataArrayAutoRelease multiViews = obs_data_array_create();
+	for (const multiview::Settings &s : multiViews_)
+		obs_data_array_push_back(multiViews, s.save());
+	obs_data_set_array(root, "multiviews", multiViews);
 
 	// OBS 프론트엔드와 같이 임시 파일에 쓴 뒤 교체하고, 이전 파일은 .bak으로 남긴다
 	if (!obs_data_save_json_pretty_safe(root, path.c_str(), "tmp", "bak")) {
@@ -1097,7 +1103,14 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		obs_data_set_default_string(external, "ndi_name", es.ndiName.c_str());
 		es.ndiEnabled = obs_data_get_bool(external, "ndi_enabled");
 		es.ndiName = obs_data_get_string(external, "ndi_name");
+		es.fullscreenSource = ExternalOutputs::sourceFromKey(obs_data_get_string(external, "fullscreen_source"));
 		external_->setSettings(es);
+	}
+	// 없으면(예전 프로젝트) 기본 배치
+	OBSDataArrayAutoRelease multiViews = obs_data_get_array(root, "multiviews");
+	for (size_t i = 0; i < multiViews_.size(); ++i) {
+		OBSDataAutoRelease d = i < obs_data_array_count(multiViews) ? obs_data_array_item(multiViews, i) : nullptr;
+		multiViews_[i] = multiview::Settings::load(d);
 	}
 
 	OBSDataAutoRelease transition = obs_data_get_obj(root, "transition");

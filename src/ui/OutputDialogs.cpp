@@ -4,6 +4,7 @@
 #include "core/ExternalOutputs.h"
 #include "core/Outputs.h"
 #include "core/Studio.h"
+#include "ui/MultiViewEdit.h"
 #include "ui/ProjectorWindow.h"
 #include "ui/Theme.h"
 
@@ -441,8 +442,8 @@ void IsoDialog::reject()
 }
 
 // ---- 외부 출력 설정 ----
-ExternalOutputDialog::ExternalOutputDialog(core::ExternalOutputs &external, QWidget *parent)
-	: QDialog(parent), external_(external)
+ExternalOutputDialog::ExternalOutputDialog(core::Studio &studio, QWidget *parent)
+	: QDialog(parent), external_(studio.external())
 {
 	setWindowTitle(QStringLiteral("External Output Settings"));
 	setProperty("light", true);
@@ -452,7 +453,7 @@ ExternalOutputDialog::ExternalOutputDialog(core::ExternalOutputs &external, QWid
 	root->setContentsMargins(16, 14, 16, 12);
 	root->setSpacing(10);
 	root->addWidget(helpLabel(QStringLiteral("The External button turns on the outputs enabled below. "
-						 "They show the Output including overlays."),
+						 "DeckLink and NDI show the Output including overlays."),
 				  this));
 
 	// 전체화면 출력
@@ -462,6 +463,14 @@ ExternalOutputDialog::ExternalOutputDialog(core::ExternalOutputs &external, QWid
 	fullscreen_ = new QCheckBox(QStringLiteral("Enabled"), fsBox);
 	fullscreen_->setChecked(s.fullscreenEnabled);
 	fsForm->addRow(fullscreen_);
+	source_ = new QComboBox(fsBox);
+	using Source = core::ExternalOutputs::Source;
+	source_->addItem(QStringLiteral("Output"), int(Source::Output));
+	source_->addItem(QStringLiteral("Preview"), int(Source::Preview));
+	source_->addItem(QStringLiteral("MultiView"), int(Source::MultiView));
+	source_->addItem(QStringLiteral("MultiView2"), int(Source::MultiView2));
+	source_->setCurrentIndex(source_->findData(int(s.fullscreenSource)));
+	fsForm->addRow(QStringLiteral("Source"), source_);
 	screen_ = new QComboBox(fsBox);
 	screen_->addItem(QStringLiteral("Auto (first display that is not the main one, otherwise a window)"), QString());
 	for (QScreen *sc : QGuiApplication::screens())
@@ -477,6 +486,12 @@ ExternalOutputDialog::ExternalOutputDialog(core::ExternalOutputs &external, QWid
 	}
 	fsForm->addRow(QStringLiteral("Display"), screen_);
 	root->addWidget(fsBox);
+
+	auto *mvBox = new QGroupBox(QStringLiteral("MultiView Layout"), this);
+	auto *mvLayout = new QVBoxLayout(mvBox);
+	multiView_ = new MultiViewEdit(studio, mvBox);
+	mvLayout->addWidget(multiView_);
+	root->addWidget(mvBox);
 
 	// DeckLink
 	auto *dlBox = new QGroupBox(QStringLiteral("Blackmagic DeckLink (SDI, HDMI)"), this);
@@ -580,6 +595,7 @@ void ExternalOutputDialog::accept()
 {
 	core::ExternalOutputs::Settings s = external_.settings();
 	s.fullscreenEnabled = fullscreen_->isChecked();
+	s.fullscreenSource = core::ExternalOutputs::Source(source_->currentData().toInt());
 	s.screenName = screen_->currentData().toString().toStdString();
 	if (!external_.deckLinkActive()) {
 		s.deckLinkEnabled = deckLink_->isChecked();
@@ -604,6 +620,7 @@ void ExternalOutputDialog::accept()
 		s.ndiName = (name.isEmpty() ? ndiName_->placeholderText() : name).toStdString();
 	}
 	external_.setSettings(s);
+	multiView_->apply();
 	QDialog::accept();
 }
 

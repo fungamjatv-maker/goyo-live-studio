@@ -15,12 +15,14 @@
 namespace goyo::core {
 
 class Input;
+class MultiView;
 
 class VideoMonitor {
 public:
 	enum class Mode {
-		Source,       // 지정한 입력 하나를 그린다 (PREVIEW)
-		ProgramOutput // 출력 채널(프로그램 최종 화면)을 그린다 (PROGRAM)
+		Source,        // 지정한 입력 하나를 그린다 (PREVIEW)
+		ProgramOutput, // 출력 채널(프로그램 최종 화면)을 그린다 (PROGRAM)
+		Multi          // MultiView를 그린다 (D-079)
 	};
 
 	explicit VideoMonitor(Mode mode);
@@ -38,6 +40,8 @@ public:
 
 	// Source 모드에서 그릴 입력 (nullptr이면 검은 화면)
 	void setInput(Input *input);
+	// Multi 모드: create() 전에 정하고, destroy()할 때까지 살아 있어야 한다
+	void setMultiView(MultiView *view) { multi_ = view; }
 	void setSafeAreasVisible(bool visible) { safeAreas_ = visible; }
 	bool safeAreasVisible() const { return safeAreas_; }
 	// 화면 안의 픽셀 위치(px,py; 화면 크기 cx×cy)를 캔버스 좌표로 바꾼다.
@@ -56,6 +60,7 @@ private:
 
 	Mode mode_;
 	obs_display_t *display_ = nullptr;
+	std::atomic<MultiView *> multi_{nullptr};
 
 	std::mutex sourceMutex_; // 렌더 스레드와 메인 스레드가 함께 접근
 	OBSSource source_;

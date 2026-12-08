@@ -91,6 +91,8 @@ add_library(goyo-core STATIC
   src/core/Devices.h
   src/core/LiveInput.cpp
   src/core/LiveInput.h
+  src/core/MultiView.cpp
+  src/core/MultiView.h
   src/core/Picture.cpp
   src/core/Picture.h
   src/core/Triggers.cpp
@@ -203,6 +205,8 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/MainWindow.h
   src/ui/MonitorPanel.cpp
   src/ui/MonitorPanel.h
+  src/ui/MultiViewEdit.cpp
+  src/ui/MultiViewEdit.h
   src/ui/ProjectorWindow.cpp
   src/ui/ProjectorWindow.h
   src/ui/PropertiesDialog.cpp

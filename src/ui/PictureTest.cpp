@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ui/PictureTest.h"
 
+#include "core/MultiView.h"
 #include "core/Input.h"
 #include "core/Overlays.h"
 #include "core/Studio.h"
 #include "core/TitleDesign.h"
 #include "core/TitlePresets.h"
 #include "core/Transitions.h"
+#include "ui/MultiViewEdit.h"
+#include "ui/ProjectorWindow.h"
 #include "ui/TitleEditor.h"
 
 #include <util/platform.h>
@@ -17,6 +20,7 @@
 #include <QImage>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
 #include <QTimer>
@@ -615,6 +619,133 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 		editor->reject();
 		delete editor;
 		truth("편집 창: Cancel", names() == QStringLiteral("홍길동|두 줄\n이름") && text(guest, "name") == "홍길동");
+	}
+	// ---- MultiView (D-079) ----
+	{
+		namespace mv = core::multiview;
+		studio.clear();
+		const QColor colours[4] = {QColor(200, 40, 40), QColor(40, 60, 200), QColor(40, 180, 60), QColor(180, 170, 40)};
+		Input *in[4];
+		for (int i = 0; i < 4; ++i) {
+			QImage im(1920, 1080, QImage::Format_ARGB32);
+			im.fill(colours[i]);
+			in[i] = image(("mv" + std::to_string(i + 1)).c_str(), im);
+		}
+		Input *title = studio.createInput(Input::Kind::Template, "자막");
+		studio.switcher().sendToProgram(in[0], core::Switcher::Effect::Cut);
+		studio.switcher().setPreview(in[1]);
+		wait(700);
+		core::MultiView view(studio, 0);
+		const std::array<core::MultiView::Levels, 3> buses = {{{-10, -60}, {-100, -100}, {-3, -3}}};
+		const uint32_t orange = 0xff8c00, dark = 0x006400;
+		const auto grab = [&]() {
+			view.update(buses, orange, dark);
+			view.grab(1280, 720); // 글자를 이 크기로 다시 만들게
+			view.update(buses, orange, dark);
+			return view.grab(1280, 720);
+		};
+		const auto near = [](const QColor &a, const QColor &b) {
+			return std::abs(a.red() - b.red()) < 7 && std::abs(a.green() - b.green()) < 7 && std::abs(a.blue() - b.blue()) < 7;
+		};
+		mv::Settings s;
+		studio.setMultiView(0, s);
+		QImage im = grab();
+		im.save(QDir(folder).filePath(QStringLiteral("out-multiview-8.png")));
+		check("MultiView: 프리뷰 칸", im.pixelColor(320, 200), colours[1]);
+		check("MultiView: 출력 칸", im.pixelColor(960, 200), colours[0]);
+		for (int i = 0; i < 4; ++i)
+			check("MultiView: 입력 칸", im.pixelColor(160 + 320 * i, 460), colours[i]);
+		check("MultiView: 프리뷰 이름 색", im.pixelColor(600, 10), QColor::fromRgb(orange));
+		check("MultiView: 출력 이름 색", im.pixelColor(1240, 10), QColor::fromRgb(dark));
+		check("MultiView: 빈 칸", im.pixelColor(1120, 640), Qt::black);
+		{
+			// 출력 칸의 미터: 왼쪽 -10 dB는 주황까지, 오른쪽은 꺼짐
+			int lit = 0;
+			for (int x = 1200; x < 1280; ++x)
+				lit += near(im.pixelColor(x, 340), QColor(0x3d, 0xd1, 0x4a));
+			truth("MultiView: 출력 미터는 한쪽만", lit >= 4 && lit <= 16);
+		}
+		truth("MultiView: 누른 자리의 입력", view.inputAt(0.1, 0.6) == in[0] && view.inputAt(0.9, 0.6) == in[3] && view.inputAt(0.1, 0.9) == title &&
+							 !view.inputAt(0.9, 0.9) && !view.inputAt(0.1, 0.1));
+		// 종류로 고르기, 아래 이름, 입력만
+		s.layout = mv::Layout::Four;
+		s.inputsOnly = true;
+		s.titleTop = false;
+		s.places[0] = {"image", 3};
+		s.places[1] = {Input::kindKey(Input::Kind::Title), 1};
+		s.places[3] = {"", 4};
+		studio.setMultiView(0, s);
+		im = grab();
+		im.save(QDir(folder).filePath(QStringLiteral("out-multiview-2.png")));
+		check("MultiView: 이미지 가운데 셋째", im.pixelColor(320, 150), colours[2]);
+		check("MultiView: 넷째 입력", im.pixelColor(960, 500), colours[3]);
+		truth("MultiView: 자막 첫째", view.inputAt(0.9, 0.1) == title);
+		s.layout = mv::Layout::Legacy;
+		s.inputsOnly = false;
+		studio.setMultiView(0, s);
+		im = grab();
+		im.save(QDir(folder).filePath(QStringLiteral("out-multiview-legacy.png")));
+		check("MultiView: Legacy 프리뷰 테두리", im.pixelColor(320, 3), QColor::fromRgb(orange));
+		check("MultiView: Legacy 출력 테두리", im.pixelColor(960, 3), QColor::fromRgb(dark));
+		check("MultiView: Legacy 입력 칸", im.pixelColor(160, 450), colours[2]);
+		for (mv::Layout l : {mv::Layout::Sixteen, mv::Layout::Single}) {
+			s.layout = l;
+			studio.setMultiView(0, s);
+			grab().save(QDir(folder).filePath(QStringLiteral("out-multiview-%1.png").arg(mv::slotCount(s))));
+		}
+		truth("MultiView: 칸 수", mv::slotCount(s) == 1 && mv::cells(mv::Layout::Sixteen, false).size() == 16);
+		// 보고 있는 입력 지우기
+		core::ExternalOutputs::Settings es = studio.external().settings();
+		const core::ExternalOutputs::Settings before = es;
+		const auto removing = studio.onInputRemoving;
+		studio.onInputRemoving = [&](Input *i) {
+			view.dropInput(i);
+			removing(i);
+		};
+		s.layout = mv::Layout::Four;
+		s.places[0] = {"", 3};
+		studio.setMultiView(0, s);
+		grab();
+		studio.removeInput(in[2]);
+		check("MultiView: 지운 입력의 칸은 바로 비움", view.grab(1280, 720).pixelColor(320, 600), Qt::black);
+		check("MultiView: 다음 입력이 그 자리로", grab().pixelColor(320, 600), colours[3]);
+		// 저장
+		es.fullscreenSource = core::ExternalOutputs::Source::MultiView2;
+		studio.external().setSettings(es);
+		s.meterBus = 2;
+		s.clickSelect = s.inputTitles = true;
+		s.places[5] = {"camera", 2};
+		studio.setMultiView(1, s);
+		const std::string file = QDir(folder).filePath(QStringLiteral("multiview.goyo")).toStdString();
+		std::string error;
+		truth("MultiView: 저장", studio.saveProject(file, error));
+		studio.setMultiView(1, {});
+		studio.external().setSettings(before);
+		truth("MultiView: 다시 열면 그대로", studio.loadProject(file, error) && studio.multiView(1) == s &&
+							   studio.external().settings().fullscreenSource == core::ExternalOutputs::Source::MultiView2);
+		studio.external().setSettings(before);
+		// Customise Layout 창: 그대로 OK면 같은 값
+		truth("MultiView: 설정 창", MultiViewDialog(studio, s).settings() == s);
+		studio.onInputRemoving = removing;
+		// 창을 띄운 채 프로젝트를 비운다
+		{
+			ProjectorWindow window(studio, ProjectorWindow::Kind::MultiView2, nullptr);
+			window.setAttribute(Qt::WA_DeleteOnClose, false);
+			window.multiView()->update(buses, orange, dark);
+			wait(300);
+			studio.switcher().setPreview(studio.inputs()[2].get());
+			const QPointF at(window.width() * 0.75, window.height() * 0.75); // 넷째 칸: 둘째 입력 칸 = 자막 첫째
+			QMouseEvent press(QEvent::MouseButtonPress, at, window.mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+			QApplication::sendEvent(&window, &press);
+			truth("MultiView: 누르면 프리뷰로", studio.switcher().preview() && studio.switcher().preview() == window.multiView()->inputAt(0.75, 0.75));
+			window.setKind(ProjectorWindow::Kind::Program);
+			wait(100);
+			window.setKind(ProjectorWindow::Kind::MultiView);
+			window.multiView()->update(buses, orange, dark);
+			wait(100);
+			window.close();
+			studio.clear();
+		}
 	}
 	blog(LOG_INFO, "[test] 화면 시험 끝: 실패 %d", failed);
 	QApplication::exit(failed ? 1 : 0);

@@ -32,6 +32,8 @@ class Studio;
 
 namespace goyo::ui {
 
+class MultiViewEdit;
+
 // 한국어 버튼(실행 / 취소) 확인 창. 기본 선택은 취소. 실행을 누르면 true
 bool askConfirm(QWidget *parent, const QString &title, const QString &text, const QString &yesText);
 
@@ -60,7 +62,7 @@ class ExternalOutputDialog : public QDialog {
 	Q_OBJECT
 
 public:
-	ExternalOutputDialog(core::ExternalOutputs &external, QWidget *parent = nullptr);
+	ExternalOutputDialog(core::Studio &studio, QWidget *parent = nullptr);
 	void accept() override;
 
 private:
@@ -69,6 +71,8 @@ private:
 	core::ExternalOutputs &external_;
 	std::vector<core::ExternalOutputs::DeckLinkDevice> devices_;
 	QCheckBox *fullscreen_ = nullptr;
+	QComboBox *source_ = nullptr;
+	MultiViewEdit *multiView_ = nullptr;
 	QComboBox *screen_ = nullptr;
 	QCheckBox *deckLink_ = nullptr;
 	QComboBox *device_ = nullptr;

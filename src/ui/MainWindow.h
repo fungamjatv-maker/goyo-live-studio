@@ -190,6 +190,8 @@ private:
 	void refreshExternal();
 	// 설정의 화면 (없으면 주 화면이 아닌 첫 화면, 그것도 없으면 nullptr = 창)
 	QScreen *externalScreen() const;
+	ProjectorWindow::Kind externalKind() const;
+	void tickMultiViews();
 	ProjectorWindow *openProjector(ProjectorWindow::Kind kind, QScreen *screen);
 	// 화면 목록 + 창으로 (모니터 패널 버튼, 메뉴)
 	void fillProjectorMenu(QMenu *menu, ProjectorWindow::Kind kind);

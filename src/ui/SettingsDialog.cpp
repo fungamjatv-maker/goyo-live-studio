@@ -70,7 +70,7 @@ SettingsDialog::SettingsDialog(core::Studio &studio, Hooks hooks, QWidget *paren
 	buildDisplay(tabs_->addPage(QStringLiteral("Display")));
 	buildOptions(tabs_->addPage(QStringLiteral("Options")));
 	embed(tabs_->addPage(QStringLiteral("Recording")), new RecordSettingsDialog(studio_.outputs(), this));
-	embed(tabs_->addPage(QStringLiteral("External Output / NDI")), new ExternalOutputDialog(studio_.external(), this));
+	embed(tabs_->addPage(QStringLiteral("External Output / NDI")), new ExternalOutputDialog(studio_, this));
 	buildAudio(tabs_->addPage(QStringLiteral("Audio")));
 	buildAudioOutputs(tabs_->addPage(QStringLiteral("Audio Outputs")));
 	buildWeb(tabs_->addPage(QStringLiteral("Web Controller")));

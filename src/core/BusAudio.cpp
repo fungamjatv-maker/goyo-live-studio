@@ -91,7 +91,7 @@ void BusAudio::takeChannels(int mix, float &left, float &right)
 
 void BusAudio::takePost(int mix, int reader, float &left, float &right)
 {
-	auto &p = mixes_[size_t(mix)].outPeak[reader & 1];
+	auto &p = mixes_[size_t(mix)].outPeak[size_t(reader)];
 	left = input_audio::takePeak(p[0]);
 	right = input_audio::takePeak(p[1]);
 }

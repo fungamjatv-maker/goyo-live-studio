@@ -22,6 +22,7 @@
 #include <QApplication>
 #include <QDesktopServices>
 #include "ui/ChannelList.h"
+#include "ui/MultiViewEdit.h"
 #include "ui/OutputDialogs.h"
 #include "ui/InputPanel.h"
 #include "ui/InputSettingsDialog.h"
@@ -322,6 +323,9 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		transitions_->refresh();
 	};
 	studio_->onInputRemoving = [this](core::Input *in) {
+		for (const auto &p : projectors_)
+			if (p && p->multiView())
+				p->multiView()->dropInput(in);
 		inputs_->dropInput(in);
 		mixer_->dropInput(in);
 		if (audioDialog_ && audioDialog_->input() == in)
@@ -484,8 +488,9 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(topBar_->fullscreenMenu(), &QMenu::aboutToShow, this, [this]() {
 		QMenu *m = topBar_->fullscreenMenu();
 		m->clear();
-		fillProjectorMenu(m->addMenu(QStringLiteral("Output")), ProjectorWindow::Kind::Program);
-		fillProjectorMenu(m->addMenu(QStringLiteral("Preview")), ProjectorWindow::Kind::Preview);
+		using Kind = ProjectorWindow::Kind;
+		for (Kind kind : {Kind::Program, Kind::Preview, Kind::MultiView, Kind::MultiView2})
+			fillProjectorMenu(m->addMenu(ProjectorWindow::kindName(kind)), kind);
 		m->addSeparator();
 		QAction *close = m->addAction(QStringLiteral("Close All Windows"), this, &MainWindow::closeAllProjectors);
 		close->setEnabled(!projectors_.isEmpty());
@@ -589,6 +594,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		program_->tick();
 		inputs_->tick();
 		mixer_->tick();
+		tickMultiViews();
 	});
 	meterTimer_->start();
 	// 송출·녹화 경과 시간 표시
@@ -682,7 +688,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		if (prefs::flag(prefs::kStartMaximised))
 			showMaximized();
 		if (prefs::flag(prefs::kStartFullscreen) && !externalProjector_) {
-			externalProjector_ = openProjector(ProjectorWindow::Kind::Program, externalScreen());
+			externalProjector_ = openProjector(externalKind(), externalScreen());
 			refreshExternal();
 		}
 		if (prefs::flag(prefs::kStartExternal) && !externalActive())
@@ -1603,6 +1609,16 @@ void MainWindow::showForTest(const QString &what)
 		QTimer::singleShot(0, this, [this]() { inputs_->editCategories(0); });
 	} else if (p[0] == QLatin1String("record")) {
 		QTimer::singleShot(0, this, &MainWindow::editRecordSettings);
+	} else if (p[0] == QLatin1String("multiview")) { // multiview:1|2[:배치[:bottom]]
+		const int i = std::clamp(number(1) - 1, 0, 1);
+		core::multiview::Settings s = studio_->multiView(i);
+		if (p.size() > 2)
+			s.layout = core::multiview::Layout(std::clamp(number(2), 0, core::multiview::kLayoutCount - 1));
+		s.titleTop = p.value(3) != QLatin1String("bottom");
+		studio_->setMultiView(i, s);
+		openProjector(i ? ProjectorWindow::Kind::MultiView2 : ProjectorWindow::Kind::MultiView, nullptr);
+	} else if (p[0] == QLatin1String("customise")) {
+		(new MultiViewDialog(*studio_, studio_->multiView(0), this))->show();
 	} else if (p[0] == QLatin1String("external")) {
 		QTimer::singleShot(0, this, &MainWindow::editExternalSettings);
 	} else if (p[0] == QLatin1String("stream")) {
@@ -2740,6 +2756,38 @@ QScreen *MainWindow::externalScreen() const
 	return nullptr;
 }
 
+// Fullscreen 출력에 보여 줄 화면 (설정)
+ProjectorWindow::Kind MainWindow::externalKind() const
+{
+	using Source = core::ExternalOutputs::Source;
+	switch (studio_->external().settings().fullscreenSource) {
+	case Source::Preview:
+		return ProjectorWindow::Kind::Preview;
+	case Source::MultiView:
+		return ProjectorWindow::Kind::MultiView;
+	case Source::MultiView2:
+		return ProjectorWindow::Kind::MultiView2;
+	case Source::Output:
+		break;
+	}
+	return ProjectorWindow::Kind::Program;
+}
+
+void MainWindow::tickMultiViews()
+{
+	// 버스 최대값은 읽으면 지워지므로 한 번만 읽어 모든 창에 나눠 준다
+	std::array<core::MultiView::Levels, 3> buses;
+	bool read = false;
+	for (const auto &p : projectors_) {
+		if (!p || !p->multiView())
+			continue;
+		for (int i = 0; !read && i < 3; ++i)
+			studio_->audio().takeBusPeaks(i, buses[size_t(i)].left, buses[size_t(i)].right, 2);
+		read = true;
+		p->multiView()->update(buses, prefs::previewColour().rgb() & 0xFFFFFF, prefs::outputColour().rgb() & 0xFFFFFF);
+	}
+}
+
 ProjectorWindow *MainWindow::openProjector(ProjectorWindow::Kind kind, QScreen *screen)
 {
 	// 같은 화면에 이미 전체화면 창이 있으면 그 창을 닫고 새로 띄운다 (한 화면 = 창 하나)
@@ -2748,9 +2796,7 @@ ProjectorWindow *MainWindow::openProjector(ProjectorWindow::Kind kind, QScreen *
 			if (p && p->targetScreen() == screen)
 				p->close();
 	}
-	auto *w = new ProjectorWindow(kind, screen);
-	if (kind == ProjectorWindow::Kind::Preview)
-		w->setInput(studio_->switcher().preview());
+	auto *w = new ProjectorWindow(*studio_, kind, screen);
 	projectors_.append(w);
 	connect(w, &ProjectorWindow::closed, this, [this, w]() {
 		projectors_.removeAll(w);
@@ -2758,7 +2804,7 @@ ProjectorWindow *MainWindow::openProjector(ProjectorWindow::Kind kind, QScreen *
 			externalProjector_ = nullptr;
 		refreshExternal();
 	});
-	blog(LOG_INFO, "[external] 외부 모니터 창: %s, %s", kind == ProjectorWindow::Kind::Program ? "프로그램" : "프리뷰",
+	blog(LOG_INFO, "[external] 외부 모니터 창: %s, %s", ProjectorWindow::kindName(kind).toUtf8().constData(),
 	     screen ? ProjectorWindow::screenLabel(screen).toUtf8().constData() : "창");
 	return w;
 }
@@ -2787,8 +2833,7 @@ void MainWindow::fillProjectorMenu(QMenu *menu, ProjectorWindow::Kind kind)
 		any = any || (p && p->kind() == kind);
 	if (any) {
 		menu->addSeparator();
-		menu->addAction(kind == ProjectorWindow::Kind::Program ? QStringLiteral("Close All Output Windows")
-								       : QStringLiteral("Close All Preview Windows"),
+		menu->addAction(QStringLiteral("Close All %1 Windows").arg(ProjectorWindow::kindName(kind)),
 				this, [this, kind]() {
 					const auto list = projectors_;
 					for (const auto &p : list)
@@ -2817,7 +2862,7 @@ void MainWindow::startExternal()
 		return;
 	}
 	if (s.fullscreenEnabled && !externalProjector_)
-		externalProjector_ = openProjector(ProjectorWindow::Kind::Program, externalScreen());
+		externalProjector_ = openProjector(externalKind(), externalScreen());
 	if (s.deckLinkEnabled && !studio_->external().deckLinkActive()) {
 		std::string error;
 		if (!studio_->external().startDeckLink(error))
@@ -2846,7 +2891,7 @@ void MainWindow::stopExternal()
 
 void MainWindow::editExternalSettings()
 {
-	ExternalOutputDialog dialog(studio_->external(), this);
+	ExternalOutputDialog dialog(*studio_, this);
 	if (dialog.exec() == QDialog::Accepted) {
 		setModified(true);
 		applyExternalSettings();
@@ -2855,9 +2900,13 @@ void MainWindow::editExternalSettings()
 
 void MainWindow::applyExternalSettings()
 {
+	for (const auto &p : projectors_)
+		if (p)
+			p->setKind(p->kind());
 	// 켜져 있는 전체화면 출력은 바뀐 화면으로 옮긴다
 	const core::ExternalOutputs::Settings &s = studio_->external().settings();
 	if (externalProjector_) {
+		externalProjector_->setKind(externalKind());
 		if (!s.fullscreenEnabled) {
 			externalProjector_->close();
 		} else if (QScreen *target = externalScreen(); target && target != externalProjector_->targetScreen()) {
@@ -2879,13 +2928,13 @@ void MainWindow::fillExternalMenu(QMenu *menu)
 	// 출력별 켜기·끄기
 	QScreen *target = externalScreen();
 	QAction *fs = menu->addAction(
-		QStringLiteral("Fullscreen - %1")
-			.arg(target ? ProjectorWindow::screenLabel(target) : QStringLiteral("no second display (window)")),
+		QStringLiteral("Fullscreen - %1 - %2")
+			.arg(ProjectorWindow::kindName(externalKind()), target ? ProjectorWindow::screenLabel(target) : QStringLiteral("no second display (window)")),
 		this, [this]() {
 			if (externalProjector_)
 				externalProjector_->close();
 			else
-				externalProjector_ = openProjector(ProjectorWindow::Kind::Program, externalScreen());
+				externalProjector_ = openProjector(externalKind(), externalScreen());
 			refreshExternal();
 		});
 	fs->setCheckable(true);
@@ -2931,8 +2980,9 @@ void MainWindow::fillExternalMenu(QMenu *menu)
 	nd->setEnabled(ndiReady || ext.ndiActive());
 
 	menu->addSeparator();
-	fillProjectorMenu(menu->addMenu(QStringLiteral("Show Output")), ProjectorWindow::Kind::Program);
-	fillProjectorMenu(menu->addMenu(QStringLiteral("Show Preview")), ProjectorWindow::Kind::Preview);
+	using Kind = ProjectorWindow::Kind;
+	for (Kind kind : {Kind::Program, Kind::Preview, Kind::MultiView, Kind::MultiView2})
+		fillProjectorMenu(menu->addMenu(QStringLiteral("Show %1").arg(ProjectorWindow::kindName(kind))), kind);
 	menu->addSeparator();
 	menu->addAction(QStringLiteral("External Output"), this, &MainWindow::editExternalSettings);
 }

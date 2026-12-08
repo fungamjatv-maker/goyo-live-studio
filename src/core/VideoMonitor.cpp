@@ -2,6 +2,7 @@
 // 렌더링 방식은 OBS Studio 프론트엔드의 RenderMain / RenderProgram 과 같다.
 #include "core/VideoMonitor.h"
 #include "core/Input.h"
+#include "core/MultiView.h"
 
 #include <graphics/vec4.h>
 
@@ -118,6 +119,11 @@ void VideoMonitor::draw(void *param, uint32_t cx, uint32_t cy)
 
 	int x, y, vcx, vcy;
 	scaleAndCenter(int(ovi.base_width), int(ovi.base_height), int(cx), int(cy), x, y, vcx, vcy);
+	if (self->mode_ == Mode::Multi) {
+		if (MultiView *view = self->multi_)
+			view->draw(x, y, vcx, vcy);
+		return;
+	}
 
 	gs_viewport_push();
 	gs_projection_push();

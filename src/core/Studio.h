@@ -10,6 +10,7 @@
 #include "core/Input.h"
 #include "core/Macros.h"
 #include "core/MainThread.h"
+#include "core/MultiView.h"
 #include "core/Outputs.h"
 #include "core/Overlays.h"
 #include "core/Playlist.h"
@@ -140,6 +141,9 @@ public:
 	Outputs &outputs() { return *outputs_; }
 	// 외부 출력 (7단계, D-028): 전체화면 출력·DeckLink. 설정은 프로젝트 파일에 저장
 	ExternalOutputs &external() { return *external_; }
+	// vMix MultiView · MultiView2 (D-079). i = 0 또는 1. 프로젝트 파일에 저장
+	const multiview::Settings &multiView(int i) const { return multiViews_[size_t(i)]; }
+	void setMultiView(int i, const multiview::Settings &settings) { multiViews_[size_t(i)] = settings; }
 	// 플레이리스트 (9단계, D-031). 항목은 프로젝트 파일에 저장
 	Playlist &playlist() { return *playlist_; }
 	// 매크로 (10단계, D-032). 프로젝트 파일에 저장
@@ -168,6 +172,7 @@ private:
 	std::array<Input *, transitions::kStingerCount> stingerInputs_{};
 	bool direct_ = false;
 	Countdown countdown_;
+	std::array<multiview::Settings, multiview::kCount> multiViews_;
 	Categories categories_;
 	InputDefaults defaults_;
 	std::unique_ptr<Switcher> switcher_;

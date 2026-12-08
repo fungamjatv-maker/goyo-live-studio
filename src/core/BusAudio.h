@@ -40,7 +40,7 @@ public:
 	void setHeadphonesFollowMaster(bool on) { followMaster_ = on; }
 	PluginChain &plugins(int mix) { return mixes_[size_t(mix)].post.plugins; }
 
-	// 마지막으로 읽은 뒤의 최대값 (배율). reader: 0 = 믹서 스트립, 1 = 설정 창
+	// 마지막으로 읽은 뒤의 최대값 (배율). reader: 0 = 믹서 스트립, 1 = 설정 창, 2 = MultiView
 	void takePre(int mix, float &left, float &right);
 	void takeChannels(int mix, float &left, float &right);
 	void takePost(int mix, int reader, float &left, float &right);
@@ -54,7 +54,7 @@ private:
 		std::atomic<float> volume{1.0f};
 		std::atomic<float> fade{1.0f}, fadeStep{1.0f}; // 목표, 샘플마다 바뀌는 양
 		std::atomic<size_t> delayFrames{0};
-		std::atomic<float> outPeak[2][2] = {{0.0f, 0.0f}, {0.0f, 0.0f}};
+		std::atomic<float> outPeak[3][2] = {{0.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.0f}};
 		// 아래는 libobs 오디오 스레드 전용
 		float volumeNow = 1.0f, fadeNow = 1.0f;
 		std::vector<float> delay[2];

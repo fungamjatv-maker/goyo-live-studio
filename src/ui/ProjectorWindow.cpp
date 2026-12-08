@@ -2,18 +2,22 @@
 #include "ui/ProjectorWindow.h"
 #include "ui/DisplayWidget.h"
 
+#include "core/MultiView.h"
+#include "core/Studio.h"
+
 #include <QCloseEvent>
 #include <QContextMenuEvent>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QScreen>
 #include <QVBoxLayout>
 
 namespace goyo::ui {
 
-ProjectorWindow::ProjectorWindow(Kind kind, QScreen *screen, QWidget *parent)
-	: QWidget(parent, Qt::Window), kind_(kind)
+ProjectorWindow::ProjectorWindow(core::Studio &studio, Kind kind, QScreen *screen, QWidget *parent)
+	: QWidget(parent, Qt::Window), studio_(studio), kind_(kind)
 {
 	setAttribute(Qt::WA_DeleteOnClose, true);
 	setAttribute(Qt::WA_QuitOnClose, false); // 마지막 창이어도 앱 종료 안 함 (OBSProjector와 같음)
@@ -21,20 +25,66 @@ ProjectorWindow::ProjectorWindow(Kind kind, QScreen *screen, QWidget *parent)
 
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
-	display_ = new DisplayWidget(kind == Kind::Program ? core::VideoMonitor::Mode::ProgramOutput
-							   : core::VideoMonitor::Mode::Source,
-				     this);
-	display_->setContextMenuPolicy(Qt::NoContextMenu); // 오른쪽 클릭은 이 창이 받는다
-	layout->addWidget(display_);
-
-	updateTitle();
+	setKind(kind);
 	if (screen)
 		showOnScreen(screen);
 	else
 		showWindowed();
 }
 
-ProjectorWindow::~ProjectorWindow() = default;
+ProjectorWindow::~ProjectorWindow()
+{
+	delete display_; // 렌더 스레드가 multi_를 더 쓰지 않게 먼저
+}
+
+void ProjectorWindow::setKind(Kind kind)
+{
+	if (display_ && kind == kind_) {
+		updateCursor(); // 누르기 설정이 바뀌었을 수 있다
+		return;
+	}
+	using Mode = core::VideoMonitor::Mode;
+	const bool multi = kind == Kind::MultiView || kind == Kind::MultiView2;
+	delete display_;
+	kind_ = kind;
+	multi_ = multi ? std::make_unique<core::MultiView>(studio_, kind == Kind::MultiView ? 0 : 1) : nullptr;
+	display_ = new DisplayWidget(kind == Kind::Program ? Mode::ProgramOutput : multi ? Mode::Multi : Mode::Source, this);
+	display_->monitor().setMultiView(multi_.get());
+	display_->setContextMenuPolicy(Qt::NoContextMenu); // 오른쪽 클릭은 이 창이 받는다
+	layout()->addWidget(display_);
+	if (kind == Kind::Preview)
+		setInput(studio_.switcher().preview());
+	updateTitle();
+	updateCursor();
+}
+
+bool ProjectorWindow::clickable() const
+{
+	return multi_ && studio_.multiView(kind_ == Kind::MultiView ? 0 : 1).clickSelect;
+}
+
+void ProjectorWindow::updateCursor()
+{
+	if (screen_ && !clickable())
+		setCursor(Qt::BlankCursor);
+	else
+		unsetCursor();
+}
+
+QString ProjectorWindow::kindName(Kind kind)
+{
+	switch (kind) {
+	case Kind::Program:
+		return QStringLiteral("Output");
+	case Kind::Preview:
+		return QStringLiteral("Preview");
+	case Kind::MultiView:
+		return QStringLiteral("MultiView");
+	case Kind::MultiView2:
+		return QStringLiteral("MultiView2");
+	}
+	return {};
+}
 
 QString ProjectorWindow::screenLabel(QScreen *screen)
 {
@@ -46,8 +96,7 @@ QString ProjectorWindow::screenLabel(QScreen *screen)
 
 void ProjectorWindow::updateTitle()
 {
-	const QString what = kind_ == Kind::Program ? QStringLiteral("Output") : QStringLiteral("Preview");
-	setWindowTitle(QStringLiteral("External - %1").arg(what));
+	setWindowTitle(QStringLiteral("External - %1").arg(kindName(kind_)));
 }
 
 void ProjectorWindow::setInput(core::Input *input)
@@ -64,7 +113,7 @@ void ProjectorWindow::showOnScreen(QScreen *screen)
 	// OBSProjector::SetMonitor 와 같은 순서
 	setGeometry(screen->geometry());
 	showFullScreen();
-	setCursor(Qt::BlankCursor);
+	updateCursor();
 }
 
 void ProjectorWindow::showWindowed()
@@ -72,7 +121,7 @@ void ProjectorWindow::showWindowed()
 	screen_ = nullptr;
 	if (isFullScreen())
 		showNormal();
-	unsetCursor();
+	updateCursor();
 	resize(960, 540);
 	show();
 	raise();
@@ -103,12 +152,28 @@ void ProjectorWindow::contextMenuEvent(QContextMenuEvent *event)
 	menu.addAction(QStringLiteral("Close"), this, &QWidget::close);
 	unsetCursor();
 	menu.exec(event->globalPos());
-	if (screen_)
-		setCursor(Qt::BlankCursor);
+	updateCursor();
+}
+
+// vMix "Enable Click to select Input"
+void ProjectorWindow::mousePressEvent(QMouseEvent *event)
+{
+	if (event->button() != Qt::LeftButton || !clickable()) {
+		QWidget::mousePressEvent(event);
+		return;
+	}
+	double x, y;
+	obs_video_info ovi;
+	const QPointF p = display_->mapFrom(this, event->position());
+	if (core::VideoMonitor::mapToCanvas(p.x(), p.y(), uint32_t(display_->width()), uint32_t(display_->height()), x, y) && obs_get_video_info(&ovi))
+		if (core::Input *in = multi_->inputAt(x / ovi.base_width, y / ovi.base_height))
+			studio_.switcher().setPreview(in);
 }
 
 void ProjectorWindow::closeEvent(QCloseEvent *event)
 {
+	if (multi_)
+		multi_->dropInput(nullptr); // 창은 조금 뒤에 지워진다. 그 사이 입력이 없어져도 되게
 	emit closed();
 	QWidget::closeEvent(event);
 }
