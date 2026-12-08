@@ -473,6 +473,28 @@ void InputSettingsDialog::buildGeneral(QWidget *page)
 					: QStringLiteral("None"));
 		});
 	}
+	if (input_->hasScan()) {
+		auto *c = new QComboBox(page);
+		c->addItem(QString(), QString());
+		c->addItem(QStringLiteral("Progressive (p)"), QStringLiteral("p"));
+		c->addItem(QStringLiteral("Interlaced (i)"), QStringLiteral("i"));
+		c->setToolTip(QStringLiteral("Change this only if you see lines in moving parts, or if the picture looks soft"));
+		add(QStringLiteral("Video Scan"), c);
+		connect(c, &QComboBox::currentIndexChanged, this, [this, c]() {
+			if (loading_)
+				return;
+			input_->setScan(c->currentData().toString().toStdString());
+			if (studio_.onInputEdited)
+				studio_.onInputEdited();
+		});
+		reload_.push_back([this, c]() {
+			const core::scan::Type t = input_->detectedScan();
+			c->setItemText(0, core::scan::isInterlaced(t)              ? QStringLiteral("Auto - Interlaced")
+					  : t == core::scan::Type::Progressive ? QStringLiteral("Auto - Progressive")
+									       : QStringLiteral("Auto"));
+			c->setCurrentIndex(std::max(0, c->findData(QString::fromStdString(input_->scan()))));
+		});
+	}
 	g->setRowStretch(row, 1);
 
 	auto *right = new QVBoxLayout();

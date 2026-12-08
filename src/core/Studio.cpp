@@ -356,6 +356,8 @@ void Studio::tick()
 	triggers_->tick();
 	overlays_->tick();
 	for (const auto &in : inputs_)
+		in->tickScan();
+	for (const auto &in : inputs_)
 		if (Switcher *m = in->mixer()) {
 			m->tick();
 			if (Overlays *o = in->mixOverlays(false))

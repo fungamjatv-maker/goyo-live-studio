@@ -5,6 +5,7 @@
 // 모든 공개 함수는 UI(메인) 스레드에서 호출해야 한다.
 #pragma once
 
+#include "core/MediaScan.h"
 #include "core/InputAudio.h"
 #include "core/MainThread.h"
 #include "core/Picture.h"
@@ -125,6 +126,13 @@ public:
 	obs_data_t *settings() const;
 	void updateSettings(obs_data_t *settings);
 	void applyDeinterlace(); // 설정 · 방송 화면의 프레임 속도가 바뀌면
+	// 영상 파일(Media · List)의 p · i (D-088). 설정 "goyo_scan": "" = 자동 · "i" · "p"
+	static constexpr const char *kScan = "goyo_scan";
+	bool hasScan() const { return kind_ == Kind::Media || kind_ == Kind::List; }
+	std::string scan() const;
+	void setScan(const std::string &value); // 재생을 멈추지 않고 바꾼다
+	scan::Type detectedScan() const { return detected_ ? detected_->load() : scan::Type::Unknown; }
+	void tickScan(); // 알아내기가 끝났으면 적용 (메인 타이머)
 	// 설정을 통째로 되돌린다 (속성 창 취소)
 	void resetSettings(obs_data_t *settings);
 	// 내용 소스의 속성 목록 (호출자가 obs_properties_destroy). 속성 창이 사용
@@ -306,6 +314,8 @@ private:
 	bool collapsed_ = false;
 	bool solo_ = false;
 	bool keyboard_ = false;
+	std::shared_ptr<std::atomic<scan::Type>> detected_;
+	bool scanPending_ = false;
 	void applyVolume();
 	AudioOptions audio_;
 	OBSSourceAutoRelease preFilter_;  // 내용 소스 맨 앞 (소유)

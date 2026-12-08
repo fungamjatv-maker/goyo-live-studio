@@ -1387,6 +1387,75 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 		truth("인터레이스: 되돌리기", core::ObsCore::applyVideo(first, error));
 		studio.clear();
 	}
+	// ---- 영상 파일의 p · i 알아내기 (D-088). ../bar/에 시험 영상이 있을 때만 ----
+	if (const QString bar = QDir(folder).filePath(QStringLiteral("../bar/")); QFile::exists(bar + QLatin1String("i-tff.mp4"))) {
+		using core::scan::Type;
+		studio.clear();
+		const auto path = [&](const char *f) { return (bar + QLatin1String(f)).toStdString(); };
+		for (const auto &[file, want] : {std::pair{"p5994.mp4", Type::Progressive}, {"i-tff.mp4", Type::TopFirst}, {"i-bff.mp4", Type::BottomFirst},
+						 {"i5994.mov", Type::TopFirst}, {"i-prores.mov", Type::TopFirst}, {"i-ts.ts", Type::TopFirst},
+						 {"silent.m4a", Type::Unknown}, {"none.mp4", Type::Unknown}}) {
+			const uint64_t t = os_gettime_ns();
+			const Type got = core::scan::detect(path(file));
+			blog(LOG_INFO, "[test] %s: %d (%llu ms)", file, int(got), (unsigned long long)((os_gettime_ns() - t) / 1000000));
+			truth("p · i: 파일", got == want);
+		}
+		const auto mode = [](Input *in) { return obs_source_get_deinterlace_mode(in->content()); };
+		const auto settle = [&]() {
+			for (int i = 0; i < 40; ++i) {
+				studio.tick();
+				wait(25);
+			}
+		};
+		OBSDataAutoRelease s = core::Input::defaultSettings(Input::Kind::Media);
+		obs_data_set_bool(s, "looping", true);
+		obs_data_set_string(s, "local_file", path("i-bff.mp4").c_str());
+		Input *in = studio.createInput(Input::Kind::Media, "auto-i", s);
+		obs_data_set_string(s, "local_file", path("p5994.mp4").c_str());
+		Input *pin = studio.createInput(Input::Kind::Media, "auto-p", s);
+		Input *list = studio.createInput(Input::Kind::List, "auto-list");
+		list->setListFiles({path("p5994.mp4"), path("i-tff.mp4")});
+		settle();
+		truth("p · i: 자동 i", mode(in) == OBS_DEINTERLACE_MODE_YADIF && in->detectedScan() == Type::BottomFirst &&
+					       obs_source_get_deinterlace_field_order(in->content()) == OBS_DEINTERLACE_FIELD_ORDER_BOTTOM);
+		truth("p · i: 자동 p", mode(pin) == OBS_DEINTERLACE_MODE_DISABLE);
+		truth("p · i: 목록의 p", mode(list) == OBS_DEINTERLACE_MODE_DISABLE);
+		list->playListItem(1);
+		settle();
+		truth("p · i: 목록의 i로 넘어가면", mode(list) == OBS_DEINTERLACE_MODE_YADIF);
+		in->setScan("p");
+		pin->setScan("i");
+		truth("p · i: 사람이 정함", mode(in) == OBS_DEINTERLACE_MODE_DISABLE && mode(pin) == OBS_DEINTERLACE_MODE_YADIF);
+		const std::string file = QDir(folder).filePath(QStringLiteral("scan.goyo")).toStdString();
+		std::string error;
+		truth("p · i: 저장", studio.saveProject(file, error) && studio.loadProject(file, error));
+		settle();
+		in = studio.inputs()[0].get(), pin = studio.inputs()[1].get();
+		truth("p · i: 다시 열면 그대로", in->scan() == "p" && pin->scan() == "i" && mode(in) == OBS_DEINTERLACE_MODE_DISABLE && mode(pin) == OBS_DEINTERLACE_MODE_YADIF);
+		in->setScan("");
+		while (studio.inputs().size() > 1) // 여러 개를 함께 돌리면 M1에서 프레임을 놓쳐 움직임을 잴 수 없다
+			studio.removeInput(studio.inputs().back().get());
+		// 아래 필드 먼저인 파일을 59.94p로 녹화: 막대가 앞뒤로 떨리지 않아야 한다
+		const core::VideoSettings first = core::VideoSettings::current(), fast{1920, 1080, 1920, 1080, 60000, 1001, false};
+		truth("p · i: 59.94로", core::ObsCore::applyVideo(fast, error));
+		in->applyDeinterlace();
+		core::Outputs &out = studio.outputs();
+		const auto record = out.recordSettings();
+		auto rs = record;
+		rs.folder = QDir(folder).filePath(QStringLiteral("fmt")).toStdString();
+		rs.name = "g-bff-5994";
+		out.setRecordSettings(rs);
+		studio.switcher().restore(in, nullptr);
+		wait(800);
+		truth("p · i: 녹화", out.startRecording(error));
+		wait(2500);
+		out.stopRecording();
+		for (int n = 0; n < 100 && studio.videoInUse(); ++n)
+			wait(50);
+		out.setRecordSettings(record);
+		truth("p · i: 되돌리기", core::ObsCore::applyVideo(first, error));
+		studio.clear();
+	}
 	blog(LOG_INFO, "[test] 화면 시험 끝: 실패 %d", failed);
 	QApplication::exit(failed ? 1 : 0);
 }

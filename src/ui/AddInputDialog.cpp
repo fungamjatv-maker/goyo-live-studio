@@ -250,6 +250,7 @@ void AddInputDialog::addFilePage(const QString &icon, const QString &label, cons
 	QCheckBox *interlaced = nullptr;
 	if (QLatin1String(spec.key) == QLatin1String("video")) {
 		interlaced = new QCheckBox(QStringLiteral("Video is Interlaced"), page);
+		interlaced->setToolTip(QStringLiteral("Interlaced files are detected automatically. Tick this if you still see lines in moving parts"));
 		bottom->addWidget(interlaced);
 	}
 	bottom->addStretch(1);

@@ -93,6 +93,8 @@ add_library(goyo-core STATIC
   src/core/LiveInput.h
   src/core/IsoAudio.cpp
   src/core/IsoAudio.h
+  src/core/MediaScan.cpp
+  src/core/MediaScan.h
   src/core/MultiView.cpp
   src/core/MultiView.h
   src/core/WavWriter.cpp
@@ -145,6 +147,12 @@ target_link_libraries(goyo-core PRIVATE goyo-vst3)
 # NDI SDK 헤더 (MIT, 런타임은 실행 중에 찾아 연다: D-029)
 target_include_directories(goyo-core PRIVATE external/ndi/include)
 target_link_libraries(goyo-core PUBLIC OBS::libobs)
+# 영상 파일의 p · i 알아내기 (D-088): libobs와 같은 FFmpeg (앱에 이미 들어 있다)
+foreach(lib avformat avcodec avutil)
+  find_library(GOYO_LIB_${lib} NAMES ${lib} PATHS "${GOYO_OBS_DEPS_DIR}/lib" NO_DEFAULT_PATH REQUIRED)
+  target_link_libraries(goyo-core PRIVATE "${GOYO_LIB_${lib}}")
+endforeach()
+target_include_directories(goyo-core SYSTEM PRIVATE "${GOYO_OBS_DEPS_DIR}/include")
 # BUS A·B 장치 출력만 Qt Multimedia를 쓴다 (D-038, 공개 헤더에는 Qt 없음)
 find_package(Qt6 REQUIRED COMPONENTS Multimedia)
 target_link_libraries(goyo-core PRIVATE Qt6::Multimedia)

@@ -1337,19 +1337,8 @@ void MainWindow::createFromDialog(const AddInputDialog::Request &r)
 	if (!r.files.isEmpty()) {
 		for (core::Input *in : addFiles(r.files)) {
 			studio_->moveInput(in, index++);
-			if (r.interlaced) {
-				// vMix처럼 MOV · MXF는 필드를 제대로 나누고 나머지는 섞는다 (Blend)
-				OBSDataAutoRelease s = in->settings();
-				const QString file = QString::fromUtf8(obs_data_get_string(s, "local_file"));
-				if (file.endsWith(QLatin1String(".mov"), Qt::CaseInsensitive) || file.endsWith(QLatin1String(".mxf"), Qt::CaseInsensitive)) {
-					obs_data_set_bool(s, core::Input::kCameraInterlaced, true);
-					in->updateSettings(s);
-					continue;
-				}
-				core::Look look = in->look();
-				look.deinterlaceBlend = true;
-				studio_->setInputLook(in, look);
-			}
+			if (r.interlaced)
+				in->setScan("i"); // 자동으로 못 알아내는 파일을 사람이 정함
 		}
 		return;
 	}

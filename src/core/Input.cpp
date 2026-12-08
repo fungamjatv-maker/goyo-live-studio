@@ -450,13 +450,48 @@ void Input::applyDeinterlace()
 	// vMix처럼 50 이상이면 필드 하나를 화면 한 장으로 (움직임이 부드럽다), 그보다 낮으면 한 장으로 합친다
 	obs_video_info ovi = {};
 	const bool twice = obs_get_video_info(&ovi) && ovi.fps_den && double(ovi.fps_num) / ovi.fps_den > 49.0;
-	const obs_deinterlace_mode mode = look_.deinterlaceBlend ? OBS_DEINTERLACE_MODE_BLEND
-					  : obs_data_get_bool(s, kCameraInterlaced) ? (twice ? OBS_DEINTERLACE_MODE_YADIF_2X : OBS_DEINTERLACE_MODE_YADIF)
-										    : OBS_DEINTERLACE_MODE_DISABLE;
-	if (obs_source_get_deinterlace_mode(content_) != mode) {
-		obs_source_set_deinterlace_field_order(content_, OBS_DEINTERLACE_FIELD_ORDER_TOP);
-		obs_source_set_deinterlace_mode(content_, mode);
+	bool interlaced = obs_data_get_bool(s, kCameraInterlaced);
+	obs_deinterlace_field_order order = OBS_DEINTERLACE_FIELD_ORDER_TOP;
+	if (hasScan()) {
+		detected_ = scan::start(obs_data_get_string(s, "local_file"));
+		const scan::Type type = *detected_;
+		scanPending_ = type == scan::Type::Pending;
+		const std::string want = obs_data_get_string(s, kScan);
+		interlaced = want.empty() ? interlaced || scan::isInterlaced(type) : want == "i";
+		if (type == scan::Type::BottomFirst)
+			order = OBS_DEINTERLACE_FIELD_ORDER_BOTTOM;
 	}
+	// libobs의 yadif 2x는 아래 필드 먼저일 때 차례가 뒤섞인다 (deinterlace_base.effect의 load_at). linear 2x는 맞다
+	const obs_deinterlace_mode fields = order == OBS_DEINTERLACE_FIELD_ORDER_TOP ? OBS_DEINTERLACE_MODE_YADIF_2X : OBS_DEINTERLACE_MODE_LINEAR_2X;
+	const obs_deinterlace_mode mode = look_.deinterlaceBlend ? OBS_DEINTERLACE_MODE_BLEND
+					  : interlaced ? (twice ? fields : OBS_DEINTERLACE_MODE_YADIF)
+						       : OBS_DEINTERLACE_MODE_DISABLE;
+	if (obs_source_get_deinterlace_field_order(content_) != order)
+		obs_source_set_deinterlace_field_order(content_, order);
+	if (obs_source_get_deinterlace_mode(content_) != mode)
+		obs_source_set_deinterlace_mode(content_, mode);
+}
+
+std::string Input::scan() const
+{
+	OBSDataAutoRelease s = obs_source_get_settings(content_);
+	return obs_data_get_string(s, kScan);
+}
+
+void Input::setScan(const std::string &value)
+{
+	if (!hasScan())
+		return;
+	OBSDataAutoRelease s = obs_source_get_settings(content_); // 소스가 가진 값 그대로 (update를 부르지 않는다)
+	obs_data_set_string(s, kScan, value.c_str());
+	obs_data_erase(s, kCameraInterlaced); // D-087의 값은 이것으로 바뀌었다
+	applyDeinterlace();
+}
+
+void Input::tickScan()
+{
+	if (scanPending_ && *detected_ != scan::Type::Pending)
+		applyDeinterlace();
 }
 
 // ---------------------------------------------------------------- 화면 처리 (D-064)
@@ -868,6 +903,7 @@ void Input::setListFiles(const std::vector<std::string> &files)
 	if (!keep)
 		obs_data_set_string(s, "local_file", files.empty() ? "" : files.front().c_str());
 	obs_source_update(content_, s);
+	applyDeinterlace();
 }
 
 void Input::playListItem(int index)
@@ -881,6 +917,7 @@ void Input::playListItem(int index)
 	obs_data_set_int(s, "goyo_index", index);
 	obs_data_set_string(s, "local_file", files[size_t(index)].c_str());
 	obs_source_update(content_, s);
+	applyDeinterlace();
 	if (same)
 		restart();
 }
