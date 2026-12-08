@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "ui/TitleDesigner.h"
 #include "ui/AddInputDialog.h"
 
 #include "core/Devices.h"
-#include "core/TitleTemplate.h"
+#include "core/TitleDesign.h"
 #include "ui/CameraForm.h"
 #include "ui/Theme.h"
 #include "ui/VmixWidgets.h"
 
+#include <QSignalBlocker>
+#include <QScrollArea>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QColorDialog>
@@ -781,11 +784,24 @@ void AddInputDialog::addAudioInputPage()
 	});
 }
 
+// 자막: 고르고 글자를 바로 넣는다. My Titles = 직접 만든 자막 (D-075)
 void AddInputDialog::addTitlePage()
 {
+	namespace titles = core::titles;
+	struct Choice {
+		OBSData settings;
+		QString name;   // 입력 이름 (비어 있으면 글자에서 정한다)
+		std::string id; // My Titles만
+	};
+	struct State {
+		std::vector<Choice> choices;
+		std::function<void(const std::string &)> fill; // 고를 My Titles의 id
+	};
+	auto state = std::make_shared<State>();
 	auto *page = new QWidget(pages_);
+	page->setProperty("light", true); // 글자 칸을 addPage()보다 먼저 만들므로 여기서도 정한다
 	auto *l = pageLayout(page);
-	l->addWidget(headerLabel(QStringLiteral("Select a title. Click OK to enter the text."), page));
+	l->addWidget(headerLabel(QStringLiteral("Select a title and enter the text, or create your own with New Title."), page));
 	auto *grid = new QListWidget(page);
 	grid->setObjectName(QStringLiteral("InputSelectFiles"));
 	grid->setViewMode(QListView::IconMode);
@@ -794,39 +810,166 @@ void AddInputDialog::addTitlePage()
 	grid->setMovement(QListView::Static);
 	grid->setResizeMode(QListView::Adjust);
 	grid->setWordWrap(true);
-	for (const core::titles::TemplateInfo &t : core::titles::templates()) {
-		auto *item = new QListWidgetItem(checkerIcon({}), QString::fromStdString(t.name), grid);
-		item->setToolTip(QString::fromStdString(t.description));
-		item->setData(Qt::UserRole, QString::fromStdString(t.id));
-		// 자막 소스를 잠깐 만들어 실제 모양을 찍는다 (그림은 다음 프레임에 준비된다)
-		auto input = std::make_shared<std::unique_ptr<core::Input>>();
-		OBSDataAutoRelease s = core::titles::defaultSettings(t.id);
-		*input = core::Input::create(0, "title-preview", Kind::Template, s);
-		const int row = grid->row(item);
-		QTimer::singleShot(250, grid, [input, grid, row]() {
-			if (!*input)
-				return;
-			const auto px = core::picture::grab((*input)->source(), 352, 198);
-			if (!px.empty() && grid->item(row))
-				grid->item(row)->setIcon(checkerIcon(QImage(px.data(), 352, 198, 352 * 4, QImage::Format_RGBA8888)));
-			input->reset();
-		});
-	}
-	new QListWidgetItem(checkerIcon({}), QStringLiteral("Text only"), grid);
-	grid->setCurrentRow(0);
 	l->addWidget(grid, 1);
-	connect(grid, &QListWidget::itemDoubleClicked, this, [this]() { accept(); });
-	addPage(QStringLiteral("text"), QStringLiteral("Title"), page, [grid](Request &r) -> QString {
-		if (!grid->currentItem())
-			return QStringLiteral("Please select a title.");
-		const QString id = grid->currentItem()->data(Qt::UserRole).toString();
-		if (id.isEmpty()) {
-			r.kind = Kind::Title;
-			return {};
+
+	auto *tools = new QHBoxLayout();
+	const auto button = [&](const QString &text, const QString &tip) {
+		auto *b = new QPushButton(text, page);
+		b->setAutoDefault(false);
+		b->setToolTip(tip);
+		tools->addWidget(b);
+		return b;
+	};
+	auto *create = button(QStringLiteral("New Title..."), QStringLiteral("Create your own title"));
+	auto *edit = button(QStringLiteral("Edit..."), QStringLiteral("Change the design. Built-in titles are saved as a copy in My Titles"));
+	auto *erase = button(QStringLiteral("Remove"), QStringLiteral("Delete this title from My Titles"));
+	tools->addStretch(1);
+	l->addLayout(tools);
+
+	// ---- 아래: 글자 칸 | 미리보기 ----
+	auto *bottom = new QHBoxLayout();
+	auto *scroll = new QScrollArea(page);
+	scroll->setWidgetResizable(true);
+	scroll->setFixedHeight(144);
+	bottom->addWidget(scroll, 1);
+	auto *preview = new QLabel(page);
+	preview->setFixedSize(256, 144);
+	bottom->addWidget(preview);
+	l->addLayout(bottom);
+
+	const auto icon = [](const titles::Design &d) {
+		const QPixmap pm = titlePixmap(d, QSize(352, 198));
+		QIcon i;
+		i.addPixmap(pm, QIcon::Normal);
+		i.addPixmap(pm, QIcon::Selected);
+		return i;
+	};
+	const auto show = [preview](obs_data_t *s) {
+		QPixmap pm = titlePixmap(titles::designOf(s), QSize(512, 288));
+		pm.setDevicePixelRatio(2);
+		preview->setPixmap(pm);
+	};
+	// state는 맨 아래의 collect 함수가 창이 닫힐 때까지 가지고 있다 (fill 안에서 다시 잡으면 서로 물려 지워지지 않는다)
+	const auto select = [=, raw = state.get()](int row) {
+		const bool have = row >= 0 && row < int(raw->choices.size());
+		edit->setEnabled(have);
+		erase->setEnabled(have && !raw->choices[size_t(row)].id.empty());
+		auto *body = new QWidget(scroll);
+		body->setObjectName(QStringLiteral("VScrollBody"));
+		auto *form = formLayout();
+		form->setContentsMargins(0, 0, 8, 0);
+		auto *v = new QVBoxLayout(body);
+		v->setContentsMargins(0, 0, 0, 0);
+		v->addLayout(form);
+		v->addStretch(1);
+		if (have) {
+			const OBSData s = raw->choices[size_t(row)].settings;
+			const bool custom = titles::isCustom(s);
+			for (const titles::Field &f : titles::fieldsOf(s)) {
+				QWidget *w = titleFieldEdit(
+					custom, QString::fromStdString(titles::fieldText(s, f.key)),
+					[s, show, key = f.key](const QString &t) {
+						titles::setFieldText(s, key, t.toStdString());
+						show(s);
+					},
+					body);
+				if (auto *line = qobject_cast<QLineEdit *>(w))
+					line->selectAll();
+				else if (auto *area = qobject_cast<QPlainTextEdit *>(w))
+					area->selectAll(); // 치면 예시 글자가 바로 바뀐다
+				form->addRow(QString::fromStdString(f.label), w);
+			}
+			show(s);
 		}
+		scroll->setWidget(body); // 앞의 칸은 여기서 지워진다
+	};
+	state->fill = [=, raw = state.get()](const std::string &want) {
+		const QSignalBlocker block(grid);
+		grid->clear();
+		raw->choices.clear();
+		int row = 0;
+		const auto add = [&](obs_data_t *s, const QString &label, const QString &tip, const QString &name, const std::string &id) {
+			auto *item = new QListWidgetItem(icon(titles::designOf(s)), label, grid);
+			item->setToolTip(tip);
+			if (!want.empty() && id == want)
+				row = int(raw->choices.size());
+			raw->choices.push_back({s, name, id});
+		};
+		{
+			OBSDataAutoRelease s = titles::designSettings(titles::plainText("Enter your text here"));
+			add(s, QStringLiteral("Text only"), QStringLiteral("Type any text. Press Return for a new line"), {}, {});
+		}
+		for (const titles::TemplateInfo &t : titles::templates()) {
+			OBSDataAutoRelease s = titles::defaultSettings(t.id);
+			add(s, QString::fromStdString(t.name), QString::fromStdString(t.description), {}, {});
+		}
+		for (const titles::UserTitle &t : titles::userTitles()) {
+			OBSDataAutoRelease s = titles::designSettings(t.design);
+			const QString name = QString::fromStdString(t.design.name);
+			add(s, name, QStringLiteral("My Titles"), name, t.id);
+		}
+		grid->setCurrentRow(row);
+		grid->scrollToItem(grid->item(row));
+		select(row);
+	};
+	connect(grid, &QListWidget::currentRowChanged, page, select);
+	connect(grid, &QListWidget::itemDoubleClicked, this, [this]() { accept(); });
+
+	const auto design = [this, state](const titles::Design &from, const std::string &id) {
+		TitleDesigner dlg(from, TitleDesigner::Mode::Library, this);
+		if (dlg.exec() != QDialog::Accepted)
+			return;
+		const std::string saved = titles::saveUserTitle(id, dlg.design());
+		if (saved.empty())
+			QMessageBox::warning(this, windowTitle(), QStringLiteral("Unable to save the title."));
+		else
+			state->fill(saved);
+	};
+	connect(create, &QPushButton::clicked, page, [design]() {
+		titles::Design d = titles::plainText("Text");
+		d.name = "My Title";
+		design(d, {});
+	});
+	connect(edit, &QPushButton::clicked, page, [state, grid, design]() {
+		const int row = grid->currentRow();
+		if (row < 0)
+			return;
+		const Choice c = state->choices[size_t(row)];
+		titles::Design d = titles::designOf(c.settings);
+		if (c.id.empty())
+			d.name += " Copy";
+		design(d, c.id);
+	});
+	connect(erase, &QPushButton::clicked, page, [this, state, grid]() {
+		const int row = grid->currentRow();
+		if (row < 0 || state->choices[size_t(row)].id.empty())
+			return;
+		const Choice c = state->choices[size_t(row)];
+		if (QMessageBox::question(this, windowTitle(),
+					  QStringLiteral("Remove %1 from My Titles?\nTitles already added as inputs are not changed.").arg(c.name)) !=
+		    QMessageBox::Yes)
+			return;
+		if (!titles::removeUserTitle(c.id))
+			QMessageBox::warning(this, windowTitle(), QStringLiteral("Unable to remove the title."));
+		state->fill({});
+	});
+	state->fill({});
+	addPage(QStringLiteral("text"), QStringLiteral("Title"), page, [grid, state](Request &r) -> QString {
+		const int row = grid->currentRow();
+		if (row < 0)
+			return QStringLiteral("Please select a title.");
+		const Choice &c = state->choices[size_t(row)];
 		r.kind = Kind::Template;
-		OBSDataAutoRelease s = core::titles::defaultSettings(id.toStdString());
-		r.settings = s.Get();
+		r.settings = c.settings;
+		r.ready = true;
+		r.name = c.name;
+		if (row == 0) { // Text only: 첫 줄을 입력 이름으로
+			const std::vector<titles::Field> fields = titles::fieldsOf(c.settings);
+			const QString text = fields.empty() ? QString() : QString::fromStdString(titles::fieldText(c.settings, fields[0].key)).trimmed();
+			if (text.isEmpty())
+				return QStringLiteral("Please enter the text.");
+			r.name = text.section(QLatin1Char('\n'), 0, 0).left(24);
+		}
 		return {};
 	});
 }

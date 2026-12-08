@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // 자막 템플릿 편집 창 (8단계, D-030). vMix 타이틀 편집기처럼:
-// - 왼쪽: 템플릿 목록 (바꾸면 같은 이름의 필드 글자는 그대로 옮김)
+// - 왼쪽: 템플릿 목록과 My Titles (바꾸면 같은 이름의 필드 글자는 그대로 옮김)
+// - Edit Design: 지금 자막을 Title Designer로 고친다 (D-075)
 // - 오른쪽 위: 실시간 미리보기 (이 입력을 그대로 그림), 아래: 필드 글자와 색
 // - 고치는 대로 바로 입력에 반영 (프로그램·오버레이에 올라가 있으면 방송에도 바로 바뀜), 취소하면 원래대로
 #pragma once
@@ -10,8 +11,9 @@
 #include <QDialog>
 #include <QList>
 
+#include <vector>
+
 class QFormLayout;
-class QLineEdit;
 class QListWidget;
 class QPushButton;
 
@@ -35,7 +37,9 @@ public:
 	void reject() override;
 
 private:
-	void selectTemplate(const QString &id);
+	void addChoice(const QString &text, obs_data_t *settings);
+	void selectChoice(int row);
+	void editDesign();
 	void buildFields();
 	void apply();
 	void pickColor(const char *key, QPushButton *button);
@@ -48,7 +52,9 @@ private:
 	QListWidget *list_ = nullptr;
 	DisplayWidget *preview_ = nullptr;
 	QFormLayout *fieldsForm_ = nullptr;
-	QList<QLineEdit *> fieldEdits_;
+	QList<QWidget *> fieldEdits_;
+	QWidget *colorsBox_ = nullptr;
+	std::vector<OBSData> choices_; // 목록 순서
 	QPushButton *accent_ = nullptr;
 	QPushButton *bar_ = nullptr;
 	QPushButton *accentText_ = nullptr;

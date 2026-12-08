@@ -3,9 +3,10 @@
 
 #include "core/Input.h"
 #include "core/Studio.h"
-#include "core/TitleTemplate.h"
+#include "core/TitleDesign.h"
 #include "ui/DisplayWidget.h"
 #include "ui/Theme.h"
+#include "ui/TitleDesigner.h"
 
 #include <QColorDialog>
 #include <QDialogButtonBox>
@@ -56,13 +57,25 @@ TitleEditor::TitleEditor(core::Studio &studio, core::Input *input, QWidget *pare
 	list_ = new QListWidget(this);
 	list_->setObjectName(QStringLiteral("TitleList"));
 	list_->setFixedWidth(230);
+	const QString current = QString::fromUtf8(obs_data_get_string(working_, "template"));
+	int row = 0;
+	if (titles::isCustom(working_))
+		addChoice(QStringLiteral("Current Design"), original_); // 직접 만든 자막: 다른 것을 골라 보다 돌아올 수 있게
 	for (const titles::TemplateInfo &t : titles::templates()) {
-		auto *item = new QListWidgetItem(QStringLiteral("%1\n%2").arg(QString::fromStdString(t.name),
-									     QString::fromStdString(t.description)),
-						 list_);
-		item->setData(Qt::UserRole, QString::fromStdString(t.id));
-		item->setSizeHint(QSize(220, 52));
+		if (current == QString::fromStdString(t.id))
+			row = list_->count();
+		OBSDataAutoRelease s = titles::defaultSettings(t.id);
+		addChoice(QStringLiteral("%1\n%2").arg(QString::fromStdString(t.name), QString::fromStdString(t.description)), s);
 	}
+	{
+		OBSDataAutoRelease s = titles::designSettings(titles::plainText("Text"));
+		addChoice(QStringLiteral("Text only\nText without a background"), s);
+	}
+	for (const titles::UserTitle &t : titles::userTitles()) {
+		OBSDataAutoRelease s = titles::designSettings(t.design);
+		addChoice(QStringLiteral("%1\nMy Titles").arg(QString::fromStdString(t.design.name)), s);
+	}
+	list_->setCurrentRow(row);
 	left->addWidget(list_, 1);
 	root->addLayout(left);
 
@@ -80,6 +93,7 @@ TitleEditor::TitleEditor(core::Studio &studio, core::Input *input, QWidget *pare
 	right->addWidget(fieldsBox);
 
 	auto *colorsBox = new QGroupBox(QStringLiteral("Colour"), this);
+	colorsBox_ = colorsBox;
 	auto *colors = new QHBoxLayout(colorsBox);
 	auto swatch = [this, colorsBox, colors](const QString &label, const char *key) {
 		auto *b = new QPushButton(label, colorsBox);
@@ -96,6 +110,10 @@ TitleEditor::TitleEditor(core::Studio &studio, core::Input *input, QWidget *pare
 	right->addWidget(colorsBox);
 
 	auto *buttons = new QDialogButtonBox(this);
+	QPushButton *design = buttons->addButton(QStringLiteral("Edit Design..."), QDialogButtonBox::ActionRole);
+	design->setAutoDefault(false);
+	design->setToolTip(QStringLiteral("Move, add and change text, rectangles and images"));
+	connect(design, &QPushButton::clicked, this, &TitleEditor::editDesign);
 	buttons->addButton(QStringLiteral("OK"), QDialogButtonBox::AcceptRole);
 	buttons->addButton(QStringLiteral("Cancel"), QDialogButtonBox::RejectRole);
 	connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
@@ -104,17 +122,7 @@ TitleEditor::TitleEditor(core::Studio &studio, core::Input *input, QWidget *pare
 	right->addWidget(buttons);
 	root->addLayout(right, 1);
 
-	// 지금 템플릿 선택
-	const QString current = QString::fromUtf8(obs_data_get_string(working_, "template"));
-	for (int i = 0; i < list_->count(); ++i)
-		if (list_->item(i)->data(Qt::UserRole).toString() == current)
-			list_->setCurrentRow(i);
-	if (list_->currentRow() < 0)
-		list_->setCurrentRow(0);
-	connect(list_, &QListWidget::currentRowChanged, this, [this](int row) {
-		if (row >= 0)
-			selectTemplate(list_->item(row)->data(Qt::UserRole).toString());
-	});
+	connect(list_, &QListWidget::currentRowChanged, this, &TitleEditor::selectChoice);
 	buildFields();
 }
 
@@ -123,21 +131,40 @@ TitleEditor::~TitleEditor()
 	preview_->monitor().setInput(nullptr);
 }
 
-void TitleEditor::selectTemplate(const QString &id)
+void TitleEditor::addChoice(const QString &text, obs_data_t *settings)
 {
-	if (id == QString::fromUtf8(obs_data_get_string(working_, "template")))
+	auto *item = new QListWidgetItem(text, list_);
+	item->setSizeHint(QSize(220, 52));
+	choices_.emplace_back(settings);
+}
+
+void TitleEditor::selectChoice(int row)
+{
+	if (row < 0)
 		return;
-	// 새 템플릿 기본값에서 시작하고, 같은 키의 글자는 옮긴다 (색은 템플릿 기본색)
-	OBSDataAutoRelease next = titles::defaultSettings(id.toStdString());
-	if (const titles::TemplateInfo *info = titles::find(id.toStdString())) {
-		for (const titles::Field &f : info->fields) {
-			const std::string old = titles::fieldText(working_, f.key);
-			if (obs_data_has_user_value(working_, ("f_" + f.key).c_str()))
-				titles::setFieldText(next, f.key, old);
-		}
-	}
+	// 고른 것의 처음 설정에서 시작한다. 기본 템플릿끼리는 같은 키의 글자를 옮긴다 (직접 만든 자막의 키는 디자인마다 뜻이 다르다)
+	OBSDataAutoRelease next = obs_data_create();
+	obs_data_apply(next, choices_[size_t(row)]);
+	const bool custom = titles::isCustom(next);
+	for (const titles::Field &f : titles::fieldsOf(next))
+		if (!custom && !titles::isCustom(working_) && obs_data_has_user_value(working_, ("f_" + f.key).c_str()))
+			titles::setFieldText(next, f.key, titles::fieldText(working_, f.key));
 	working_ = obs_data_create();
 	obs_data_apply(working_, next);
+	buildFields();
+	apply();
+}
+
+void TitleEditor::editDesign()
+{
+	TitleDesigner dlg(titles::designOf(working_), TitleDesigner::Mode::Input, this);
+	if (dlg.exec() != QDialog::Accepted)
+		return;
+	working_ = titles::designSettings(dlg.design());
+	{
+		const QSignalBlocker block(list_); // 이제 목록의 어느 것과도 다르다
+		list_->setCurrentRow(-1);
+	}
 	buildFields();
 	apply();
 }
@@ -148,19 +175,20 @@ void TitleEditor::buildFields()
 	while (fieldsForm_->rowCount() > 0)
 		fieldsForm_->removeRow(0);
 	fieldEdits_.clear();
-	const titles::TemplateInfo *info = titles::find(obs_data_get_string(working_, "template"));
-	if (!info)
-		info = &titles::templates().front();
-	for (const titles::Field &f : info->fields) {
-		auto *edit = new QLineEdit(QString::fromStdString(titles::fieldText(working_, f.key)));
-		edit->setPlaceholderText(QString::fromStdString(f.defaultText));
-		const std::string key = f.key;
-		connect(edit, &QLineEdit::textChanged, this, [this, key](const QString &text) {
-			if (building_)
-				return;
-			titles::setFieldText(working_, key, text.toStdString());
-			apply();
-		});
+	const bool custom = titles::isCustom(working_);
+	colorsBox_->setVisible(!custom); // 직접 만든 자막의 색은 Edit Design에서
+	for (const titles::Field &f : titles::fieldsOf(working_)) {
+		QWidget *edit = titleFieldEdit(
+			custom, QString::fromStdString(titles::fieldText(working_, f.key)),
+			[this, key = f.key](const QString &text) {
+				if (building_)
+					return;
+				titles::setFieldText(working_, key, text.toStdString());
+				apply();
+			},
+			this);
+		if (auto *line = qobject_cast<QLineEdit *>(edit))
+			line->setPlaceholderText(QString::fromStdString(f.defaultText));
 		fieldsForm_->addRow(QString::fromStdString(f.label), edit);
 		fieldEdits_ << edit;
 	}

@@ -36,6 +36,7 @@
 #include "ui/PropertiesDialog.h"
 #include "ui/MacroWindow.h"
 #include "ui/PlaylistWindow.h"
+#include "ui/TitleDesigner.h"
 #include "ui/TitleEditor.h"
 #include "ui/TopBar.h"
 #include "ui/TransitionPanel.h"
@@ -1338,7 +1339,10 @@ void MainWindow::createFromDialog(const AddInputDialog::Request &r)
 	studio_->moveInput(in, index);
 	if (!studio_->switcher().preview())
 		studio_->switcher().setPreview(in);
-	finishNewInput(in);
+	if (r.ready)
+		setModified(true);
+	else
+		finishNewInput(in);
 }
 
 bool MainWindow::finishNewInput(core::Input *in)
@@ -1520,15 +1524,30 @@ void MainWindow::fillAddMenu()
 			sub->addAction(QStringLiteral("No recent files"))->setEnabled(false);
 	}
 	QMenu *titles = m->addMenu(QStringLiteral("Title"));
-	for (const core::titles::TemplateInfo &t : core::titles::templates())
-		titles->addAction(QString::fromStdString(t.name), this, [this, id = t.id]() {
+	const auto addTitle = [this, titles](const std::string &name, obs_data_t *settings) {
+		titles->addAction(QString::fromStdString(name), this, [this, s = OBSData(settings)]() {
 			Request r;
 			r.kind = Kind::Template;
-			OBSDataAutoRelease s = core::titles::defaultSettings(id);
-			r.settings = s.Get();
+			r.settings = s;
 			r.number = studio_->nextInputNumber();
 			createFromDialog(r);
 		});
+	};
+	{
+		OBSDataAutoRelease s = core::titles::designSettings(core::titles::plainText("Text"));
+		addTitle("Text only", s);
+	}
+	for (const core::titles::TemplateInfo &t : core::titles::templates()) {
+		OBSDataAutoRelease s = core::titles::defaultSettings(t.id);
+		addTitle(t.name, s);
+	}
+	if (const auto mine = core::titles::userTitles(); !mine.empty()) {
+		titles->addSeparator();
+		for (const core::titles::UserTitle &t : mine) {
+			OBSDataAutoRelease s = core::titles::designSettings(t.design);
+			addTitle(t.design.name, s);
+		}
+	}
 	m->addSeparator();
 	m->addAction(QStringLiteral("Output"), this, [add]() {
 		add(Kind::Virtual, QStringLiteral("Output"), [](obs_data_t *s) { obs_data_set_string(s, "mode", "output"); });
@@ -1587,6 +1606,11 @@ void MainWindow::showForTest(const QString &what)
 		openStreamStatus();
 	} else if (p[0] == QLatin1String("delay")) {
 		QTimer::singleShot(0, this, &MainWindow::editAudioSync);
+	} else if (p[0] == QLatin1String("designer")) { // designer[:템플릿]
+		QTimer::singleShot(0, this, [this, id = p.value(1).toStdString()]() {
+			OBSDataAutoRelease s = core::titles::defaultSettings(id);
+			TitleDesigner(id.empty() ? core::titles::plainText("Text") : core::titles::designOf(s), TitleDesigner::Mode::Library, this).exec();
+		});
 	} else if (p[0] == QLatin1String("title")) {
 		QTimer::singleShot(0, this, [this]() { addInput(int(core::Input::Kind::Template)); });
 	} else if (p[0] == QLatin1String("input")) {
@@ -2233,8 +2257,11 @@ void MainWindow::openTitleEditorForTest(int seconds)
 	// 첫 필드 글자를 바꿔 실시간 반영을 확인 (프로그램 오버레이에도 바로 나와야 함)
 	QTimer::singleShot(1000, editor, [editor]() {
 		const auto edits = editor->findChildren<QLineEdit *>();
+		const auto areas = editor->findChildren<QPlainTextEdit *>(); // 직접 만든 자막은 여러 줄 칸
 		if (!edits.isEmpty())
 			edits.front()->setText(QStringLiteral("실시간으로 바뀐 글자"));
+		else if (!areas.isEmpty())
+			areas.front()->setPlainText(QStringLiteral("실시간으로\n바뀐 글자"));
 		blog(LOG_INFO, "[test] 자막 글자 변경");
 	});
 	// 템플릿 바꾸기 (장면 다시 만들기) → 스코어

@@ -11,6 +11,8 @@
 #include "ui/Theme.h"
 #include "ui/VmixWidgets.h"
 
+#include <graphics/srgb.h>
+#include <algorithm>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
@@ -338,21 +340,44 @@ void StatisticsDialog::refresh()
 
 // ---------------------------------------------------------------- Snapshot
 
+// libobs 화면의 점은 선형 공간에서 알파를 곱한 값이다. Qt의 Premultiplied 형식으로 읽으면 반투명한 곳의 색이 넘쳐 틀어지므로 직접 계산한다
+namespace {
+float linear(uint8_t c)
+{
+	return gs_srgb_nonlinear_to_linear(float(c) / 255.0f);
+}
+
+uint8_t encoded(float v)
+{
+	return uint8_t(gs_srgb_linear_to_nonlinear(std::clamp(v, 0.0f, 1.0f)) * 255.0f + 0.5f);
+}
+} // namespace
+
 QImage grabOutput()
 {
 	obs_video_info ovi = {};
 	if (!obs_get_video_info(&ovi))
 		return {};
 	const int w = int(ovi.base_width), h = int(ovi.base_height);
-	QImage out(w, h, QImage::Format_ARGB32_Premultiplied);
+	QImage out(w, h, QImage::Format_RGBX8888);
 	out.fill(Qt::black);
-	QPainter p(&out);
 	// 채널을 아래에서 위로 겹친다 (0 = 프로그램, 1~8 = 오버레이)
 	for (uint32_t ch = 0; ch <= core::Overlays::kCount; ++ch) {
-		OBSSourceAutoRelease s = obs_get_output_source(ch);
-		const auto px = s ? core::picture::grab(s, uint32_t(w), uint32_t(h)) : std::vector<uint8_t>();
-		if (!px.empty())
-			p.drawImage(0, 0, QImage(px.data(), w, h, w * 4, QImage::Format_RGBA8888_Premultiplied));
+		OBSSourceAutoRelease src = obs_get_output_source(ch);
+		const auto px = src ? core::picture::grab(src, uint32_t(w), uint32_t(h)) : std::vector<uint8_t>();
+		if (px.empty())
+			continue;
+		const uint8_t *from = px.data();
+		for (int y = 0; y < h; ++y) {
+			uint8_t *to = out.scanLine(y);
+			for (int x = 0; x < w; ++x, from += 4, to += 4) {
+				if (from[3] == 0)
+					continue;
+				const float rest = 1.0f - float(from[3]) / 255.0f;
+				for (int c = 0; c < 3; ++c)
+					to[c] = from[3] == 255 ? from[c] : encoded(linear(from[c]) + linear(to[c]) * rest);
+			}
+		}
 	}
 	return out;
 }
@@ -361,8 +386,12 @@ QImage grabInput(core::Input *input)
 {
 	obs_source_t *s = input ? input->source() : nullptr;
 	const int w = s ? int(obs_source_get_width(s)) : 0, h = s ? int(obs_source_get_height(s)) : 0;
-	const auto px = w && h ? core::picture::grab(s, uint32_t(w), uint32_t(h)) : std::vector<uint8_t>();
-	return px.empty() ? QImage() : QImage(px.data(), w, h, w * 4, QImage::Format_RGBA8888_Premultiplied).copy();
+	auto px = w && h ? core::picture::grab(s, uint32_t(w), uint32_t(h)) : std::vector<uint8_t>();
+	for (size_t i = 0; i < px.size(); i += 4)
+		if (px[i + 3] != 0 && px[i + 3] != 255)
+			for (size_t c = 0; c < 3; ++c)
+				px[i + c] = encoded(linear(px[i + c]) * 255.0f / float(px[i + 3]));
+	return px.empty() ? QImage() : QImage(px.data(), w, h, w * 4, QImage::Format_RGBA8888).copy();
 }
 
 void saveSnapshot(const QImage &image, const QString &name, QWidget *parent)

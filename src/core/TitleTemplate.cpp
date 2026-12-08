@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/TitleTemplate.h"
 
+#include "core/TitleDesign.h"
+
 #include <obs.hpp>
 #include <graphics/vec4.h>
 
 #include <map>
+#include <memory>
 #include <mutex>
 
 namespace goyo::core::titles {
@@ -204,6 +207,9 @@ struct Title {
 	uint32_t width = 1920, height = 1080;
 	// 바꿀 수 있는 하위 소스 (템플릿이 같을 때 제자리 갱신용)
 	std::vector<std::pair<const Element *, OBSSource>> parts;
+	// 직접 만든 디자인 (D-075). 처음 쓸 때 만든다. custom이면 이 그림을 그리고, 첫 그림이 될 때까지는 앞의 장면을 그린다
+	std::unique_ptr<DesignLayer> layer;
+	bool custom = false;
 };
 
 obs_data_t *textSettings(const Element &e, obs_data_t *settings, float scale)
@@ -299,6 +305,23 @@ void rebuild(Title *t, obs_data_t *settings, const TemplateDef &def)
 void titleUpdate(void *data, obs_data_t *settings)
 {
 	auto *t = static_cast<Title *>(data);
+	if (isCustom(settings)) {
+		uint32_t w, h;
+		canvas(w, h);
+		std::lock_guard lock(t->mutex);
+		const bool first = !t->layer && !t->scene; // 입력을 만드는 중 (렌더 스레드가 아님)
+		if (!t->layer)
+			t->layer = std::make_unique<DesignLayer>();
+		t->layer->set(designOf(settings), QSize(int(w), int(h)), first);
+		t->custom = true;
+		t->width = w;
+		t->height = h;
+		return;
+	}
+	{
+		std::lock_guard lock(t->mutex);
+		t->custom = false;
+	}
 	std::string id = obs_data_get_string(settings, "template");
 	const TemplateDef *def = findDef(id);
 	if (!def)
@@ -358,6 +381,8 @@ void titleRender(void *data, gs_effect_t *)
 	OBSScene scene;
 	{
 		std::lock_guard lock(t->mutex);
+		if (t->custom && t->layer && t->layer->draw())
+			return;
 		scene = t->scene;
 	}
 	if (scene)
@@ -387,6 +412,47 @@ uint32_t titleHeight(void *data)
 }
 
 } // namespace
+
+Design designOf(obs_data_t *settings)
+{
+	Design d;
+	if (isCustom(settings)) {
+		if (!fromJson(obs_data_get_string(settings, "design"), d))
+			d = plainText({});
+		for (Object &o : d.objects)
+			if (o.type == Object::Type::Text && obs_data_has_user_value(settings, ("f_" + o.key).c_str()))
+				o.text = fieldText(settings, o.key);
+		return d;
+	}
+	const TemplateDef *def = findDef(obs_data_get_string(settings, "template"));
+	if (!def)
+		def = &defs().front();
+	d.name = def->info.name;
+	int boxes = 0;
+	for (const Element &e : def->elements) {
+		Object o;
+		o.x = e.x, o.y = e.y, o.w = e.w, o.h = e.h;
+		o.color = colorFor(e, settings);
+		if (e.text) {
+			o.key = e.field; // 같은 글자 칸 이름을 쓰면 디자인을 바꿔도 글자가 남는다
+			o.name = e.field;
+			for (const Field &f : def->info.fields)
+				if (f.key == e.field)
+					o.name = f.label;
+			o.text = fieldText(settings, e.field);
+			o.size = e.fontSize;
+			o.bold = e.bold;
+			o.align = e.align == Align::Center ? Object::Align::Center : e.align == Align::Right ? Object::Align::Right : Object::Align::Left;
+		} else {
+			o.type = Object::Type::Box;
+			o.key = d.newKey();
+			o.name = "Rectangle " + std::to_string(++boxes);
+			o.slant = int(e.skew);
+		}
+		d.objects.push_back(std::move(o));
+	}
+	return d;
+}
 
 const std::vector<TemplateInfo> &templates()
 {

@@ -956,3 +956,17 @@
   Tally Lights·Scripting 쪽 없음, MIDI·단축키 템플릿 없음, Statistics 열이 적음, MultiCorder의 입력별 소리·입력별 폴더·WAV 녹음 없음,
   Automatically Mix Audio는 새 입력에만 적용, Audio Gap Handling·Voice Shortcuts·Meters Pre-Fader 기본값 없음,
   Fade To Black includes Audio를 꺼도 화면을 따라가는 입력은 조용해짐.
+
+## D-075 자막 직접 입력 · Title Designer (2026-12-08)
+- Input Select의 Title: 고른 자막의 글자를 그 자리에서 넣는다 (아래에 글자 칸과 미리보기). OK를 누르면 편집 창 없이 바로 입력이 된다.
+  "Text only"는 여러 줄 글자를 바로 치는 자막이고, 첫 줄이 입력 이름이 된다 (전에는 `title` 종류 + OBS 글자 설정 창. 옛 프로젝트의 `title`은 그대로 열린다).
+- Title Designer (vMix GT Designer에 해당): 글자 · 사각형 · 그림을 마우스로 놓아 만든다. New Title로 처음부터, Edit로 기본 템플릿을 복사해서 시작한다.
+  My Titles = `<설정 폴더>/titles/<id>.json`. 자막 편집 창의 Edit Design은 그 입력의 디자인만 고친다.
+- 디자인은 새 입력 종류가 아니라 `template` 입력의 설정이다 (template = "custom", design = JSON, f_<키> = 글자). 프로젝트 파일에 디자인이 들어 있으므로
+  My Titles에서 지우거나 다른 컴퓨터로 옮겨도 열린다. 단 그림은 파일 경로만 저장한다.
+- 그리기: 기본 템플릿은 하위 소스로 장면을 만들지만, 직접 만든 디자인은 QPainter로 한 장을 그려 텍스처로 올린다 (`titles::paint` 하나로 디자인 창·목록·방송).
+  OBS 글자 소스는 여러 줄 가운데 정렬이 안 되기 때문이다. 그림은 작업 스레드에서 만들어 렌더 스레드가 기다리지 않는다.
+- 고친 버그: Snapshot이 반투명한 곳의 색을 틀리게 저장했다 (선형 공간에서 곱한 알파를 Qt 형식으로 읽음). 방송·녹화 색은 원래 맞았다.
+- 확인: 오버레이로 올린 자막의 녹화 색이 계산과 같음(105, 115, 225), 편집 창에서 글자·템플릿 바꾸기와 취소, 남은 메모리 0.
+  디자인 창의 끌기·크기·가운데 붙기·화살표·되돌리기·저장은 창만 띄운 시험 프로그램으로 확인.
+- 없는 것: 나타나기·사라지기 애니메이션, 흐르는 글자(Ticker), 카운트다운, Title Presets, vMix .gtzip 파일 열기.

@@ -33,6 +33,7 @@ public:
 		QString name;      // 비어 있으면 종류별 기본 이름
 		bool interlaced = false; // 영상: 줄무늬 제거를 켠다
 		int number = 1;    // 넣을 번호 (1부터)
+		bool ready = false; // 자막: 글자를 이미 넣었으므로 편집 창을 열지 않는다
 	};
 
 	// nextNumber: 새 입력이 받을 번호 (= 지금 입력 수 + 1)
