@@ -697,8 +697,7 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 		mixer->addWidget(buses_[i]);
 	}
 	auto *audioGear = squareButton(QString(), QStringLiteral("gear"), "stripTool", QStringLiteral("Audio Settings"), buses_[0]);
-	connect(audioGear, &QToolButton::clicked, this,
-		[this, audioGear]() { emit audioSettingsRequested(audioGear->mapToGlobal(QPoint(0, audioGear->height()))); });
+	connect(audioGear, &QToolButton::clicked, this, [this]() { emit busAudioRequested(0); });
 	buses_[0]->addColumnButton(audioGear);
 	buses_[0]->addColumnSpacing(10);
 	auto *info = squareButton(QStringLiteral("i"), QString(), "stripTool", QStringLiteral("Audio Status"), buses_[0]);
@@ -726,11 +725,15 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	for (int bus = 1; bus <= 2; ++bus) {
 		auto *b = squareButton(QString(), QStringLiteral("speaker"), "stripTool", QString(), buses_[bus]);
 		b->setObjectName(QStringLiteral("BusDevice"));
-		b->setFixedWidth(kBusStripWidth - 10);
+		b->setFixedWidth(kBusStripWidth - 40);
 		b->setPopupMode(QToolButton::InstantPopup);
 		auto *menu = new QMenu(b);
 		connect(menu, &QMenu::aboutToShow, this, [this, menu, bus]() { fillBusDeviceMenu(menu, bus); });
 		b->setMenu(menu);
+		// 설정 톱니 (D-072) + 장치 버튼
+		auto *gear = squareButton(QString(), QStringLiteral("gear"), "stripTool", QStringLiteral("Audio Settings"), buses_[bus]);
+		connect(gear, &QToolButton::clicked, this, [this, bus]() { emit busAudioRequested(bus); });
+		buses_[bus]->addBottomWidget(gear);
 		buses_[bus]->addBottomWidget(b);
 		busDevices_[bus - 1] = b;
 		updateBusDeviceButton(bus);

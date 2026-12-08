@@ -684,23 +684,29 @@ QPushButton#StreamStartAll:disabled { background: #233a28; color: #6a8a70; }
 QTableWidget#StreamStatus { background: #141414; border: 1px solid #2c2c2c; }
 QTableWidget#StreamStatus::item { padding: 4px 6px; border-bottom: 1px solid #262626; }
 
-/* ---------- 입력 오디오 설정 창 (D-055) ---------- */
-QListWidget#AudioTabs { background: #141414; border: none; border-right: 1px solid #2c2c2c; padding-top: 6px; font-size: 13px; }
-QListWidget#AudioTabs::item { padding: 7px 14px; color: #bdbdbd; }
-QListWidget#AudioTabs::item:selected { background: #1e9c3b; color: #ffffff; font-weight: 700; }
-QWidget#AudioMeters { border-right: 1px solid #2c2c2c; }
-QLabel#MeterHead { font-size: 11px; font-weight: 800; border-radius: 3px; color: #ffffff; }
-QLabel#MeterHead[kind="pre"] { background: #20406e; }
-QLabel#MeterHead[kind="post"] { background: #1d5c2c; }
-QLabel#MeterNum { font-size: 10px; color: #dddddd; background: #0b0b0b; border-radius: 2px; padding: 2px 0; }
-QLabel#AudioField { font-size: 12px; font-weight: 700; color: #cfcfcf; }
-QLabel#AudioFormat { background: #111111; border: 1px solid #333333; border-radius: 4px; padding: 5px 9px; color: #9a9a9a; }
-QLabel#AudioValue { font-size: 13px; font-weight: 700; color: #ff4540; }
-QLabel#AudioSmall { font-size: 11px; color: #bbbbbb; }
-QLabel#AudioHint { font-size: 11px; color: #8f8f8f; }
-QLabel#AudioTag { background: #000000; font-size: 12px; font-weight: 800; border-radius: 2px; padding: 0 8px; }
-QWidget#AudioFoot { border-top: 1px solid #2c2c2c; }
-QPushButton#AudioClose { padding: 5px 26px; }
+/* ---------- 오디오 설정 창 (D-055, D-072) ---------- */
+QDialog#AudioSettings { background: #1e2326; }
+QListWidget#AudioTabs { background: #0a0f12; border: none; font-size: 12px; outline: none; }
+QListWidget#AudioTabs::item { padding: 0 8px; height: 30px; color: #ffffff; border: none; }
+QListWidget#AudioTabs::item:selected { background: #006400; color: #ffffff; }
+QLabel#MeterHead { font-size: 11px; font-weight: 800; color: #ffffff; background: #00008b; }
+QLabel#MeterNum { font-size: 11px; font-weight: 700; color: #ffffff; background: #0a0f12; }
+QLabel#AudioField { font-size: 12px; font-weight: 700; color: #ffffff; }
+QLabel#AudioFormat { background: #000000; border: 1px solid #5a6268; padding: 2px 4px; color: #ffffff; font-size: 12px; }
+QLabel#AudioValue { font-size: 12px; color: #ffffff; }
+QLabel#AudioSmall { font-size: 12px; color: #ffffff; }
+QLabel#AudioHint { font-size: 11px; color: #9aa2a8; }
+QLabel#AudioTag { background: #000000; font-size: 12px; font-weight: 800; padding: 0 8px; }
+QSlider#AudioSlider { background: transparent; }
+QSlider#AudioSlider::groove:horizontal { height: 3px; background: #454d55; border: none; }
+QSlider#AudioSlider::groove:vertical { width: 3px; background: #454d55; border: none; }
+QSlider#AudioSlider::sub-page, QSlider#AudioSlider::add-page { background: transparent; }
+QSlider#AudioSlider::handle:horizontal { width: 8px; height: 18px; margin: -9px 0; border: 1px solid #ffffff; border-radius: 0; background: #2a3038; }
+QSlider#AudioSlider::handle:vertical { height: 8px; width: 18px; margin: 0 -9px; border: 1px solid #ffffff; border-radius: 0; background: #2a3038; }
+QSlider#AudioSlider::handle:hover { background: #5a6570; }
+QWidget#AudioFoot { background: #0a0f12; }
+QPushButton#AudioClose { padding: 5px 26px; background: #2a3038; border: 1px solid #454d55; font-weight: 700; }
+QPushButton#AudioClose:hover { background: #3a424c; }
 QToolButton#AudioHp { border: none; background: transparent; }
 QDialog#AudioSettings QCheckBox, QDialog#Slideshow QCheckBox { spacing: 7px; }
 QDialog#AudioSettings QCheckBox::indicator, QDialog#Slideshow QCheckBox::indicator { width: 13px; height: 13px; border: 1px solid #6a6a6a; border-radius: 3px; background: #141414; }

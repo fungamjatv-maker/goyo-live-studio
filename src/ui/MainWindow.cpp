@@ -420,12 +420,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(mixer_, &AudioMixerPanel::inputAudioRequested, this, &MainWindow::editInputAudio);
 	connect(mixer_, &AudioMixerPanel::detachRequested, this, [this](bool on) { setMixerDetached(on); });
 	connect(inputs_, &InputPanel::detachRequested, this, [this](bool on) { setInputsDetached(on); });
-	connect(mixer_, &AudioMixerPanel::audioSettingsRequested, this, [this](const QPoint &pos) {
-		QMenu menu(this);
-		mixer_->fillHeadphonesMenu(menu.addMenu(QStringLiteral("Headphones Device")));
-		menu.addAction(QStringLiteral("Audio Delay"), this, &MainWindow::editAudioSync);
-		menu.exec(pos);
-	});
+	connect(mixer_, &AudioMixerPanel::busAudioRequested, this, &MainWindow::editBusAudio);
 	connect(toolbar, &BottomToolbar::addInputDialogRequested, this, &MainWindow::openAddInput);
 	addMenu_ = toolbar->addMenu();
 	connect(addMenu_, &QMenu::aboutToShow, this, &MainWindow::fillAddMenu);
@@ -1913,13 +1908,22 @@ void MainWindow::editInputAudio(core::Input *input)
 {
 	if (!input || !input->hasAudio())
 		return;
-	// 다른 입력의 창이 열려 있으면 닫고 새로 연다 (vMix도 입력마다 창 하나)
+	// 다른 입력·버스의 창이 열려 있으면 닫고 새로 연다
 	if (audioDialog_ && audioDialog_->input() != input)
 		delete audioDialog_.data();
-	if (!audioDialog_) {
+	if (!audioDialog_)
 		audioDialog_ = new AudioSettingsDialog(*studio_, input, this);
-		audioDialog_->resize(900, 470);
-	}
+	audioDialog_->show();
+	audioDialog_->raise();
+	audioDialog_->activateWindow();
+}
+
+void MainWindow::editBusAudio(int bus)
+{
+	if (audioDialog_ && audioDialog_->bus() != bus)
+		delete audioDialog_.data();
+	if (!audioDialog_)
+		audioDialog_ = new AudioSettingsDialog(*studio_, bus, this);
 	audioDialog_->show();
 	audioDialog_->raise();
 	audioDialog_->activateWindow();
@@ -1927,6 +1931,11 @@ void MainWindow::editInputAudio(core::Input *input)
 
 void MainWindow::openAudioSettingsForTest(int tab)
 {
+	if (tab >= 10) { // 10 = MASTER, 20 = BUS A, 30 = BUS B + 탭
+		editBusAudio(tab / 10 - 1);
+		audioDialog_->showTab(tab % 10);
+		return;
+	}
 	for (const auto &in : studio_->inputs()) {
 		if (!in->hasAudio())
 			continue;
@@ -3163,8 +3172,8 @@ void MainWindow::runBusTest(int seconds)
 	     target->isAfv() ? "켬" : "끔");
 
 	auto *peaks = new BusTestPeaks;
-	obs_add_raw_audio_callback(0, nullptr, busTestAudio, peaks);
-	obs_add_raw_audio_callback(1, nullptr, busTestAudio, peaks);
+	audio_output_connect(core::BusAudio::audio(), 0, nullptr, busTestAudio, peaks);
+	audio_output_connect(core::BusAudio::audio(), 1, nullptr, busTestAudio, peaks);
 
 	struct Step {
 		const char *name;
@@ -3202,8 +3211,8 @@ void MainWindow::runBusTest(int seconds)
 			     db(a), (m > 0.0f && a > 0.0f) ? db(a) - db(m) : 0.0f);
 		}
 		if (*index >= steps->size()) {
-			obs_remove_raw_audio_callback(0, busTestAudio, peaks);
-			obs_remove_raw_audio_callback(1, busTestAudio, peaks);
+			audio_output_disconnect(core::BusAudio::audio(), 0, busTestAudio, peaks);
+			audio_output_disconnect(core::BusAudio::audio(), 1, busTestAudio, peaks);
 			delete peaks;
 			QApplication::exit(0);
 			return;
@@ -3274,8 +3283,8 @@ void MainWindow::runBusFadeTest(int durationMs)
 	blog(LOG_INFO, "[test] 페이드 시험: 입력 %d '%s' (AFV 켬), 전환 %d ms", target->number(), target->name().c_str(), durationMs);
 
 	auto *peaks = new BusTestPeaks;
-	obs_add_raw_audio_callback(0, nullptr, busTestAudio, peaks);
-	obs_add_raw_audio_callback(1, nullptr, busTestAudio, peaks);
+	audio_output_connect(core::BusAudio::audio(), 0, nullptr, busTestAudio, peaks);
+	audio_output_connect(core::BusAudio::audio(), 1, nullptr, busTestAudio, peaks);
 
 	// 단계: 이름, 할 일, 잴 시간(ms)
 	struct Step {
@@ -3311,8 +3320,8 @@ void MainWindow::runBusFadeTest(int durationMs)
 		if (*elapsed == 0 || *elapsed >= (*steps)[*index - 1].measureMs) {
 			if (*index >= steps->size()) {
 				timer->stop();
-				obs_remove_raw_audio_callback(0, busTestAudio, peaks);
-				obs_remove_raw_audio_callback(1, busTestAudio, peaks);
+				audio_output_disconnect(core::BusAudio::audio(), 0, busTestAudio, peaks);
+				audio_output_disconnect(core::BusAudio::audio(), 1, busTestAudio, peaks);
 				delete peaks;
 				QApplication::exit(0);
 				return;
@@ -3363,8 +3372,8 @@ void MainWindow::runHeadphoneTest(int seconds)
 	     bgm->name().c_str(), solo->number(), solo->name().c_str());
 
 	auto *peaks = new BusTestPeaks;
-	obs_add_raw_audio_callback(0, nullptr, busTestAudio, peaks);
-	obs_add_raw_audio_callback(core::AudioMixer::kHeadphoneMix, nullptr, busTestAudio, peaks);
+	audio_output_connect(core::BusAudio::audio(), 0, nullptr, busTestAudio, peaks);
+	audio_output_connect(core::BusAudio::audio(), core::AudioMixer::kHeadphoneMix, nullptr, busTestAudio, peaks);
 
 	struct Step {
 		const char *name;
@@ -3394,8 +3403,8 @@ void MainWindow::runHeadphoneTest(int seconds)
 		}
 		if (*index >= steps->size()) {
 			blog(LOG_INFO, "[test] 헤드폰 장치 재생 %lld ms, 끊김 %zu번", hp.playedMs(), hp.underruns());
-			obs_remove_raw_audio_callback(0, busTestAudio, peaks);
-			obs_remove_raw_audio_callback(core::AudioMixer::kHeadphoneMix, busTestAudio, peaks);
+			audio_output_disconnect(core::BusAudio::audio(), 0, busTestAudio, peaks);
+			audio_output_disconnect(core::BusAudio::audio(), core::AudioMixer::kHeadphoneMix, busTestAudio, peaks);
 			delete peaks;
 			std::string e;
 			studio_->audio().setMonitoringDevice(std::string(), std::string(), e);

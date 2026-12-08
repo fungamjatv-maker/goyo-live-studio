@@ -10,6 +10,8 @@ namespace {
 
 constexpr const char *kFormat = "goyo-live-studio-project";
 constexpr int kVersion = 1;
+// 버스 오디오 설정 (MASTER, BUS A, BUS B)
+constexpr const char *kBusOptionKeys[AudioMixer::kBusCount] = {"master_options", "bus_a_options", "bus_b_options"};
 
 int numberOf(const Input *input)
 {
@@ -209,6 +211,8 @@ void Studio::clear()
 	audio_->setMasterMuted(false);
 	audio_->setBusVolume(1, 1.0f);
 	audio_->setBusVolume(2, 1.0f);
+	for (int bus = 0; bus < AudioMixer::kBusCount; ++bus)
+		audio_->setBusOptions(bus, {});
 	unlinkInputs();
 	inputs_.clear();
 	for (auto &label : categoryLabels_)
@@ -472,6 +476,12 @@ void Studio::setBusVolume(int bus, float mul)
 	notifyAudio();
 }
 
+void Studio::setBusOptions(int bus, const AudioOptions &options)
+{
+	audio_->setBusOptions(bus, options);
+	notifyAudio();
+}
+
 void Studio::setMasterMuted(bool muted)
 {
 	if (audio_->isMasterMuted() == muted)
@@ -513,27 +523,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 		obs_data_set_double(item, "balance", in->balance());
 		{
 			// 오디오 설정 창 (D-055)
-			const AudioOptions &a = in->audioOptions();
-			obs_data_set_string(item, "channel", input_audio::channelKey(a.channel));
-			obs_data_set_double(item, "gain_l", a.channelGain[0]);
-			obs_data_set_double(item, "gain_r", a.channelGain[1]);
-			obs_data_set_double(item, "gain_db", a.gainDb);
-			obs_data_set_bool(item, "auto_gain", a.autoGain);
-			obs_data_set_int(item, "delay_ms", a.delayMs);
-			obs_data_set_double(item, "bus_m_gain", a.busGain[0]);
-			obs_data_set_double(item, "bus_a_gain", a.busGain[1]);
-			obs_data_set_double(item, "bus_b_gain", a.busGain[2]);
-			obs_data_set_double(item, "headphones", a.headphones);
-			obs_data_set_bool(item, "mixer_visible", a.visibleInMixer);
-			obs_data_set_bool(item, "solo_pfl", a.soloPfl);
-			obs_data_set_bool(item, "eq", a.eqOn);
-			for (size_t b = 0; b < a.eqDb.size(); ++b)
-				obs_data_set_double(item, ("eq_" + std::to_string(AudioOptions::kEqHz[b])).c_str(), a.eqDb[b]);
-			obs_data_set_bool(item, "comp", a.compOn);
-			obs_data_set_double(item, "comp_ratio", a.compRatio);
-			obs_data_set_double(item, "comp_threshold", a.compThreshold);
-			obs_data_set_bool(item, "gate", a.gateOn);
-			obs_data_set_double(item, "gate_threshold", a.gateThreshold);
+			input_audio::save(item, in->audioOptions());
 		}
 		{
 			// 화면 처리 · 트리거 (D-064)
@@ -688,6 +678,12 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	obs_data_set_double(audio, "bus_a_volume", audio_->busVolume(1));
 	obs_data_set_double(audio, "bus_b_volume", audio_->busVolume(2));
 	obs_data_set_int(audio, "sync_offset_ms", audio_->syncOffsetMs());
+	// 버스 오디오 설정 (D-072)
+	for (int bus = 0; bus < AudioMixer::kBusCount; ++bus) {
+		OBSDataAutoRelease d = obs_data_create();
+		input_audio::save(d, audio_->busOptions(bus));
+		obs_data_set_obj(audio, kBusOptionKeys[bus], d);
+	}
 	obs_data_set_obj(root, "audio", audio);
 
 	// 녹화·송출 설정 (스트림 키는 넣지 않는다: 키체인에 채널 ID로 보관)
@@ -823,33 +819,7 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		obs_data_set_default_double(item, "balance", 0.5);
 		input->setBalance(float(obs_data_get_double(item, "balance")));
 		{
-			AudioOptions a;
-			input_audio::channelFromKey(obs_data_get_string(item, "channel"), a.channel);
-			auto dbl = [&item](const char *key, double def) {
-				obs_data_set_default_double(item, key, def);
-				return float(obs_data_get_double(item, key));
-			};
-			a.channelGain[0] = dbl("gain_l", 1.0);
-			a.channelGain[1] = dbl("gain_r", 1.0);
-			a.gainDb = dbl("gain_db", 0.0);
-			a.autoGain = obs_data_get_bool(item, "auto_gain");
-			a.delayMs = int(obs_data_get_int(item, "delay_ms"));
-			a.busGain[0] = dbl("bus_m_gain", 1.0);
-			a.busGain[1] = dbl("bus_a_gain", 1.0);
-			a.busGain[2] = dbl("bus_b_gain", 1.0);
-			a.headphones = dbl("headphones", 1.0);
-			obs_data_set_default_bool(item, "mixer_visible", true);
-			a.visibleInMixer = obs_data_get_bool(item, "mixer_visible");
-			a.soloPfl = obs_data_get_bool(item, "solo_pfl");
-			a.eqOn = obs_data_get_bool(item, "eq");
-			for (size_t b = 0; b < a.eqDb.size(); ++b)
-				a.eqDb[b] = dbl(("eq_" + std::to_string(AudioOptions::kEqHz[b])).c_str(), 0.0);
-			a.compOn = obs_data_get_bool(item, "comp");
-			a.compRatio = dbl("comp_ratio", 1.0);
-			a.compThreshold = dbl("comp_threshold", -18.0);
-			a.gateOn = obs_data_get_bool(item, "gate");
-			a.gateThreshold = dbl("gate_threshold", -100.0);
-			input->setAudioOptions(a);
+			input->setAudioOptions(input_audio::load(item));
 		}
 		{
 			InputOptions o;
@@ -939,6 +909,10 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		audio_->setBusVolume(2, float(obs_data_get_double(audio, "bus_b_volume")));
 		obs_data_set_default_int(audio, "sync_offset_ms", AudioMixer::kDefaultSyncOffsetMs);
 		audio_->setSyncOffsetMs(int(obs_data_get_int(audio, "sync_offset_ms")));
+		for (int bus = 0; bus < AudioMixer::kBusCount; ++bus) {
+			OBSDataAutoRelease d = obs_data_get_obj(audio, kBusOptionKeys[bus]);
+			audio_->setBusOptions(bus, d ? input_audio::load(d) : AudioOptions());
+		}
 	}
 
 	// 송출 설정이 없는 파일(4단계 이전)이면 지금 채널을 그대로 둔다

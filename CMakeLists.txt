@@ -34,6 +34,8 @@ add_library(goyo-core STATIC
   src/core/AudioMixer.cpp
   src/core/AudioMeter.h
   src/core/BrowserPlayer.cpp
+  src/core/BusAudio.cpp
+  src/core/BusAudio.h
   src/core/BrowserPlayer.h
   src/core/InputAudio.cpp
   src/core/InputAudio.h

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 입력 오디오 설정 창 (vMix "Audio Settings", D-055). 믹서 스트립의 톱니 단추로 연다.
+// 오디오 설정 창 (vMix "Audio Settings", D-055·D-072). 믹서의 입력·MASTER·BUS A·BUS B 스트립의 톱니 단추로 연다.
 // 왼쪽 탭(일반 · EQ · 컴프레서 · 노이즈 게이트 · 채널 믹서 · 버스 믹서) | 처리 전/후 L·R 미터 | 탭 내용
 // 아래 줄: 입력 헤드폰 볼륨 · 믹서에 보이기 · 솔로 PFL · 닫기
+// 버스 창에는 입력에만 뜻이 있는 것(버스 믹서, 아래 줄의 헤드폰·보이기·PFL)이 없다
 // 창을 연 채로 믹서를 만질 수 있게 모달이 아니다. 바꾸는 즉시 적용된다.
 #pragma once
 
@@ -29,44 +30,49 @@ class Studio;
 namespace goyo::ui {
 
 class LevelMeter;
+class SettingsMeter;
 
 class AudioSettingsDialog : public QDialog {
 	Q_OBJECT
 
 public:
 	AudioSettingsDialog(core::Studio &studio, core::Input *input, QWidget *parent = nullptr);
+	// bus: 0 = MASTER, 1 = BUS A, 2 = BUS B
+	AudioSettingsDialog(core::Studio &studio, int bus, QWidget *parent = nullptr);
 	~AudioSettingsDialog() override;
 
-	core::Input *input() const { return input_; }
+	core::Input *input() const { return input_; } // 버스 창이면 없음
+	int bus() const { return bus_; }              // 입력 창이면 -1
 	// 다른 곳(믹서 등)에서 바뀐 값을 다시 보여 준다
 	void refresh();
 	// 탭 고르기 (0 일반, 1 EQ, 2 컴프레서, 3 노이즈 게이트, 4 채널 믹서, 5 버스 믹서)
 	void showTab(int index);
 
 private:
+	void build(const QString &name);
+	QWidget *buildFoot();
+	const core::AudioOptions &options() const;
 	QWidget *buildGeneral();
 	QWidget *buildEq();
 	QWidget *buildCompressor();
 	QWidget *buildGate();
 	QWidget *buildChannelMixer();
 	QWidget *buildBusMixer();
-	QWidget *meterColumn(const QString &title, const char *kind, LevelMeter *&meter, QLabel *&left, QLabel *&right);
 	// 바꾼 값 하나를 적용
 	void edit(const std::function<void(core::AudioOptions &)> &change);
 	void tick();
-	void updateGainLabel();
 
 	core::Studio &studio_;
-	core::Input *input_;
+	core::Input *input_ = nullptr;
+	int bus_ = -1;
 	bool refreshing_ = false;
 
 	QListWidget *tabs_ = nullptr;
 	QStackedWidget *pages_ = nullptr;
 
 	// 처리 전 / 처리 후 미터와 숫자 (숫자는 0.3초 동안의 최대값)
-	LevelMeter *preMeter_ = nullptr;
-	LevelMeter *postMeter_ = nullptr;
-	QLabel *preL_ = nullptr, *preR_ = nullptr, *postL_ = nullptr, *postR_ = nullptr;
+	SettingsMeter *meter_ = nullptr;
+	QLabel *meterValue_[4] = {};
 	float hold_[4] = {-100.0f, -100.0f, -100.0f, -100.0f};
 	int holdTicks_ = 0;
 

@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// 버스(MASTER · BUS A · BUS B · 헤드폰) 소리 처리 (vMix 버스 "Audio Settings", D-072).
+// libobs에는 다 섞인 트랙을 고치는 자리가 없다. 그래서 libobs 공개 API(audio_output_open)로 우리 오디오 출력을 하나 열고,
+// libobs 트랙 1~4를 받아 처리한 뒤 이 출력으로 내보낸다. 녹화·송출·NDI·DeckLink·장치 출력·미터는 모두 obs_get_audio() 대신 audio()를 쓴다.
+//   채널 믹서 → 노이즈 게이트 → EQ → 컴프레서 → 게인 → 자동 게인 → 지연 → 버스 페이더
+// 블록의 시각(timestamp)은 libobs가 준 그대로 넘기므로 영상과의 싱크는 바뀌지 않는다.
+// 공개 함수는 메인 스레드에서 부른다. 설정·미터는 원자 변수, 두 오디오 스레드 사이의 블록 줄만 잠금으로 보호한다.
+#pragma once
+
+#include "core/InputAudio.h"
+
+#include <obs.h>
+
+#include <array>
+#include <atomic>
+#include <deque>
+#include <mutex>
+#include <vector>
+
+namespace goyo::core {
+
+class BusAudio {
+public:
+	static constexpr int kMixes = 4; // MASTER, BUS A, BUS B, 헤드폰 (= libobs 트랙 1~4)
+
+	BusAudio();
+	~BusAudio();
+	BusAudio(const BusAudio &) = delete;
+	BusAudio &operator=(const BusAudio &) = delete;
+
+	// 처리가 끝난 소리. 우리 출력이 없으면 obs_get_audio()
+	static audio_t *audio();
+
+	void setOptions(int mix, const AudioOptions &options);
+	// 페이더 (배율). 갑자기 끊기지 않게 한 블록(약 21 ms)에 걸쳐 바뀐다
+	void setVolume(int mix, float mul);
+
+	// 마지막으로 읽은 뒤의 최대값 (배율). reader: 0 = 믹서 스트립, 1 = 설정 창
+	void takePre(int mix, float &left, float &right);
+	void takeChannels(int mix, float &left, float &right);
+	void takePost(int mix, int reader, float &left, float &right);
+	float takeAlert(); // MASTER, 소리 경고용
+	const input_audio::PostState &state(int mix) const { return mixes_[size_t(mix)].post; }
+
+private:
+	struct Mix {
+		input_audio::PreState pre;
+		input_audio::PostState post;
+		std::atomic<float> volume{1.0f};
+		std::atomic<size_t> delayFrames{0};
+		std::atomic<float> outPeak[2][2] = {{0.0f, 0.0f}, {0.0f, 0.0f}};
+		// 아래는 libobs 오디오 스레드 전용
+		float volumeNow = 1.0f;
+		std::vector<float> delay[2];
+		size_t delayPos = 0;
+	};
+	struct Block {
+		uint64_t timestamp = 0;
+		float samples[kMixes][MAX_AUDIO_CHANNELS][AUDIO_OUTPUT_FRAMES];
+	};
+
+	// libobs 오디오 스레드: 트랙 하나가 한 블록 섞일 때마다 (트랙 순서대로)
+	static void captured(void *param, size_t mix, struct audio_data *data);
+	void process(Mix &m, float **ch, int count, uint32_t n);
+	// 우리 출력의 스레드: 블록 하나를 꺼내 준다
+	static bool deliver(void *param, uint64_t start, uint64_t end, uint64_t *timestamp, uint32_t active,
+			    struct audio_output_data *mixes);
+
+	audio_t *out_ = nullptr; // 소유
+	uint32_t rate_ = 48000;
+	int channels_ = 2;
+	std::array<Mix, kMixes> mixes_;
+	std::atomic<float> alert_{0.0f};
+
+	Block work_; // libobs 오디오 스레드 전용
+	int filled_ = 0;
+	std::mutex mutex_;
+	std::deque<Block> queue_;
+};
+
+} // namespace goyo::core

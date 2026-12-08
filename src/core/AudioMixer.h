@@ -9,21 +9,20 @@
 // - 버스(MASTER/BUS A/BUS B) = libobs 오디오 트랙 1/2/3
 //   MASTER: 입력 내용 소스 자체를 트랙 1에 (obs_source_set_audio_mixers)
 //   BUS A·B: 입력마다 "버스 보내기" 소스(우리 코드, goyo_bus_send)를 두고, 입력의 소리를 오디오 콜백으로 받아
-//   그대로 내보낸다. 보내기 소스는 트랙 2/3에만 섞이고 볼륨 = 입력 페이더 × 버스 볼륨 (D-037).
-//   libobs에 트랙별 볼륨이 없어서 이렇게 버스 볼륨을 만든다. 마스터 페이더·음소거는 버스에 걸리지 않는다 (vMix와 같음)
-// - 마스터 페이더 = 입력 내용 소스 볼륨에 곱한다 (libobs에 마스터 볼륨 API 없음)
+//   그대로 내보낸다. 보내기 소스는 트랙 2/3에만 섞이고 볼륨 = 입력 페이더 × 버스 믹서 (D-037).
+// - 버스 페이더·음소거·설정(EQ·컴프레서 등)은 섞인 뒤 BusAudio에서 건다 (D-072). 마스터는 BUS A·B에 걸리지 않는다 (vMix와 같음)
 // - 헤드폰 = 우리 헤드폰 믹스 (트랙 4, D-040). 입력마다 헤드폰 보내기 소스를 두어
 //   솔로가 없으면 MASTER로 나가는 입력 전체(마스터 페이더·음소거 따름), 솔로가 있으면 솔로 입력만 (AFL: 페이더 뒤, 음소거여도 들림).
 //   트랙 4를 BusOutput으로 헤드폰 장치에 재생하고, 헤드폰 볼륨은 그 출력에만 곱한다 (libobs 모니터링은 쓰지 않음)
 // 모든 공개 함수는 메인 스레드에서 호출한다. 버스 미터 값은 오디오 스레드가 원자 변수에만 쓴다.
 #pragma once
 
+#include "core/BusAudio.h"
 #include "core/BusOutput.h"
 
 #include <obs.hpp>
 
 #include <array>
-#include <atomic>
 #include <map>
 #include <memory>
 #include <string>
@@ -68,8 +67,7 @@ public:
 	void setBusVolume(int bus, float mul);
 	float masterVolume() const { return master_; }
 	void setMasterVolume(float mul);
-	// 마스터 소리 끄기 (vMix MASTER 스피커 버튼). 마스터 볼륨처럼 모든 입력의 출력 배율에 0을 곱한다.
-	// libobs 트랙은 소스 볼륨을 함께 쓰므로 BUS A·B와 헤드폰도 같이 조용해진다 (D-035)
+	// 마스터 소리 끄기 (vMix MASTER 스피커 버튼). 헤드폰도 같이 조용해진다 (BUS A·B는 그대로)
 	bool isMasterMuted() const { return masterMuted_; }
 	void setMasterMuted(bool muted);
 
@@ -87,13 +85,20 @@ public:
 	BusOutput &busOutput(int bus) { return *busOutputs_[bus == 2 ? 1 : 0]; }
 	const BusOutput &busOutput(int bus) const { return *busOutputs_[bus == 2 ? 1 : 0]; }
 
-	// 마지막 읽은 뒤의 버스(트랙) 최대 피크 dBFS를 돌려주고 초기화
-	void takeBusPeaks(int bus, float &leftDb, float &rightDb);
+	// 버스 오디오 설정 (bus 0 = MASTER, 1 = A, 2 = B, D-072).
+	// 채널 · 채널 믹서 · 게인 · 자동 게인 · 지연 · EQ · 컴프레서 · 노이즈 게이트만 쓴다 (나머지 항목은 입력 전용)
+	const AudioOptions &busOptions(int bus) const { return busOptions_[size_t(bus)]; }
+	void setBusOptions(int bus, const AudioOptions &options);
+	const input_audio::PostState &busState(int bus) const { return buses_.state(bus); }
+
+	// 마지막 읽은 뒤의 버스 최대 피크 dBFS를 돌려주고 초기화. reader: 0 = 믹서 스트립, 1 = 설정 창
+	void takeBusPeaks(int bus, float &leftDb, float &rightDb, int reader = 0);
+	void takeBusPrePeaks(int bus, float &leftDb, float &rightDb);     // 처리 전
+	void takeBusChannelPeaks(int bus, float &leftDb, float &rightDb); // 채널 믹서 뒤
 	// MASTER 최대 피크 (소리 경고용, 미터와 따로 센다)
 	float takeAlertPeak();
 
 private:
-	static void rawAudio(void *param, size_t mix, struct audio_data *data);
 	// 입력 하나 → BUS A 또는 B 보내기
 	struct BusSend;
 	static void sendAudio(void *param, obs_source_t *source, const struct audio_data *data, bool muted);
@@ -103,6 +108,11 @@ private:
 	// 보내기 볼륨·열림(버스 버튼) 다시 맞추기
 	void syncSends(Input *input);
 	bool anySolo() const;
+	// 버스 페이더와 헤드폰 처리 다시 맞추기
+	void syncBuses();
+
+	BusAudio buses_; // 장치 출력(BusOutput)보다 나중에 파괴
+	std::array<AudioOptions, kBusCount> busOptions_;
 
 	OBSSceneAutoRelease scene_; // 오디오 버스 장면 (소유)
 	OBSSourceAutoRelease filter_; // 영상을 그리지 않는 필터 (소유)
@@ -115,8 +125,6 @@ private:
 	float master_ = 1.0f;
 	bool masterMuted_ = false;
 	int syncOffsetMs_ = kDefaultSyncOffsetMs;
-	std::array<std::array<std::atomic<float>, 2>, kBusCount> peaks_;
-	std::atomic<float> alertPeak_{0.0f};
 };
 
 } // namespace goyo::core

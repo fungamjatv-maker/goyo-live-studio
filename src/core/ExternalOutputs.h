@@ -4,7 +4,7 @@
 // - DeckLink: OBS 공식 decklink 플러그인의 "decklink_output" 출력을 쓴다. 영상 공급 방식은
 //   OBS의 decklink-output-ui 플러그인과 같다: 메인 렌더가 끝날 때(obs_add_main_rendered_callback)
 //   프로그램 화면 텍스처를 장치 모드 크기의 BGRA로 그려 스테이지 표면 3개로 읽어 오고,
-//   별도 video_output 큐에 넣는다. 소리는 obs_get_audio() (MASTER와 같은 믹스, 트랙 1)
+//   별도 video_output 큐에 넣는다. 소리는 BusAudio::audio() (MASTER와 같은 믹스, 트랙 1)
 // - DeckLink 드라이버(Desktop Video)가 없으면 decklink 모듈이 로드되지 않으므로 available()이 false
 // - NDI: 우리 출력 goyo_ndi_output (core/NdiOutput). 프로그램 화면 + MASTER 소리를 네트워크로 보낸다
 // 모든 공개 함수는 메인 스레드에서 호출한다.

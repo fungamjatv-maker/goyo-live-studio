@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <string>
 
 namespace goyo::core::input_audio {
 
@@ -31,17 +32,10 @@ float peakOf(const float *s, uint32_t n, float gain = 1.0f)
 	return p * gain;
 }
 
-void keepMax(std::atomic<float> &slot, float v)
-{
-	float cur = slot.load(std::memory_order_relaxed);
-	while (v > cur && !slot.compare_exchange_weak(cur, v, std::memory_order_relaxed)) {
-	}
-}
-
 void keepChannel(PreState *st, int c, float v)
 {
-	keepMax(st->channelPeak[0][c], v);
-	keepMax(st->channelPeak[1][c], v);
+	keepPeak(st->channelPeak[0][c], v);
+	keepPeak(st->channelPeak[1][c], v);
 }
 
 void scale(float *s, uint32_t n, float g)
@@ -55,53 +49,9 @@ void scale(float *s, uint32_t n, float g)
 // ---- 앞 필터 (오디오 스레드). libobs 오디오는 float 평면: data[0] = L, data[1] = R ----
 obs_audio_data *preAudio(void *data, obs_audio_data *audio)
 {
-	auto *st = static_cast<PreState *>(data);
-	float *l = reinterpret_cast<float *>(audio->data[0]);
-	float *r = reinterpret_cast<float *>(audio->data[1]);
-	const uint32_t n = audio->frames;
-	if (!l || n == 0)
-		return audio;
-	if (!r) { // 모노 출력 설정: 볼륨만
-		keepMax(st->inPeak[0], peakOf(l, n));
-		const float g = st->channelGain[0].load(std::memory_order_relaxed);
-		scale(l, n, g);
-		keepChannel(st, 0, peakOf(l, n));
-		return audio;
-	}
-	keepMax(st->inPeak[0], peakOf(l, n));
-	keepMax(st->inPeak[1], peakOf(r, n));
-
-	const float gl = st->channelGain[0].load(std::memory_order_relaxed);
-	const float gr = st->channelGain[1].load(std::memory_order_relaxed);
-	switch (ChannelMode(st->channel.load(std::memory_order_relaxed))) {
-	case ChannelMode::Stereo:
-		// 채널 믹서: L·R 볼륨 따로
-		scale(l, n, gl);
-		scale(r, n, gr);
-		keepChannel(st, 0, peakOf(l, n));
-		keepChannel(st, 1, peakOf(r, n));
-		break;
-	case ChannelMode::MonoLeft:
-		scale(l, n, gl);
-		keepChannel(st, 0, peakOf(l, n));
-		std::memcpy(r, l, n * sizeof(float));
-		break;
-	case ChannelMode::MonoRight:
-		scale(r, n, gr);
-		keepChannel(st, 1, peakOf(r, n));
-		std::memcpy(l, r, n * sizeof(float));
-		break;
-	case ChannelMode::SeparateMono:
-		// 두 마이크를 각자 볼륨으로 섞어 좌우 양쪽에서 들리게 (vMix: 양쪽 채널에서 함께 들림)
-		keepChannel(st, 0, peakOf(l, n, gl));
-		keepChannel(st, 1, peakOf(r, n, gr));
-		for (uint32_t i = 0; i < n; ++i) {
-			const float m = l[i] * gl + r[i] * gr;
-			l[i] = m;
-			r[i] = m;
-		}
-		break;
-	}
+	if (audio->data[0] && audio->frames)
+		processPre(static_cast<PreState *>(data), reinterpret_cast<float *>(audio->data[0]),
+			   reinterpret_cast<float *>(audio->data[1]), audio->frames);
 	return audio;
 }
 
@@ -204,14 +154,94 @@ constexpr float kAgcMax = 15.85f;      // +24 dB
 
 obs_audio_data *postAudio(void *data, obs_audio_data *audio)
 {
-	auto *st = static_cast<PostState *>(data);
-	const uint32_t n = audio->frames;
 	float *ch[2] = {reinterpret_cast<float *>(audio->data[0]), reinterpret_cast<float *>(audio->data[1])};
-	if (!ch[0] || n == 0)
-		return audio;
-	const int count = ch[1] ? 2 : 1;
+	if (ch[0] && audio->frames)
+		processPost(static_cast<PostState *>(data), ch, ch[1] ? 2 : 1, audio->frames,
+			    float(audio_output_get_sample_rate(obs_get_audio())));
+	return audio;
+}
 
-	const float rate = float(audio_output_get_sample_rate(obs_get_audio()));
+template <typename State>
+void registerFilter(const char *id, const char *name, obs_audio_data *(*fn)(void *, obs_audio_data *))
+{
+	obs_source_info info = {};
+	info.id = id;
+	info.type = OBS_SOURCE_TYPE_FILTER;
+	info.output_flags = OBS_SOURCE_AUDIO;
+	info.get_name = [](void *type_data) -> const char * { return static_cast<const char *>(type_data); };
+	info.type_data = const_cast<char *>(name);
+	info.create = [](obs_data_t *, obs_source_t *) -> void * { return new State(); };
+	info.destroy = [](void *data) { delete static_cast<State *>(data); };
+	info.filter_audio = fn;
+	obs_register_source(&info);
+}
+
+void registerAll()
+{
+	static bool registered = false;
+	if (registered)
+		return;
+	registered = true;
+	registerFilter<PreState>(kPreId, "GOYO 입력 오디오 (앞)", preAudio);
+	registerFilter<PostState>(kPostId, "GOYO 입력 오디오 (뒤)", postAudio);
+}
+
+} // namespace
+
+void keepPeak(std::atomic<float> &slot, float v)
+{
+	float cur = slot.load(std::memory_order_relaxed);
+	while (v > cur && !slot.compare_exchange_weak(cur, v, std::memory_order_relaxed)) {
+	}
+}
+
+void processPre(PreState *st, float *l, float *r, uint32_t n)
+{
+	if (!r) { // 모노 출력 설정: 볼륨만
+		keepPeak(st->inPeak[0], peakOf(l, n));
+		const float g = st->channelGain[0].load(std::memory_order_relaxed);
+		scale(l, n, g);
+		keepChannel(st, 0, peakOf(l, n));
+		return;
+	}
+	keepPeak(st->inPeak[0], peakOf(l, n));
+	keepPeak(st->inPeak[1], peakOf(r, n));
+
+	const float gl = st->channelGain[0].load(std::memory_order_relaxed);
+	const float gr = st->channelGain[1].load(std::memory_order_relaxed);
+	switch (ChannelMode(st->channel.load(std::memory_order_relaxed))) {
+	case ChannelMode::Stereo:
+		// 채널 믹서: L·R 볼륨 따로
+		scale(l, n, gl);
+		scale(r, n, gr);
+		keepChannel(st, 0, peakOf(l, n));
+		keepChannel(st, 1, peakOf(r, n));
+		break;
+	case ChannelMode::MonoLeft:
+		scale(l, n, gl);
+		keepChannel(st, 0, peakOf(l, n));
+		std::memcpy(r, l, n * sizeof(float));
+		break;
+	case ChannelMode::MonoRight:
+		scale(r, n, gr);
+		keepChannel(st, 1, peakOf(r, n));
+		std::memcpy(l, r, n * sizeof(float));
+		break;
+	case ChannelMode::SeparateMono:
+		// 두 마이크를 각자 볼륨으로 섞어 좌우 양쪽에서 들리게 (vMix: 양쪽 채널에서 함께 들림)
+		keepChannel(st, 0, peakOf(l, n, gl));
+		keepChannel(st, 1, peakOf(r, n, gr));
+		for (uint32_t i = 0; i < n; ++i) {
+			const float m = l[i] * gl + r[i] * gr;
+			l[i] = m;
+			r[i] = m;
+		}
+		break;
+	}
+}
+
+void processPost(PostState *st, float **ch, int count, uint32_t n, float rate)
+{
 	if (st->gateOn.load(std::memory_order_relaxed)) {
 		gate(st, ch, count, n, rate);
 	} else {
@@ -255,38 +285,103 @@ obs_audio_data *postAudio(void *data, obs_audio_data *audio)
 	}
 
 	for (int c = 0; c < count; ++c)
-		keepMax(st->outPeak[c], peakOf(ch[c], n));
+		keepPeak(st->outPeak[c], peakOf(ch[c], n));
 	if (count == 1)
-		keepMax(st->outPeak[1], peakOf(ch[0], n));
-	return audio;
+		keepPeak(st->outPeak[1], peakOf(ch[0], n));
 }
 
-template <typename State>
-void registerFilter(const char *id, const char *name, obs_audio_data *(*fn)(void *, obs_audio_data *))
+AudioOptions limited(AudioOptions o)
 {
-	obs_source_info info = {};
-	info.id = id;
-	info.type = OBS_SOURCE_TYPE_FILTER;
-	info.output_flags = OBS_SOURCE_AUDIO;
-	info.get_name = [](void *type_data) -> const char * { return static_cast<const char *>(type_data); };
-	info.type_data = const_cast<char *>(name);
-	info.create = [](obs_data_t *, obs_source_t *) -> void * { return new State(); };
-	info.destroy = [](void *data) { delete static_cast<State *>(data); };
-	info.filter_audio = fn;
-	obs_register_source(&info);
+	o.gainDb = std::clamp(o.gainDb, 0.0f, AudioOptions::kMaxGainDb);
+	o.delayMs = std::clamp(o.delayMs, 0, AudioOptions::kMaxDelayMs);
+	for (float &g : o.channelGain)
+		g = std::clamp(g, 0.0f, 1.0f);
+	for (float &g : o.busGain)
+		g = std::clamp(g, 0.0f, 1.0f);
+	o.headphones = std::clamp(o.headphones, 0.0f, 1.0f);
+	for (float &db : o.eqDb)
+		db = std::clamp(db, -AudioOptions::kMaxEqDb, AudioOptions::kMaxEqDb);
+	o.compRatio = std::clamp(o.compRatio, 1.0f, AudioOptions::kMaxRatio);
+	o.compThreshold = std::clamp(o.compThreshold, -60.0f, 0.0f);
+	o.gateThreshold = std::clamp(o.gateThreshold, -100.0f, 0.0f);
+	return o;
 }
 
-void registerAll()
+void configure(PreState *pre, PostState *post, const AudioOptions &o)
 {
-	static bool registered = false;
-	if (registered)
-		return;
-	registered = true;
-	registerFilter<PreState>(kPreId, "GOYO 입력 오디오 (앞)", preAudio);
-	registerFilter<PostState>(kPostId, "GOYO 입력 오디오 (뒤)", postAudio);
+	if (pre) {
+		pre->channelGain[0].store(o.channelGain[0]);
+		pre->channelGain[1].store(o.channelGain[1]);
+		pre->channel.store(int(o.channel));
+	}
+	if (post) {
+		post->gain.store(std::pow(10.0f, o.gainDb / 20.0f));
+		post->autoGain.store(o.autoGain);
+		for (size_t i = 0; i < o.eqDb.size(); ++i)
+			post->eqDb[i].store(o.eqDb[i]);
+		post->eqOn.store(o.eqOn);
+		post->compRatio.store(o.compRatio);
+		post->compThreshold.store(o.compThreshold);
+		post->compOn.store(o.compOn);
+		post->gateThreshold.store(o.gateThreshold);
+		post->gateOn.store(o.gateOn);
+	}
 }
 
-} // namespace
+void save(obs_data_t *item, const AudioOptions &a)
+{
+	obs_data_set_string(item, "channel", channelKey(a.channel));
+	obs_data_set_double(item, "gain_l", a.channelGain[0]);
+	obs_data_set_double(item, "gain_r", a.channelGain[1]);
+	obs_data_set_double(item, "gain_db", a.gainDb);
+	obs_data_set_bool(item, "auto_gain", a.autoGain);
+	obs_data_set_int(item, "delay_ms", a.delayMs);
+	obs_data_set_double(item, "bus_m_gain", a.busGain[0]);
+	obs_data_set_double(item, "bus_a_gain", a.busGain[1]);
+	obs_data_set_double(item, "bus_b_gain", a.busGain[2]);
+	obs_data_set_double(item, "headphones", a.headphones);
+	obs_data_set_bool(item, "mixer_visible", a.visibleInMixer);
+	obs_data_set_bool(item, "solo_pfl", a.soloPfl);
+	obs_data_set_bool(item, "eq", a.eqOn);
+	for (size_t b = 0; b < a.eqDb.size(); ++b)
+		obs_data_set_double(item, ("eq_" + std::to_string(AudioOptions::kEqHz[b])).c_str(), a.eqDb[b]);
+	obs_data_set_bool(item, "comp", a.compOn);
+	obs_data_set_double(item, "comp_ratio", a.compRatio);
+	obs_data_set_double(item, "comp_threshold", a.compThreshold);
+	obs_data_set_bool(item, "gate", a.gateOn);
+	obs_data_set_double(item, "gate_threshold", a.gateThreshold);
+}
+
+AudioOptions load(obs_data_t *item)
+{
+	AudioOptions a;
+	channelFromKey(obs_data_get_string(item, "channel"), a.channel);
+	auto dbl = [item](const char *key, double def) {
+		obs_data_set_default_double(item, key, def);
+		return float(obs_data_get_double(item, key));
+	};
+	a.channelGain[0] = dbl("gain_l", 1.0);
+	a.channelGain[1] = dbl("gain_r", 1.0);
+	a.gainDb = dbl("gain_db", 0.0);
+	a.autoGain = obs_data_get_bool(item, "auto_gain");
+	a.delayMs = int(obs_data_get_int(item, "delay_ms"));
+	a.busGain[0] = dbl("bus_m_gain", 1.0);
+	a.busGain[1] = dbl("bus_a_gain", 1.0);
+	a.busGain[2] = dbl("bus_b_gain", 1.0);
+	a.headphones = dbl("headphones", 1.0);
+	obs_data_set_default_bool(item, "mixer_visible", true);
+	a.visibleInMixer = obs_data_get_bool(item, "mixer_visible");
+	a.soloPfl = obs_data_get_bool(item, "solo_pfl");
+	a.eqOn = obs_data_get_bool(item, "eq");
+	for (size_t b = 0; b < a.eqDb.size(); ++b)
+		a.eqDb[b] = dbl(("eq_" + std::to_string(AudioOptions::kEqHz[b])).c_str(), 0.0);
+	a.compOn = obs_data_get_bool(item, "comp");
+	a.compRatio = dbl("comp_ratio", 1.0);
+	a.compThreshold = dbl("comp_threshold", -18.0);
+	a.gateOn = obs_data_get_bool(item, "gate");
+	a.gateThreshold = dbl("gate_threshold", -100.0);
+	return a;
+}
 
 const char *channelKey(ChannelMode mode)
 {

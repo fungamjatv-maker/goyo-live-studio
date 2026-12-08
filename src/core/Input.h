@@ -198,9 +198,6 @@ public:
 	// 채널 페이더 (선형 배율 0.0 ~ 1.0)
 	float volume() const { return fader_; }
 	void setVolume(float mul);
-	// 마스터 페이더 배율. 실제 소스 볼륨 = 채널 페이더 × 마스터 (libobs에 마스터 볼륨 API가 없음, D-024)
-	void setOutputGain(float mul);
-	float outputGain() const { return outputGain_; }
 	// 좌우 균형 (0.0 = 왼쪽 끝, 0.5 = 가운데, 1.0 = 오른쪽 끝). libobs 스테레오 균형 (사인 법칙)
 	float balance() const;
 	void setBalance(float balance);
@@ -280,7 +277,6 @@ private:
 	bool iso_ = false;
 	ColorTag colorTag_ = ColorTag::None;
 	float fader_ = 1.0f;
-	float outputGain_ = 1.0f;
 	bool afv_ = true;
 	uint32_t buses_ = BusMaster;
 	bool collapsed_ = false;

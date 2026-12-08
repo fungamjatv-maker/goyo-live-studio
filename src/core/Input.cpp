@@ -584,36 +584,8 @@ obs_properties_t *Input::properties() const
 
 void Input::setAudioOptions(const AudioOptions &o)
 {
-	audio_ = o;
-	audio_.gainDb = std::clamp(o.gainDb, 0.0f, AudioOptions::kMaxGainDb);
-	audio_.delayMs = std::clamp(o.delayMs, 0, AudioOptions::kMaxDelayMs);
-	for (int c = 0; c < 2; ++c)
-		audio_.channelGain[c] = std::clamp(o.channelGain[c], 0.0f, 1.0f);
-	for (float &g : audio_.busGain)
-		g = std::clamp(g, 0.0f, 1.0f);
-	audio_.headphones = std::clamp(o.headphones, 0.0f, 1.0f);
-	for (float &db : audio_.eqDb)
-		db = std::clamp(db, -AudioOptions::kMaxEqDb, AudioOptions::kMaxEqDb);
-	audio_.compRatio = std::clamp(o.compRatio, 1.0f, AudioOptions::kMaxRatio);
-	audio_.compThreshold = std::clamp(o.compThreshold, -60.0f, 0.0f);
-	audio_.gateThreshold = std::clamp(o.gateThreshold, -100.0f, 0.0f);
-	if (auto *pre = input_audio::preOf(preFilter_)) {
-		pre->channelGain[0].store(audio_.channelGain[0]);
-		pre->channelGain[1].store(audio_.channelGain[1]);
-		pre->channel.store(int(audio_.channel));
-	}
-	if (auto *post = input_audio::postOf(postFilter_)) {
-		post->gain.store(std::pow(10.0f, audio_.gainDb / 20.0f));
-		post->autoGain.store(audio_.autoGain);
-		for (size_t i = 0; i < audio_.eqDb.size(); ++i)
-			post->eqDb[i].store(audio_.eqDb[i]);
-		post->eqOn.store(audio_.eqOn);
-		post->compRatio.store(audio_.compRatio);
-		post->compThreshold.store(audio_.compThreshold);
-		post->compOn.store(audio_.compOn);
-		post->gateThreshold.store(audio_.gateThreshold);
-		post->gateOn.store(audio_.gateOn);
-	}
+	audio_ = input_audio::limited(o);
+	input_audio::configure(input_audio::preOf(preFilter_), input_audio::postOf(postFilter_), audio_);
 	applyVolume();
 }
 
@@ -744,8 +716,8 @@ void Input::setVolume(float mul)
 
 void Input::applyVolume()
 {
-	// MASTER로 가는 소리 = 입력 페이더 × 버스 믹서 M × 마스터 (BUS A·B·헤드폰은 AudioMixer 보내기가 따로)
-	obs_source_set_volume(content_, fader_ * audio_.busGain[0] * outputGain_);
+	// MASTER로 가는 소리 = 입력 페이더 × 버스 믹서 M (마스터 페이더는 BusAudio, BUS A·B·헤드폰은 AudioMixer 보내기가 따로)
+	obs_source_set_volume(content_, fader_ * audio_.busGain[0]);
 }
 
 float Input::balance() const
@@ -756,12 +728,6 @@ float Input::balance() const
 void Input::setBalance(float balance)
 {
 	obs_source_set_balance_value(content_, std::clamp(balance, 0.0f, 1.0f));
-}
-
-void Input::setOutputGain(float mul)
-{
-	outputGain_ = mul < 0.0f ? 0.0f : mul;
-	applyVolume();
 }
 
 void Input::setBuses(uint32_t buses)

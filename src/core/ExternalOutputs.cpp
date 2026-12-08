@@ -2,6 +2,7 @@
 // DeckLink 출력의 영상 공급은 obs-studio/plugins/decklink-output-ui/decklink-ui-main.cpp
 // (output_start / output_stop / decklink_ui_render / decklink_ui_tick)의 프로그램 출력 경로와 같다.
 #include "core/ExternalOutputs.h"
+#include "core/BusAudio.h"
 #include "core/NdiOutput.h"
 
 #include <obs.hpp>
@@ -102,7 +103,7 @@ struct ExternalOutputs::DeckLink {
 		running = true;
 		obs_add_main_rendered_callback(&DeckLink::render, this);
 
-		obs_output_set_media(output, videoQueue, obs_get_audio());
+		obs_output_set_media(output, videoQueue, BusAudio::audio());
 		if (!obs_output_start(output)) {
 			const char *last = obs_output_get_last_error(output);
 			error = last && *last ? last : "Unable to start the DeckLink output";
@@ -250,7 +251,7 @@ struct ExternalOutputs::Ndi {
 			error = "Unable to create the NDI output";
 			return false;
 		}
-		obs_output_set_media(output, obs_get_video(), obs_get_audio());
+		obs_output_set_media(output, obs_get_video(), BusAudio::audio());
 		sigStop.Connect(obs_output_get_signal_handler(output), "stop", &Ndi::onStop, this);
 		if (!obs_output_start(output)) {
 			const char *last = obs_output_get_last_error(output);

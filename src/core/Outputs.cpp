@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/Outputs.h"
+#include "core/BusAudio.h"
 
 #include "core/SecretStore.h"
 
@@ -1012,7 +1013,7 @@ Outputs::EncoderSet *Outputs::ensureStreamEncoders(const StreamSettings &q, std:
 		error = "Unable to create the audio encoder: " + std::string(aid);
 		return nullptr;
 	}
-	obs_encoder_set_audio(set->audio, obs_get_audio());
+	obs_encoder_set_audio(set->audio, BusAudio::audio());
 	applyStreamVideoSettings(set->video, q, own);
 	applyAudioSettings(set->audio, q.audioBitrate);
 	blog(LOG_INFO, "[stream] 인코더 묶음 %s: %s (%s)", n.c_str(), vid, qualitySummary(q).c_str());
@@ -1367,7 +1368,7 @@ bool Outputs::ensureRecordEncoders(std::string &error)
 			error = "Unable to create the recording audio encoder: " + std::string(id);
 			return false;
 		}
-		obs_encoder_set_audio(recordAudio_, obs_get_audio());
+		obs_encoder_set_audio(recordAudio_, BusAudio::audio());
 	}
 	applyRecordVideoSettings(recordVideo_, recordSettings_, streamSettings_.videoBitrate);
 	applyAudioSettings(recordAudio_, recordSettings_.audioBitrate);
@@ -1592,7 +1593,7 @@ bool Outputs::startIso(const std::vector<IsoTarget> &targets, std::string &error
 		applyRecordVideoSettings(iso->video, recordSettings_, streamSettings_.videoBitrate);
 		obs_encoder_set_video(iso->video, video);
 		applyAudioSettings(iso->audio, recordSettings_.audioBitrate);
-		obs_encoder_set_audio(iso->audio, obs_get_audio());
+		obs_encoder_set_audio(iso->audio, BusAudio::audio());
 		OBSDataAutoRelease s = recordOutputSettings(iso->path, folder, prefix + isoName);
 		obs_output_update(iso->output, s);
 		obs_output_set_video_encoder(iso->output, iso->video);

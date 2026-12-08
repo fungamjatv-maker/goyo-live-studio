@@ -132,10 +132,6 @@ float toDb(float peak)
 
 AudioMixer::AudioMixer()
 {
-	for (auto &bus : peaks_)
-		for (auto &ch : bus)
-			ch.store(0.0f);
-
 	registerAudioOnlyFilter();
 	registerAudioDelayFilter();
 	registerBusSend();
@@ -148,8 +144,6 @@ AudioMixer::AudioMixer()
 		blog(LOG_WARNING, "[audio] 영상 숨김 필터를 만들지 못함: 오디오 버스 장면이 화면에 보일 수 있음");
 	obs_set_output_source(kChannel, sceneSource);
 
-	for (size_t mix = 0; mix < size_t(kBusCount); ++mix)
-		obs_add_raw_audio_callback(mix, nullptr, &AudioMixer::rawAudio, this);
 	busOutputs_[0] = std::make_unique<BusOutput>(1);
 	busOutputs_[1] = std::make_unique<BusOutput>(2);
 	headphones_ = std::make_unique<BusOutput>(kHeadphoneMix);
@@ -161,8 +155,6 @@ AudioMixer::~AudioMixer()
 	for (auto &out : busOutputs_)
 		out.reset();
 	headphones_.reset();
-	for (size_t mix = 0; mix < size_t(kBusCount); ++mix)
-		obs_remove_raw_audio_callback(mix, &AudioMixer::rawAudio, this);
 
 	// 헤드폰 모니터링을 끄고 장면 항목을 뗀 뒤 출력 채널에서 내린다
 	for (auto &[input, item] : items_) {
@@ -188,7 +180,6 @@ void AudioMixer::addInput(Input *input)
 	if (!item)
 		return;
 	items_[input] = item;
-	input->setOutputGain(masterMuted_ ? 0.0f : master_);
 	OBSDataAutoRelease delaySettings = obs_data_create();
 	obs_data_set_int(delaySettings, "delay_ms", syncOffsetMs_ + input->audioOptions().delayMs);
 	OBSSourceAutoRelease delay = obs_source_create_private(kAudioDelayFilterId, "GOYO 싱크 보정", delaySettings);
@@ -323,9 +314,8 @@ void AudioMixer::syncSends(Input *input)
 		obs_source_set_muted(send->source, (input->buses() & bits[i]) == 0 || input->isMuted());
 		if (send->item)
 			obs_sceneitem_set_visible(send->item, !input->isAfv());
-		// 버스 믹서(입력별 A·B 보내는 양, D-055) × 버스 페이더
-		obs_source_set_volume(send->source,
-				      input->volume() * input->audioOptions().busGain[i + 1] * busVolume_[i + 1]);
+		// 버스 믹서(입력별 A·B 보내는 양, D-055). 버스 페이더는 BusAudio에서 (D-072)
+		obs_source_set_volume(send->source, input->volume() * input->audioOptions().busGain[i + 1]);
 	}
 	// 헤드폰 (D-040)
 	if (BusSend *hp = it->second[2].get()) {
@@ -338,13 +328,12 @@ void AudioMixer::syncSends(Input *input)
 			const float fader = input->audioOptions().soloPfl ? 1.0f : input->volume();
 			obs_source_set_volume(hp->source, fader * input->audioOptions().headphones);
 		} else {
-			// MASTER와 같은 소리: MASTER 버튼, AFV, 마스터 페이더·음소거를 따른다
-			obs_source_set_muted(hp->source,
-					     (input->buses() & Input::BusMaster) == 0 || masterMuted_ || input->isMuted());
+			// MASTER와 같은 소리: MASTER 버튼, AFV를 따른다 (마스터 페이더·음소거·설정은 syncBuses)
+			obs_source_set_muted(hp->source, (input->buses() & Input::BusMaster) == 0 || input->isMuted());
 			if (hp->item)
 				obs_sceneitem_set_visible(hp->item, !input->isAfv());
 			// 입력별 헤드폰 볼륨 (오디오 설정 창 아래 다이얼)
-			obs_source_set_volume(hp->source, input->volume() * input->audioOptions().busGain[0] * master_ *
+			obs_source_set_volume(hp->source, input->volume() * input->audioOptions().busGain[0] *
 								  input->audioOptions().headphones);
 		}
 	}
@@ -384,8 +373,7 @@ void AudioMixer::setBusVolume(int bus, float mul)
 	if (bus < 0 || bus >= kBusCount)
 		return;
 	busVolume_[size_t(bus)] = std::max(0.0f, mul);
-	for (auto &[input, pair] : sends_)
-		syncSends(input);
+	syncBuses();
 }
 
 bool AudioMixer::anySolo() const
@@ -398,15 +386,34 @@ void AudioMixer::updateMonitoring()
 	// 솔로가 하나라도 바뀌면 모든 입력의 헤드폰 보내기가 달라진다
 	for (auto &[input, pair] : sends_)
 		syncSends(input);
+	syncBuses();
+}
+
+void AudioMixer::syncBuses()
+{
+	const float master = masterMuted_ ? 0.0f : master_;
+	buses_.setVolume(0, master);
+	buses_.setVolume(1, busVolume_[1]);
+	buses_.setVolume(2, busVolume_[2]);
+	// 헤드폰: 솔로가 없으면 MASTER와 같은 소리 (설정·페이더·음소거), 솔로 중에는 솔로 입력의 소리 그대로
+	const bool solo = anySolo();
+	buses_.setVolume(int(kHeadphoneMix), solo ? 1.0f : master);
+	buses_.setOptions(int(kHeadphoneMix), solo ? AudioOptions() : busOptions_[0]);
+}
+
+void AudioMixer::setBusOptions(int bus, const AudioOptions &options)
+{
+	if (bus < 0 || bus >= kBusCount)
+		return;
+	busOptions_[size_t(bus)] = input_audio::limited(options);
+	buses_.setOptions(bus, busOptions_[size_t(bus)]);
+	syncBuses();
 }
 
 void AudioMixer::setMasterVolume(float mul)
 {
 	master_ = std::max(0.0f, mul);
-	for (auto &[input, item] : items_)
-		input->setOutputGain(masterMuted_ ? 0.0f : master_);
-	for (auto &[input, pair] : sends_)
-		syncSends(input); // 헤드폰은 마스터 페이더·음소거를 따른다
+	syncBuses();
 }
 
 void AudioMixer::setMasterMuted(bool muted)
@@ -432,43 +439,33 @@ bool AudioMixer::setMonitoringDevice(const std::string &name, const std::string 
 	return true;
 }
 
-void AudioMixer::rawAudio(void *param, size_t mix, struct audio_data *data)
-{
-	// 오디오 스레드: 원자 변수에만 쓴다. 출력 형식은 float planar
-	auto *self = static_cast<AudioMixer *>(param);
-	if (mix >= size_t(kBusCount) || !data)
-		return;
-	for (size_t ch = 0; ch < 2; ++ch) {
-		const auto *samples = reinterpret_cast<const float *>(data->data[ch]);
-		if (!samples)
-			continue;
-		float peak = 0.0f;
-		for (uint32_t i = 0; i < data->frames; ++i)
-			peak = std::max(peak, std::fabs(samples[i]));
-		const auto keep = [peak](std::atomic<float> &slot) {
-			float prev = slot.load(std::memory_order_relaxed);
-			while (peak > prev && !slot.compare_exchange_weak(prev, peak, std::memory_order_relaxed)) {
-			}
-		};
-		keep(self->peaks_[mix][ch]);
-		if (mix == 0)
-			keep(self->alertPeak_);
-	}
-}
-
 float AudioMixer::takeAlertPeak()
 {
-	return toDb(alertPeak_.exchange(0.0f));
+	return toDb(buses_.takeAlert());
 }
 
-void AudioMixer::takeBusPeaks(int bus, float &leftDb, float &rightDb)
+void AudioMixer::takeBusPeaks(int bus, float &leftDb, float &rightDb, int reader)
 {
-	if (bus < 0 || bus >= kBusCount) {
-		leftDb = rightDb = kSilenceDb;
-		return;
-	}
-	leftDb = toDb(peaks_[bus][0].exchange(0.0f));
-	rightDb = toDb(peaks_[bus][1].exchange(0.0f));
+	float l, r;
+	buses_.takePost(bus, reader, l, r);
+	leftDb = toDb(l);
+	rightDb = toDb(r);
+}
+
+void AudioMixer::takeBusPrePeaks(int bus, float &leftDb, float &rightDb)
+{
+	float l, r;
+	buses_.takePre(bus, l, r);
+	leftDb = toDb(l);
+	rightDb = toDb(r);
+}
+
+void AudioMixer::takeBusChannelPeaks(int bus, float &leftDb, float &rightDb)
+{
+	float l, r;
+	buses_.takeChannels(bus, l, r);
+	leftDb = toDb(l);
+	rightDb = toDb(r);
 }
 
 } // namespace goyo::core

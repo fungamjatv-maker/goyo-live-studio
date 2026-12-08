@@ -14,6 +14,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
+#include <QPainter>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -62,13 +63,48 @@ QString dbText(float mul)
 
 QString meterText(float db)
 {
-	return db <= -99.0f ? QStringLiteral("-∞") : QString::number(double(db), 'f', 1);
+	return db <= -99.0f ? QStringLiteral("-Inf") : QString::number(double(db), 'f', 1);
 }
 
-QSlider *vFader(QWidget *parent)
+// 눈금 있는 막대 (스타일시트를 쓰면 Qt가 눈금을 그리지 않아서 직접 그린다). 모양은 테마의 AudioSlider
+class TickSlider : public QSlider {
+public:
+	TickSlider(Qt::Orientation o, int ticks, QWidget *parent) : QSlider(o, parent), ticks_(ticks)
+	{
+		setObjectName(QStringLiteral("AudioSlider"));
+		if (o == Qt::Vertical)
+			setFixedWidth(34);
+	}
+
+protected:
+	void paintEvent(QPaintEvent *e) override
+	{
+		{
+			QPainter p(this);
+			p.setPen(QColor(0xc8, 0xcc, 0xd0));
+			constexpr int half = 5; // 손잡이 두께의 반
+			const bool v = orientation() == Qt::Vertical;
+			const int length = (v ? height() : width()) - 2 * half;
+			for (int i = 0; i <= ticks_; ++i) {
+				const int at = half + length * i / ticks_;
+				if (v) {
+					p.drawLine(1, at, 4, at);
+					p.drawLine(width() - 5, at, width() - 2, at);
+				} else {
+					p.drawLine(at, height() - 4, at, height() - 2);
+				}
+			}
+		}
+		QSlider::paintEvent(e);
+	}
+
+private:
+	int ticks_;
+};
+
+QSlider *vFader(QWidget *parent, int ticks = 10)
 {
-	auto *f = new QSlider(Qt::Vertical, parent);
-	f->setObjectName(QStringLiteral("Fader"));
+	auto *f = new TickSlider(Qt::Vertical, ticks, parent);
 	f->setRange(0, kFaderSteps);
 	f->setPageStep(50);
 	f->setFocusPolicy(Qt::NoFocus);
@@ -96,22 +132,82 @@ QLabel *fieldLabel(const QString &text, QWidget *parent)
 
 } // namespace
 
+// 처리 전(하늘) L·R | 처리 후(초록) L·R 막대와 dBFS 눈금. 낮은 소리도 보이게 휜 눈금이고, -36 · -18 dB에서 밝기가 바뀐다
+class SettingsMeter : public QWidget {
+public:
+	static constexpr int kBar = 32, kGap = 2, kPair = 5, kScale = 34;
+
+	explicit SettingsMeter(QWidget *parent) : QWidget(parent)
+	{
+		setFixedWidth(4 * kBar + 2 * kGap + kPair + kScale);
+		setMinimumHeight(290);
+	}
+	static int barX(int i) { return i * kBar + (i > 0 ? kGap : 0) + (i > 1 ? kPair : 0) + (i > 2 ? kGap : 0); }
+	void setLevels(const float (&db)[4])
+	{
+		for (int i = 0; i < 4; ++i)
+			shown_[i] = std::max(db[i], std::max(-100.0f, shown_[i] - 2.5f)); // 50 ms마다
+		update();
+	}
+
+protected:
+	void paintEvent(QPaintEvent *) override
+	{
+		QPainter p(this);
+		static const QColor pre[3] = {QColor(0x00, 0x80, 0x80), QColor(0x00, 0xc0, 0xc0), QColor(0x00, 0xff, 0xff)};
+		static const QColor post[3] = {QColor(0x00, 0x80, 0x00), QColor(0x00, 0xc0, 0x00), QColor(0x00, 0xff, 0x00)};
+		for (int i = 0; i < 4; ++i) {
+			const int x = barX(i);
+			p.fillRect(x, 0, kBar, height(), QColor(0x0a, 0x0f, 0x12));
+			const float from[4] = {-100.0f, -36.0f, -18.0f, 0.0f};
+			for (int band = 0; band < 3 && shown_[i] > from[band]; ++band) {
+				const int bottom = band == 0 ? height() : y(from[band]), top = y(std::min(shown_[i], from[band + 1]));
+				p.fillRect(x, top, kBar, bottom - top, (i < 2 ? pre : post)[band]);
+			}
+		}
+		QFont f = font();
+		f.setPixelSize(12);
+		p.setFont(f);
+		p.setPen(QColor(0xff, 0xff, 0xff));
+		const int x = barX(3) + kBar;
+		for (int db : {1, 3, 6, 9, 12, 18, 24, 36, 90}) {
+			const int at = y(float(-db));
+			p.drawLine(x + 1, at, x + 4, at);
+			p.drawText(QRect(x + 5, at, kScale - 5, 14), Qt::AlignLeft | Qt::AlignVCenter, QString::number(db));
+		}
+	}
+
+private:
+	int y(float db) const { return int(std::lround(height() * (1.0 - std::pow(10.0, double(db) * 0.0129)))); }
+	float shown_[4] = {-100.0f, -100.0f, -100.0f, -100.0f};
+};
+
 AudioSettingsDialog::AudioSettingsDialog(core::Studio &studio, core::Input *input, QWidget *parent)
 	: QDialog(parent),
 	  studio_(studio),
 	  input_(input)
 {
+	build(QStringLiteral("%1 %2").arg(input->number()).arg(QString::fromStdString(input->name())));
+}
+
+AudioSettingsDialog::AudioSettingsDialog(core::Studio &studio, int bus, QWidget *parent)
+	: QDialog(parent),
+	  studio_(studio),
+	  bus_(bus)
+{
+	build(bus == 0 ? QStringLiteral("Master") : bus == 1 ? QStringLiteral("Bus A") : QStringLiteral("Bus B"));
+}
+
+void AudioSettingsDialog::build(const QString &name)
+{
 	setObjectName(QStringLiteral("AudioSettings"));
 	setAttribute(Qt::WA_DeleteOnClose);
-	setWindowTitle(QStringLiteral("Audio Settings - %1 %2")
-			       .arg(input->number())
-			       .arg(QString::fromStdString(input->name())));
-	setMinimumSize(860, 440);
+	setWindowTitle(QStringLiteral("Audio Settings - %1").arg(name));
+	setFixedSize(876, 430); // vMix처럼 크기를 바꿀 수 없다
 
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(0, 0, 0, 0);
 	root->setSpacing(0);
-
 	auto *body = new QHBoxLayout();
 	body->setContentsMargins(0, 0, 0, 0);
 	body->setSpacing(0);
@@ -119,84 +215,64 @@ AudioSettingsDialog::AudioSettingsDialog(core::Studio &studio, core::Input *inpu
 	// ---- 왼쪽 탭 ----
 	tabs_ = new QListWidget(this);
 	tabs_->setObjectName(QStringLiteral("AudioTabs"));
-	tabs_->setFixedWidth(128);
+	tabs_->setFixedWidth(114);
 	tabs_->setFocusPolicy(Qt::NoFocus);
-	for (const QString &t : {QStringLiteral("General"), QStringLiteral("EQ"), QStringLiteral("Compressor"), QStringLiteral("Noise Gate"),
-				QStringLiteral("Channel Mixer"), QStringLiteral("Bus Mixer")})
-		tabs_->addItem(t);
+	tabs_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 	body->addWidget(tabs_);
 
 	// ---- 처리 전 / 처리 후 미터 ----
 	auto *meters = new QWidget(this);
-	meters->setObjectName(QStringLiteral("AudioMeters"));
-	meters->setFixedWidth(150);
-	auto *ml = new QHBoxLayout(meters);
-	ml->setContentsMargins(10, 10, 10, 10);
-	ml->setSpacing(8);
-	ml->addWidget(meterColumn(QStringLiteral("Pre"), "pre", preMeter_, preL_, preR_));
-	ml->addWidget(meterColumn(QStringLiteral("Post"), "post", postMeter_, postL_, postR_));
-	meters->setToolTip(QStringLiteral("Pre: audio as received\nPost: after all effects and gain (before the input fader)"));
+	auto *ml = new QVBoxLayout(meters);
+	ml->setContentsMargins(6, 4, 6, 4);
+	ml->setSpacing(3);
+	auto *heads = new QHBoxLayout();
+	heads->setSpacing(SettingsMeter::kPair);
+	for (const QString &t : {QStringLiteral("Pre"), QStringLiteral("Post")}) {
+		auto *head = new QLabel(t, meters);
+		head->setObjectName(QStringLiteral("MeterHead"));
+		head->setAlignment(Qt::AlignCenter);
+		head->setFixedSize(2 * SettingsMeter::kBar + SettingsMeter::kGap, 23);
+		heads->addWidget(head);
+	}
+	heads->addStretch(1);
+	ml->addLayout(heads);
+	meter_ = new SettingsMeter(meters);
+	ml->addWidget(meter_, 1);
+	auto *nums = new QWidget(meters);
+	nums->setFixedHeight(22);
+	for (int i = 0; i < 4; ++i) {
+		meterValue_[i] = new QLabel(QStringLiteral("-Inf"), nums);
+		meterValue_[i]->setObjectName(QStringLiteral("MeterNum"));
+		meterValue_[i]->setAlignment(Qt::AlignCenter);
+		meterValue_[i]->setGeometry(SettingsMeter::barX(i), 0, SettingsMeter::kBar, 22);
+	}
+	auto *unit = new QLabel(QStringLiteral("dBFS"), nums);
+	unit->setObjectName(QStringLiteral("AudioSmall"));
+	unit->setGeometry(SettingsMeter::barX(3) + SettingsMeter::kBar + 3, 0, SettingsMeter::kScale - 3, 22);
+	ml->addWidget(nums);
+	meters->setToolTip(input_ ? QStringLiteral("Pre: audio as received\nPost: after all effects and gain (before the input fader)")
+				  : QStringLiteral("Pre: mix of all inputs sent to this bus\nPost: after all effects, gain, delay and the fader"));
 	body->addWidget(meters);
 
 	// ---- 탭 내용 ----
 	pages_ = new QStackedWidget(this);
 	pages_->setObjectName(QStringLiteral("AudioPages"));
-	pages_->addWidget(buildGeneral());
-	pages_->addWidget(buildEq());
-	pages_->addWidget(buildCompressor());
-	pages_->addWidget(buildGate());
-	pages_->addWidget(buildChannelMixer());
-	pages_->addWidget(buildBusMixer());
+	const auto add = [this](const QString &title, QWidget *page) {
+		tabs_->addItem(title);
+		pages_->addWidget(page);
+	};
+	add(QStringLiteral("General"), buildGeneral());
+	add(QStringLiteral("EQ"), buildEq());
+	add(QStringLiteral("Compressor"), buildCompressor());
+	add(QStringLiteral("Noise Gate"), buildGate());
+	add(QStringLiteral("Channel Mixer"), buildChannelMixer());
+	if (input_)
+		add(QStringLiteral("Bus Mixer"), buildBusMixer());
 	body->addWidget(pages_, 1);
 	connect(tabs_, &QListWidget::currentRowChanged, pages_, &QStackedWidget::setCurrentIndex);
 	tabs_->setCurrentRow(0);
 	root->addLayout(body, 1);
-
-	// ---- 아래 줄 ----
-	auto *foot = new QWidget(this);
-	foot->setObjectName(QStringLiteral("AudioFoot"));
-	auto *fl = new QHBoxLayout(foot);
-	fl->setContentsMargins(14, 8, 14, 8);
-	fl->setSpacing(10);
-	hpButton_ = new QToolButton(foot);
-	hpButton_->setObjectName(QStringLiteral("AudioHp"));
-	hpButton_->setIcon(theme::icon(QStringLiteral("headphones"), QColor(0x5f, 0xe0, 0x7c)));
-	hpButton_->setToolTip(QStringLiteral("Headphones: click to switch between full volume and off"));
-	fl->addWidget(hpButton_);
-	hpSlider_ = new QSlider(Qt::Horizontal, foot);
-	hpSlider_->setObjectName(QStringLiteral("Volume"));
-	hpSlider_->setRange(0, kFaderSteps);
-	hpSlider_->setFixedWidth(110);
-	hpSlider_->setFocusPolicy(Qt::NoFocus);
-	hpSlider_->setToolTip(QStringLiteral("Headphones volume of this input (recording and streaming are not affected)"));
-	fl->addWidget(hpSlider_);
-	hpValue_ = new QLabel(foot);
-	hpValue_->setObjectName(QStringLiteral("AudioSmall"));
-	hpValue_->setFixedWidth(58);
-	fl->addWidget(hpValue_);
-	fl->addSpacing(12);
-	visible_ = new QCheckBox(QStringLiteral("Visible in Mixer"), foot);
-	fl->addWidget(visible_);
-	fl->addSpacing(14);
-	pfl_ = new QCheckBox(QStringLiteral("Solo PFL"), foot);
-	pfl_->setToolTip(QStringLiteral("Solo (S) listens before the input fader (off = AFL, after the fader)"));
-	fl->addWidget(pfl_);
-	fl->addStretch(1);
-	auto *close = new QPushButton(QStringLiteral("Close"), foot);
-	close->setObjectName(QStringLiteral("AudioClose"));
-	close->setDefault(true);
-	fl->addWidget(close);
-	root->addWidget(foot);
-
-	connect(close, &QPushButton::clicked, this, &QDialog::close);
-	connect(hpSlider_, &QSlider::valueChanged, this,
-		[this](int v) { edit([v](core::AudioOptions &o) { o.headphones = mulFromSlider(v); }); });
-	connect(hpButton_, &QToolButton::clicked, this, [this]() {
-		edit([](core::AudioOptions &o) { o.headphones = o.headphones > 0.0f ? 0.0f : 1.0f; });
-	});
-	connect(visible_, &QCheckBox::toggled, this,
-		[this](bool on) { edit([on](core::AudioOptions &o) { o.visibleInMixer = on; }); });
-	connect(pfl_, &QCheckBox::toggled, this, [this](bool on) { edit([on](core::AudioOptions &o) { o.soloPfl = on; }); });
+	root->addWidget(buildFoot());
 
 	auto *timer = new QTimer(this);
 	timer->setInterval(50);
@@ -206,108 +282,167 @@ AudioSettingsDialog::AudioSettingsDialog(core::Studio &studio, core::Input *inpu
 	refresh();
 }
 
+QWidget *AudioSettingsDialog::buildFoot()
+{
+	auto *foot = new QWidget(this);
+	foot->setObjectName(QStringLiteral("AudioFoot"));
+	foot->setAttribute(Qt::WA_StyledBackground);
+	auto *fl = new QHBoxLayout(foot);
+	fl->setContentsMargins(14, 7, 8, 7);
+	fl->setSpacing(10);
+	if (input_) {
+		hpButton_ = new QToolButton(foot);
+		hpButton_->setObjectName(QStringLiteral("AudioHp"));
+		hpButton_->setIcon(theme::icon(QStringLiteral("headphones"), QColor(0x5f, 0xe0, 0x7c)));
+		hpButton_->setToolTip(QStringLiteral("Headphones: click to switch between full volume and off"));
+		fl->addWidget(hpButton_);
+		hpSlider_ = new QSlider(Qt::Horizontal, foot);
+		hpSlider_->setObjectName(QStringLiteral("Volume"));
+		hpSlider_->setRange(0, kFaderSteps);
+		hpSlider_->setFixedWidth(110);
+		hpSlider_->setFocusPolicy(Qt::NoFocus);
+		hpSlider_->setToolTip(QStringLiteral("Headphones volume of this input (recording and streaming are not affected)"));
+		fl->addWidget(hpSlider_);
+		hpValue_ = new QLabel(foot);
+		hpValue_->setObjectName(QStringLiteral("AudioSmall"));
+		hpValue_->setFixedWidth(58);
+		fl->addWidget(hpValue_);
+		fl->addSpacing(12);
+		visible_ = new QCheckBox(QStringLiteral("Visible in Mixer"), foot);
+		fl->addWidget(visible_);
+		fl->addSpacing(14);
+		pfl_ = new QCheckBox(QStringLiteral("Solo PFL"), foot);
+		pfl_->setToolTip(QStringLiteral("Solo (S) listens before the input fader (off = AFL, after the fader)"));
+		fl->addWidget(pfl_);
+
+		connect(hpSlider_, &QSlider::valueChanged, this,
+			[this](int v) { edit([v](core::AudioOptions &o) { o.headphones = mulFromSlider(v); }); });
+		connect(hpButton_, &QToolButton::clicked, this, [this]() {
+			edit([](core::AudioOptions &o) { o.headphones = o.headphones > 0.0f ? 0.0f : 1.0f; });
+		});
+		connect(visible_, &QCheckBox::toggled, this,
+			[this](bool on) { edit([on](core::AudioOptions &o) { o.visibleInMixer = on; }); });
+		connect(pfl_, &QCheckBox::toggled, this, [this](bool on) { edit([on](core::AudioOptions &o) { o.soloPfl = on; }); });
+	}
+	fl->addStretch(1);
+	auto *close = new QPushButton(QStringLiteral("Close"), foot);
+	close->setObjectName(QStringLiteral("AudioClose"));
+	close->setDefault(true);
+	close->setFixedSize(150, 34);
+	fl->addWidget(close);
+	connect(close, &QPushButton::clicked, this, &QDialog::close);
+	return foot;
+}
+
+const core::AudioOptions &AudioSettingsDialog::options() const
+{
+	return input_ ? input_->audioOptions() : studio_.audio().busOptions(bus_);
+}
+
 AudioSettingsDialog::~AudioSettingsDialog() = default;
 
-QWidget *AudioSettingsDialog::meterColumn(const QString &title, const char *kind, LevelMeter *&meter, QLabel *&left,
-					  QLabel *&right)
+namespace {
+
+// 이름 | 막대, 아래에 값 | Reset. 값 자리에 다른 위젯을 넣을 수 있다
+QSlider *sliderRow(QGridLayout *g, int row, const QString &name, int min, int max, int def, int tick, QWidget *value, QWidget *page)
 {
-	auto *w = new QWidget(this);
-	auto *v = new QVBoxLayout(w);
-	v->setContentsMargins(0, 0, 0, 0);
-	v->setSpacing(4);
-	auto *head = new QLabel(title, w);
-	head->setObjectName(QStringLiteral("MeterHead"));
-	head->setProperty("kind", kind);
-	head->setAlignment(Qt::AlignCenter);
-	head->setFixedHeight(20);
-	v->addWidget(head);
-	meter = new LevelMeter(Qt::Vertical, w);
-	meter->setMinimumHeight(220);
-	meter->setFixedWidth(46); // L·R 두 줄을 숫자 칸 폭에 맞춰 넓게
-	v->addWidget(meter, 1, Qt::AlignHCenter);
-	auto *nums = new QHBoxLayout();
-	nums->setSpacing(3);
-	left = new QLabel(QStringLiteral("-∞"), w);
-	right = new QLabel(QStringLiteral("-∞"), w);
-	for (QLabel *l : {left, right}) {
-		l->setObjectName(QStringLiteral("MeterNum"));
-		l->setAlignment(Qt::AlignCenter);
-		nums->addWidget(l);
-	}
-	v->addLayout(nums);
-	return w;
+	g->addWidget(fieldLabel(name, page), row, 0);
+	auto *s = new TickSlider(Qt::Horizontal, (max - min) / tick, page);
+	s->setRange(min, max);
+	s->setPageStep(10);
+	s->setFixedWidth(250);
+	s->setFixedHeight(30);
+	g->addWidget(s, row, 1);
+	g->addWidget(value, row + 1, 1, Qt::AlignHCenter);
+	auto *reset = new QPushButton(QStringLiteral("Reset"), page);
+	reset->setFixedSize(80, 27);
+	g->addWidget(reset, row, 2);
+	QObject::connect(reset, &QPushButton::clicked, s, [s, def]() { s->setValue(def); });
+	return s;
 }
+
+QLabel *valueLabel(QWidget *page)
+{
+	auto *l = new QLabel(page);
+	l->setObjectName(QStringLiteral("AudioValue"));
+	l->setAlignment(Qt::AlignCenter);
+	return l;
+}
+
+QLabel *smallLabel(QWidget *page)
+{
+	auto *l = new QLabel(page);
+	l->setObjectName(QStringLiteral("AudioSmall"));
+	return l;
+}
+
+QGridLayout *effectGrid(QWidget *page)
+{
+	auto *g = new QGridLayout(page);
+	g->setContentsMargins(14, 12, 14, 12);
+	g->setHorizontalSpacing(12);
+	g->setVerticalSpacing(7);
+	g->setColumnMinimumWidth(0, 120);
+	g->setColumnStretch(4, 1);
+	g->setRowStretch(12, 1);
+	return g;
+}
+
+QString tenths(double v, const QString &unit)
+{
+	return QString::number(std::round(v * 10.0) / 10.0) + unit;
+}
+
+} // namespace
 
 QWidget *AudioSettingsDialog::buildGeneral()
 {
 	auto *page = new QWidget(this);
-	auto *g = new QGridLayout(page);
-	g->setContentsMargins(22, 18, 22, 18);
-	g->setHorizontalSpacing(12);
-	g->setVerticalSpacing(14);
-	g->setColumnStretch(1, 1);
-	int row = 0;
+	QGridLayout *g = effectGrid(page);
 
-	g->addWidget(fieldLabel(QStringLiteral("Format"), page), row, 0);
+	g->addWidget(fieldLabel(QStringLiteral("Format"), page), 0, 0);
 	format_ = new QLabel(page);
 	format_->setObjectName(QStringLiteral("AudioFormat"));
-	g->addWidget(format_, row++, 1, 1, 3);
+	g->addWidget(format_, 0, 1, 1, 2);
 
-	g->addWidget(fieldLabel(QStringLiteral("Channel"), page), row, 0);
+	g->addWidget(fieldLabel(QStringLiteral("Channel"), page), 1, 0);
 	channel_ = new QComboBox(page);
-	channel_->addItem(QStringLiteral("Stereo (All)"), int(core::ChannelMode::Stereo));
-	channel_->addItem(QStringLiteral("Left only (Mono)"), int(core::ChannelMode::MonoLeft));
-	channel_->addItem(QStringLiteral("Right only (Mono)"), int(core::ChannelMode::MonoRight));
-	channel_->addItem(QStringLiteral("Separate Left and Right (2 microphones)"), int(core::ChannelMode::SeparateMono));
-	g->addWidget(channel_, row++, 1, 1, 3);
+	channel_->addItem(QStringLiteral("All"), int(core::ChannelMode::Stereo));
+	channel_->addItem(QStringLiteral("Left (Mono)"), int(core::ChannelMode::MonoLeft));
+	channel_->addItem(QStringLiteral("Right (Mono)"), int(core::ChannelMode::MonoRight));
+	channel_->addItem(input_ ? QStringLiteral("SeparateMono (2 microphones)") : QStringLiteral("Left + Right (Mono)"),
+			  int(core::ChannelMode::SeparateMono));
+	g->addWidget(channel_, 1, 1, 1, 2);
 	channelHint_ = new QLabel(page);
 	channelHint_->setObjectName(QStringLiteral("AudioHint"));
 	channelHint_->setWordWrap(true);
-	g->addWidget(channelHint_, row++, 1, 1, 3);
+	channelHint_->setMinimumHeight(30);
+	g->addWidget(channelHint_, 2, 1, 1, 2);
 
-	g->addWidget(fieldLabel(QStringLiteral("Gain"), page), row, 0);
-	gain_ = new QSlider(Qt::Horizontal, page);
-	gain_->setObjectName(QStringLiteral("AudioSlider"));
-	gain_->setRange(0, int(core::AudioOptions::kMaxGainDb) * kGainSteps);
-	gain_->setPageStep(10);
-	gain_->setTickPosition(QSlider::TicksBelow);
-	gain_->setTickInterval(3 * kGainSteps);
+	gainValue_ = valueLabel(page);
+	gain_ = sliderRow(g, 3, QStringLiteral("Gain"), 0, int(core::AudioOptions::kMaxGainDb) * kGainSteps, 0, kGainSteps, gainValue_, page);
 	gain_->setToolTip(QStringLiteral("Increase volume by 0 to +24 dB"));
-	g->addWidget(gain_, row, 1);
-	gainValue_ = new QLabel(page);
-	gainValue_->setObjectName(QStringLiteral("AudioValue"));
-	gainValue_->setFixedWidth(76);
-	gainValue_->setAlignment(Qt::AlignCenter);
-	g->addWidget(gainValue_, row, 2);
-	auto *gainReset = new QPushButton(QStringLiteral("Reset"), page);
-	g->addWidget(gainReset, row++, 3);
-
 	autoGain_ = new QCheckBox(QStringLiteral("Automatic Gain Control"), page);
-	autoGain_->setToolTip(QStringLiteral("Follows the speech level and adjusts between -12 and +24 dB (applied after Gain)"));
-	g->addWidget(autoGain_, row, 1);
-	autoGainValue_ = new QLabel(page);
-	autoGainValue_->setObjectName(QStringLiteral("AudioSmall"));
-	g->addWidget(autoGainValue_, row++, 2, 1, 2);
+	autoGain_->setToolTip(QStringLiteral("Follows the audio level and adjusts between -12 and +24 dB (applied after Gain)"));
+	g->addWidget(autoGain_, 4, 2, 1, 2);
+	autoGainValue_ = smallLabel(page);
+	g->addWidget(autoGainValue_, 5, 2, 1, 2);
 
-	g->addWidget(fieldLabel(QStringLiteral("Delay"), page), row, 0);
-	delay_ = new QSlider(Qt::Horizontal, page);
-	delay_->setObjectName(QStringLiteral("AudioSlider"));
-	delay_->setRange(0, core::AudioOptions::kMaxDelayMs);
-	delay_->setPageStep(10);
-	delay_->setToolTip(QStringLiteral("Delays the audio of this input only (when audio is earlier than video)"));
-	g->addWidget(delay_, row, 1);
-	delayBox_ = new QSpinBox(page);
+	auto *delayValue = new QWidget(page);
+	auto *dl = new QHBoxLayout(delayValue);
+	dl->setContentsMargins(0, 0, 0, 0);
+	delayBox_ = new QSpinBox(delayValue);
 	delayBox_->setRange(0, core::AudioOptions::kMaxDelayMs);
-	delayBox_->setSuffix(QStringLiteral(" ms"));
-	delayBox_->setFixedWidth(76);
-	g->addWidget(delayBox_, row, 2);
-	auto *delayReset = new QPushButton(QStringLiteral("Reset"), page);
-	g->addWidget(delayReset, row++, 3);
-
-	auto *note = new QLabel(QStringLiteral("Channel → Channel Mixer → Noise Gate → EQ → Compressor → Gain → Automatic Gain Control → Fader"), page);
-	note->setObjectName(QStringLiteral("AudioHint"));
-	g->addWidget(note, row++, 1, 1, 3);
-	g->setRowStretch(row, 1);
+	delayBox_->setButtonSymbols(QAbstractSpinBox::NoButtons);
+	delayBox_->setAlignment(Qt::AlignCenter);
+	delayBox_->setFixedWidth(80);
+	dl->addWidget(delayBox_);
+	auto *ms = smallLabel(delayValue);
+	ms->setText(QStringLiteral("milliseconds"));
+	dl->addWidget(ms);
+	delay_ = sliderRow(g, 6, QStringLiteral("Delay"), 0, core::AudioOptions::kMaxDelayMs, 0, 50, delayValue, page);
+	delay_->setToolTip(input_ ? QStringLiteral("Delays the audio of this input only (when audio is earlier than video)")
+				  : QStringLiteral("Delays the audio of this bus (when audio is earlier than video)"));
 
 	connect(channel_, &QComboBox::activated, this, [this](int idx) {
 		const auto mode = core::ChannelMode(channel_->itemData(idx).toInt());
@@ -315,9 +450,7 @@ QWidget *AudioSettingsDialog::buildGeneral()
 	});
 	connect(gain_, &QSlider::valueChanged, this, [this](int v) {
 		edit([v](core::AudioOptions &o) { o.gainDb = float(v) / kGainSteps; });
-		updateGainLabel();
 	});
-	connect(gainReset, &QPushButton::clicked, this, [this]() { gain_->setValue(0); });
 	connect(autoGain_, &QCheckBox::toggled, this, [this](bool on) { edit([on](core::AudioOptions &o) { o.autoGain = on; }); });
 	connect(delay_, &QSlider::valueChanged, this, [this](int v) {
 		const QSignalBlocker b(delayBox_);
@@ -325,7 +458,6 @@ QWidget *AudioSettingsDialog::buildGeneral()
 		edit([v](core::AudioOptions &o) { o.delayMs = v; });
 	});
 	connect(delayBox_, &QSpinBox::valueChanged, this, [this](int v) { delay_->setValue(v); });
-	connect(delayReset, &QPushButton::clicked, this, [this]() { delay_->setValue(0); });
 	return page;
 }
 
@@ -333,110 +465,72 @@ QWidget *AudioSettingsDialog::buildEq()
 {
 	auto *page = new QWidget(this);
 	auto *v = new QVBoxLayout(page);
-	v->setContentsMargins(22, 14, 22, 14);
+	v->setContentsMargins(14, 10, 14, 10);
 	auto *top = new QHBoxLayout();
-	eqOn_ = new QCheckBox(QStringLiteral("Enable"), page);
+	eqOn_ = new QCheckBox(QStringLiteral("Enable EQ"), page);
 	top->addWidget(eqOn_);
 	top->addStretch(1);
 	auto *reset = new QPushButton(QStringLiteral("Reset"), page);
+	reset->setFixedSize(80, 30);
 	top->addWidget(reset);
 	v->addLayout(top);
-	auto *row = new QHBoxLayout();
-	row->setSpacing(6);
+
+	auto *g = new QGridLayout();
+	g->setHorizontalSpacing(4);
+	g->setVerticalSpacing(4);
+	g->setRowStretch(1, 1);
+	const auto side = [g, page](const QString &text, int row, Qt::Alignment align) {
+		auto *l = new QLabel(text, page);
+		l->setObjectName(QStringLiteral("AudioField"));
+		g->addWidget(l, row, 0, Qt::AlignRight | align);
+	};
+	side(QStringLiteral("+12db"), 1, Qt::AlignTop);
+	side(QStringLiteral("0db"), 1, Qt::AlignVCenter);
+	side(QStringLiteral("-12db"), 1, Qt::AlignBottom);
+	side(QStringLiteral("Hz"), 2, Qt::AlignVCenter);
 	for (int b = 0; b < 10; ++b) {
-		auto *col = new QVBoxLayout();
-		col->setSpacing(4);
-		eqValue_[b] = new QLabel(page);
-		eqValue_[b]->setObjectName(QStringLiteral("AudioSmall"));
-		eqValue_[b]->setAlignment(Qt::AlignCenter);
-		eqValue_[b]->setMinimumWidth(38);
-		col->addWidget(eqValue_[b]);
-		eq_[b] = vFader(page);
+		eq_[b] = vFader(page, 8);
 		const int range = int(core::AudioOptions::kMaxEqDb) * kGainSteps;
 		eq_[b]->setRange(-range, range);
 		eq_[b]->setPageStep(kGainSteps);
-		eq_[b]->setToolTip(QStringLiteral("-12 to +12 dB"));
-		col->addWidget(eq_[b], 1, Qt::AlignHCenter);
+		g->addWidget(eq_[b], 1, b + 1, Qt::AlignHCenter);
+		g->setColumnStretch(b + 1, 1);
 		const int hz = core::AudioOptions::kEqHz[size_t(b)];
-		col->addWidget(tag(hz < 1000 ? QString::number(hz) : QStringLiteral("%1k").arg(hz / 1000), page));
-		row->addLayout(col);
-		connect(eq_[b], &QSlider::valueChanged, this, [this, b](int val) {
-			edit([b, val](core::AudioOptions &o) { o.eqDb[size_t(b)] = float(val) / kGainSteps; });
-			eqValue_[b]->setText(QString::number(double(val) / kGainSteps, 'f', 1));
-		});
+		auto *l = smallLabel(page);
+		l->setText(hz < 1000 ? QString::number(hz) : QStringLiteral("%1k").arg(hz / 1000));
+		g->addWidget(l, 2, b + 1, Qt::AlignHCenter);
+		eqValue_[b] = smallLabel(page);
+		eqValue_[b]->setAlignment(Qt::AlignCenter);
+		eqValue_[b]->setMinimumWidth(34);
+		g->addWidget(eqValue_[b], 0, b + 1, Qt::AlignHCenter);
+		connect(eq_[b], &QSlider::valueChanged, this,
+			[this, b](int val) { edit([b, val](core::AudioOptions &o) { o.eqDb[size_t(b)] = float(val) / kGainSteps; }); });
 	}
-	v->addLayout(row, 1);
+	v->addLayout(g, 1);
 	connect(eqOn_, &QCheckBox::toggled, this, [this](bool on) { edit([on](core::AudioOptions &o) { o.eqOn = on; }); });
-	connect(reset, &QPushButton::clicked, this, [this]() {
-		for (QSlider *s : eq_)
-			s->setValue(0);
-	});
+	connect(reset, &QPushButton::clicked, this, [this]() { edit([](core::AudioOptions &o) { o.eqDb = {}; }); });
 	return page;
 }
-
-namespace {
-
-// 이름 | 막대 | 값 | Reset
-QSlider *sliderRow(QGridLayout *g, int row, const QString &name, int min, int max, int def, QLabel *&value, QWidget *page)
-{
-	g->addWidget(fieldLabel(name, page), row, 0);
-	auto *s = new QSlider(Qt::Horizontal, page);
-	s->setObjectName(QStringLiteral("AudioSlider"));
-	s->setRange(min, max);
-	s->setPageStep(10);
-	g->addWidget(s, row, 1);
-	value = new QLabel(page);
-	value->setObjectName(QStringLiteral("AudioValue"));
-	value->setFixedWidth(76);
-	value->setAlignment(Qt::AlignCenter);
-	g->addWidget(value, row, 2);
-	auto *reset = new QPushButton(QStringLiteral("Reset"), page);
-	g->addWidget(reset, row, 3);
-	QObject::connect(reset, &QPushButton::clicked, s, [s, def]() { s->setValue(def); });
-	return s;
-}
-
-QGridLayout *effectGrid(QWidget *page)
-{
-	auto *g = new QGridLayout(page);
-	g->setContentsMargins(22, 18, 22, 18);
-	g->setHorizontalSpacing(12);
-	g->setVerticalSpacing(14);
-	g->setColumnStretch(1, 1);
-	g->setRowStretch(9, 1);
-	return g;
-}
-
-QString tenths(int v, const QString &unit)
-{
-	return QString::number(double(v) / kGainSteps, 'f', 1) + unit;
-}
-
-} // namespace
 
 QWidget *AudioSettingsDialog::buildCompressor()
 {
 	auto *page = new QWidget(this);
 	QGridLayout *g = effectGrid(page);
-	compOn_ = new QCheckBox(QStringLiteral("Enable"), page);
-	g->addWidget(compOn_, 0, 1);
-	ratio_ = sliderRow(g, 1, QStringLiteral("Ratio"), kGainSteps, int(core::AudioOptions::kMaxRatio) * kGainSteps, kGainSteps, ratioValue_, page);
-	compThreshold_ = sliderRow(g, 2, QStringLiteral("Threshold"), -60 * kGainSteps, 0, -18 * kGainSteps, compThresholdValue_, page);
-	compNow_ = new QLabel(page);
-	compNow_->setObjectName(QStringLiteral("AudioSmall"));
-	g->addWidget(compNow_, 3, 1);
-	auto *note = new QLabel(QStringLiteral("Audio above the Threshold is reduced by the Ratio. 1:1 does nothing."), page);
-	note->setObjectName(QStringLiteral("AudioHint"));
-	g->addWidget(note, 4, 1, 1, 3);
+	compOn_ = new QCheckBox(QStringLiteral("Enable Compressor"), page);
+	g->addWidget(compOn_, 0, 0, 1, 2);
+	ratioValue_ = valueLabel(page);
+	ratio_ = sliderRow(g, 1, QStringLiteral("Ratio"), kGainSteps, int(core::AudioOptions::kMaxRatio) * kGainSteps, kGainSteps,
+			   kGainSteps, ratioValue_, page);
+	compThresholdValue_ = valueLabel(page);
+	compThreshold_ = sliderRow(g, 3, QStringLiteral("Threshold"), -60 * kGainSteps, 0, -18 * kGainSteps, 3 * kGainSteps,
+				   compThresholdValue_, page);
+	compNow_ = smallLabel(page);
+	g->addWidget(compNow_, 5, 1, Qt::AlignHCenter);
 	connect(compOn_, &QCheckBox::toggled, this, [this](bool on) { edit([on](core::AudioOptions &o) { o.compOn = on; }); });
-	connect(ratio_, &QSlider::valueChanged, this, [this](int v) {
-		edit([v](core::AudioOptions &o) { o.compRatio = float(v) / kGainSteps; });
-		ratioValue_->setText(tenths(v, QStringLiteral(":1")));
-	});
-	connect(compThreshold_, &QSlider::valueChanged, this, [this](int v) {
-		edit([v](core::AudioOptions &o) { o.compThreshold = float(v) / kGainSteps; });
-		compThresholdValue_->setText(tenths(v, QStringLiteral(" dB")));
-	});
+	connect(ratio_, &QSlider::valueChanged, this,
+		[this](int v) { edit([v](core::AudioOptions &o) { o.compRatio = float(v) / kGainSteps; }); });
+	connect(compThreshold_, &QSlider::valueChanged, this,
+		[this](int v) { edit([v](core::AudioOptions &o) { o.compThreshold = float(v) / kGainSteps; }); });
 	return page;
 }
 
@@ -444,20 +538,16 @@ QWidget *AudioSettingsDialog::buildGate()
 {
 	auto *page = new QWidget(this);
 	QGridLayout *g = effectGrid(page);
-	gateOn_ = new QCheckBox(QStringLiteral("Enable"), page);
-	g->addWidget(gateOn_, 0, 1);
-	gateThreshold_ = sliderRow(g, 1, QStringLiteral("Threshold"), -100 * kGainSteps, 0, -100 * kGainSteps, gateThresholdValue_, page);
-	gateNow_ = new QLabel(page);
-	gateNow_->setObjectName(QStringLiteral("AudioSmall"));
-	g->addWidget(gateNow_, 2, 1);
-	auto *note = new QLabel(QStringLiteral("Fades out the audio when it drops below the Threshold."), page);
-	note->setObjectName(QStringLiteral("AudioHint"));
-	g->addWidget(note, 3, 1, 1, 3);
+	gateOn_ = new QCheckBox(QStringLiteral("Enable Noise Gate"), page);
+	g->addWidget(gateOn_, 0, 0, 1, 2);
+	gateThresholdValue_ = valueLabel(page);
+	gateThreshold_ = sliderRow(g, 1, QStringLiteral("Threshold"), -100 * kGainSteps, 0, -100 * kGainSteps, 5 * kGainSteps,
+				   gateThresholdValue_, page);
+	gateNow_ = smallLabel(page);
+	g->addWidget(gateNow_, 3, 1, Qt::AlignHCenter);
 	connect(gateOn_, &QCheckBox::toggled, this, [this](bool on) { edit([on](core::AudioOptions &o) { o.gateOn = on; }); });
-	connect(gateThreshold_, &QSlider::valueChanged, this, [this](int v) {
-		edit([v](core::AudioOptions &o) { o.gateThreshold = float(v) / kGainSteps; });
-		gateThresholdValue_->setText(tenths(v, QStringLiteral(" dB")));
-	});
+	connect(gateThreshold_, &QSlider::valueChanged, this,
+		[this](int v) { edit([v](core::AudioOptions &o) { o.gateThreshold = float(v) / kGainSteps; }); });
 	return page;
 }
 
@@ -557,20 +647,18 @@ void AudioSettingsDialog::edit(const std::function<void(core::AudioOptions &)> &
 {
 	if (refreshing_)
 		return;
-	core::AudioOptions o = input_->audioOptions();
+	core::AudioOptions o = options();
 	change(o);
-	studio_.setInputAudioOptions(input_, o);
-}
-
-void AudioSettingsDialog::updateGainLabel()
-{
-	gainValue_->setText(QStringLiteral("+%1 dB").arg(double(input_->audioOptions().gainDb), 0, 'f', 1));
+	if (input_)
+		studio_.setInputAudioOptions(input_, o);
+	else
+		studio_.setBusOptions(bus_, o);
 }
 
 void AudioSettingsDialog::refresh()
 {
 	refreshing_ = true;
-	const core::AudioOptions &o = input_->audioOptions();
+	const core::AudioOptions o = options();
 
 	obs_audio_info oai = {};
 	if (obs_get_audio_info(&oai))
@@ -590,12 +678,12 @@ void AudioSettingsDialog::refresh()
 		channelHint_->setText(QStringLiteral("Right channel on both sides (left is discarded)"));
 		break;
 	case core::ChannelMode::SeparateMono:
-		channelHint_->setText(QStringLiteral("Adjusts two microphones on left and right separately and plays both on both sides. "
-						     "The mixer shows L and R faders"));
+		channelHint_->setText(QStringLiteral("Plays left and right on both sides, with separate volumes in "
+						     "Channel Mixer"));
 		break;
 	}
 	gain_->setValue(int(std::lround(o.gainDb * kGainSteps)));
-	updateGainLabel();
+	gainValue_->setText(tenths(o.gainDb, QStringLiteral(" dB")));
 	autoGain_->setChecked(o.autoGain);
 	delay_->setValue(o.delayMs);
 	delayBox_->setValue(o.delayMs);
@@ -603,28 +691,32 @@ void AudioSettingsDialog::refresh()
 	eqOn_->setChecked(o.eqOn);
 	for (int b = 0; b < 10; ++b) {
 		eq_[b]->setValue(int(std::lround(o.eqDb[size_t(b)] * kGainSteps)));
-		eqValue_[b]->setText(QString::number(double(o.eqDb[size_t(b)]), 'f', 1));
+		eqValue_[b]->setText(tenths(o.eqDb[size_t(b)], QString()));
 	}
 	compOn_->setChecked(o.compOn);
 	ratio_->setValue(int(std::lround(o.compRatio * kGainSteps)));
-	ratioValue_->setText(tenths(ratio_->value(), QStringLiteral(":1")));
+	ratioValue_->setText(tenths(o.compRatio, QStringLiteral(":1")));
 	compThreshold_->setValue(int(std::lround(o.compThreshold * kGainSteps)));
-	compThresholdValue_->setText(tenths(compThreshold_->value(), QStringLiteral(" dB")));
+	compThresholdValue_->setText(tenths(o.compThreshold, QStringLiteral(" dB")));
 	gateOn_->setChecked(o.gateOn);
 	gateThreshold_->setValue(int(std::lround(o.gateThreshold * kGainSteps)));
-	gateThresholdValue_->setText(tenths(gateThreshold_->value(), QStringLiteral(" dB")));
+	gateThresholdValue_->setText(tenths(o.gateThreshold, QStringLiteral(" dB")));
 
 	const bool separate = o.channel == core::ChannelMode::SeparateMono;
 	for (int c = 0; c < 2; ++c) {
 		chFader_[c]->setValue(sliderFromMul(o.channelGain[c]));
 		chValue_[c]->setText(dbText(o.channelGain[c]));
-		chTag_[c]->setText(c == 0 ? (separate ? QStringLiteral("L Microphone") : QStringLiteral("L"))
-					  : (separate ? QStringLiteral("R Microphone") : QStringLiteral("R")));
+		chTag_[c]->setText(c == 0 ? (separate && input_ ? QStringLiteral("L Microphone") : QStringLiteral("L"))
+					  : (separate && input_ ? QStringLiteral("R Microphone") : QStringLiteral("R")));
 	}
 	// 한쪽만 쓰는 채널에서는 안 쓰는 쪽 볼륨을 흐리게
 	chFader_[0]->setEnabled(o.channel != core::ChannelMode::MonoRight);
 	chFader_[1]->setEnabled(o.channel != core::ChannelMode::MonoLeft);
 
+	if (!input_) {
+		refreshing_ = false;
+		return;
+	}
 	const uint32_t bits[3] = {core::Input::BusMaster, core::Input::BusA, core::Input::BusB};
 	for (int b = 0; b < 3; ++b) {
 		busFader_[b]->setValue(sliderFromMul(o.busGain[b]));
@@ -649,32 +741,41 @@ void AudioSettingsDialog::showTab(int index)
 
 void AudioSettingsDialog::tick()
 {
-	float v[4];
-	input_->takeInputPeaks(v[0], v[1]);
-	input_->takeOutputPeaks(v[2], v[3]);
-	preMeter_->setLevels(v[0], v[1]);
-	postMeter_->setLevels(v[2], v[3]);
-	for (int i = 0; i < 4; ++i)
-		hold_[i] = std::max(hold_[i], v[i]);
-	if (++holdTicks_ >= 6) { // 0.3초마다 숫자 갱신
-		QLabel *labels[4] = {preL_, preR_, postL_, postR_};
-		for (int i = 0; i < 4; ++i) {
-			labels[i]->setText(meterText(hold_[i]));
-			hold_[i] = -100.0f;
-		}
-		holdTicks_ = 0;
-		const core::AudioOptions &o = input_->audioOptions();
-		autoGainValue_->setText(o.autoGain ? QStringLiteral("Now %1%2 dB")
-								.arg(input_->autoGainDb() >= 0 ? QStringLiteral("+") : QString())
-								.arg(double(input_->autoGainDb()), 0, 'f', 1)
-						   : QString());
-		compNow_->setText(o.compOn ? QStringLiteral("Now %1 dB").arg(double(input_->compressorDb()), 0, 'f', 1) : QString());
-		gateNow_->setText(!o.gateOn ? QString() : input_->isGateOpen() ? QStringLiteral("Open") : QStringLiteral("Closed"));
+	core::AudioMixer &audio = studio_.audio();
+	float v[4], l, r, agc, comp;
+	bool open;
+	if (input_) {
+		input_->takeInputPeaks(v[0], v[1]);
+		input_->takeOutputPeaks(v[2], v[3]);
+		input_->takeChannelPeaks(1, l, r, false);
+		agc = input_->autoGainDb();
+		comp = input_->compressorDb();
+		open = input_->isGateOpen();
+	} else {
+		audio.takeBusPrePeaks(bus_, v[0], v[1]);
+		audio.takeBusPeaks(bus_, v[2], v[3], 1);
+		audio.takeBusChannelPeaks(bus_, l, r);
+		agc = audio.busState(bus_).agcDb.load();
+		comp = audio.busState(bus_).compDb.load();
+		open = audio.busState(bus_).gateOpen.load();
 	}
-	float l, r;
-	input_->takeChannelPeaks(1, l, r, false);
+	meter_->setLevels(v);
 	chMeter_[0]->setLevels(l, l);
 	chMeter_[1]->setLevels(r, r);
+	for (int i = 0; i < 4; ++i)
+		hold_[i] = std::max(hold_[i], v[i]);
+	if (++holdTicks_ < 6) // 0.3초마다 숫자 갱신
+		return;
+	holdTicks_ = 0;
+	for (int i = 0; i < 4; ++i) {
+		meterValue_[i]->setText(meterText(hold_[i]));
+		hold_[i] = -100.0f;
+	}
+	const core::AudioOptions &o = options();
+	autoGainValue_->setText(o.autoGain ? QStringLiteral("Now %1%2 dB").arg(agc >= 0 ? QStringLiteral("+") : QString()).arg(double(agc), 0, 'f', 1)
+					   : QString());
+	compNow_->setText(o.compOn ? QStringLiteral("Now %1 dB").arg(double(comp), 0, 'f', 1) : QString());
+	gateNow_->setText(!o.gateOn ? QString() : open ? QStringLiteral("Open") : QStringLiteral("Closed"));
 }
 
 } // namespace goyo::ui

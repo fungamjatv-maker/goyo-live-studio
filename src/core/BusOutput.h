@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // BUS A·B를 오디오 출력 장치로 내보내기 (vMix Audio Outputs, D-038).
-// libobs 믹스 트랙(obs_add_raw_audio_callback)을 받아 링 버퍼에 쌓고, 장치 쪽(Qt Multimedia QAudioSink 콜백)이 꺼내 간다.
+// 버스 소리(BusAudio, 처리 뒤)를 받아 링 버퍼에 쌓고, 장치 쪽(Qt Multimedia QAudioSink 콜백)이 꺼내 간다.
 // libobs에는 트랙을 장치로 보내는 API가 없고(모니터링은 소스 단위), core가 Qt UI에 기대지 않도록
 // Qt Multimedia는 이 파일의 구현 안에서만 쓴다. 공개 함수는 메인 스레드에서 부른다.
 #pragma once

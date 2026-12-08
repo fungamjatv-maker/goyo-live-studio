@@ -3,7 +3,7 @@
 // 우리 코드로 만든 libobs 오디오 필터 두 개를 입력 내용 소스 맨 앞과 맨 뒤에 붙인다:
 //   앞(goyo_input_pre) : 처리 전 미터 → 채널(스테레오/왼쪽만/오른쪽만/좌우 따로) + 채널 믹서(L·R 볼륨) → 채널별 미터
 //   뒤(goyo_input_post): 노이즈 게이트 → EQ → 컴프레서 (D-071) → 게인(dB) → 자동 게인 → 처리 후 미터
-// 그 뒤 libobs 소스 볼륨(입력 페이더 × 버스 M × 마스터)과 싱크 보정 지연이 이어진다.
+// 그 뒤 libobs 소스 볼륨(입력 페이더 × 버스 M)과 싱크 보정 지연이 이어진다.
 // 필터는 오디오 스레드에서 돌고, 설정과 미터는 원자 변수로만 주고받는다 (잠금 없음).
 #pragma once
 
@@ -89,6 +89,19 @@ obs_source_t *createPost(); // 호출자가 해제
 PreState *preOf(obs_source_t *filter);
 PostState *postOf(obs_source_t *filter);
 
+// 소리 처리 (오디오 스레드). 입력 필터와 버스(BusAudio)가 함께 쓴다. r은 없을 수 있다 (모노)
+void processPre(PreState *st, float *l, float *r, uint32_t n);
+void processPost(PostState *st, float **ch, int count, uint32_t n, float rate);
+// 설정을 처리 상태에 넣기 (둘 다 없을 수 있다)
+void configure(PreState *pre, PostState *post, const AudioOptions &options);
+// 범위를 벗어난 값을 맞춘다
+AudioOptions limited(AudioOptions options);
+// 프로젝트 파일
+void save(obs_data_t *item, const AudioOptions &options);
+AudioOptions load(obs_data_t *item);
+
+// 최대값 남기기
+void keepPeak(std::atomic<float> &slot, float value);
 // 원자 피크를 꺼내며 0으로 (배율)
 float takePeak(std::atomic<float> &slot);
 

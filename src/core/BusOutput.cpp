@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/BusOutput.h"
 
+#include "core/BusAudio.h"
+
 #include <obs.h>
 
 #include <QAudioDevice>
@@ -125,7 +127,7 @@ struct BusOutput::Impl {
 
 	void stop()
 	{
-		obs_remove_raw_audio_callback(mix, &Impl::rawAudio, this);
+		audio_output_disconnect(BusAudio::audio(), mix, &Impl::rawAudio, this);
 		if (sink) {
 			sink->stop();
 			sink.reset();
@@ -234,7 +236,7 @@ bool BusOutput::setDevice(const std::string &name, const std::string &id, std::s
 		impl->sink.reset();
 		return false;
 	}
-	obs_add_raw_audio_callback(mix_, nullptr, &Impl::rawAudio, raw);
+	audio_output_connect(BusAudio::audio(), mix_, nullptr, &Impl::rawAudio, raw);
 	impl_ = std::move(impl);
 	id_ = id;
 	name_ = name;

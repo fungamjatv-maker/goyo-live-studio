@@ -4,7 +4,7 @@
 //   macOS는 /usr/local/lib/libndi.dylib). 없으면 NDI 출력만 쓸 수 없고 앱은 그대로 동작
 // - 헤더: external/ndi/include (NDI SDK 6.3, 헤더 파일만 MIT 라이선스)
 // - 영상: libobs가 NV12(Rec.709, 제한 범위)로 바꿔 주는 원본 프레임을 비동기 전송 (버퍼 2개 번갈아)
-// - 소리: 32비트 float 평면(FLTP) 그대로 전송. 믹스는 obs_get_audio() 트랙 1 (MASTER)
+// - 소리: 32비트 float 평면(FLTP) 그대로 전송. 믹스는 BusAudio::audio() 트랙 1 (MASTER)
 #pragma once
 
 #include <string>
