@@ -326,7 +326,11 @@ private:
 	obs_sceneitem_t *item_ = nullptr; // rawScene_ 안의 내용 (장면이 소유)
 	obs_scene_t *rawScene_ = nullptr;     // 소유
 	obs_scene_t *pictureScene_ = nullptr; // 소유
-	obs_sceneitem_t *pictureItem_ = nullptr; // scene_ 안의 pictureScene_ (장면이 소유)
+	obs_sceneitem_t *pictureItem_ = nullptr; // scene_ 안의 pictureView_ (장면이 소유)
+	// 장면 사이에 두어, 필요 없을 때 화면 크기 텍스처를 거치지 않게 한다 (D-089)
+	OBSSourceAutoRelease rawView_;     // pictureScene_ 안의 rawScene_. 내용이 화면 밖으로 나갈 수 있는 종류에는 없다
+	OBSSourceAutoRelease pictureView_; // scene_ 안의 pictureScene_
+	void updatePictureCache();
 	OBSSourceAutoRelease freeze_;         // 실시간 입력만: pictureScene_에 붙인 멈춤 필터 (소유)
 	OBSSourceAutoRelease delayFilter_;    // 화면 늦추기 (쓸 때만, 소유)
 	OBSSourceAutoRelease lookFilter_;     // pictureScene_에 붙인 화면 처리 필터 (소유)

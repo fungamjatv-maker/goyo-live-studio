@@ -9,6 +9,7 @@
 #include <graphics/vec4.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -880,6 +881,8 @@ struct View {
 	gs_effect_t *shader = nullptr;
 	gs_texrender_t *tr = nullptr;
 	bool busy = false;
+	std::atomic<bool> cached{false}; // Nested
+	bool fresh = false;              // tr에 이번 프레임의 화면이 있다
 
 	~View()
 	{
@@ -904,8 +907,36 @@ struct View {
 		h = uint32_t(std::max(1.0f, std::round((crop[3] - crop[1]) * H)));
 	}
 
+	// 장면 안의 장면. 크기는 늘 화면 크기
+	void renderNested()
+	{
+		const OBSSource source = current();
+		if (!source)
+			return;
+		// busy: 키 입력이 자기 자신을 다시 그리는 경우 (화면 처리 필터가 멈춰 준다)
+		if (!cached || busy) {
+			obs_source_video_render(source);
+			return;
+		}
+		float W, H;
+		canvasSize(W, H);
+		if (!fresh) {
+			if (!tr)
+				tr = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+			busy = true;
+			fresh = renderTo(tr, uint32_t(W), uint32_t(H), W, H, source);
+			busy = false;
+		}
+		if (fresh)
+			drawFinal(gs_texrender_get_texture(tr), uint32_t(W), uint32_t(H), obs_get_base_effect(OBS_EFFECT_DEFAULT), "Draw");
+	}
+
 	void render()
 	{
+		if (mode == picture::ViewMode::Nested) {
+			renderNested();
+			return;
+		}
 		if (busy)
 			return; // 프리뷰 입력이 프리뷰에 올라간 경우
 		float W, H;
@@ -975,6 +1006,7 @@ void registerView()
 		v->mode = mode == "output" ? picture::ViewMode::Output
 			  : mode == "preview" ? picture::ViewMode::Preview
 			  : mode == "silent"  ? picture::ViewMode::Silent
+			  : mode == "nested"  ? picture::ViewMode::Nested
 					      : picture::ViewMode::Source;
 		return v;
 	};
@@ -989,6 +1021,7 @@ void registerView()
 		static_cast<View *>(data)->size(w, h);
 		return h;
 	};
+	info.video_tick = [](void *data, float) { static_cast<View *>(data)->fresh = false; }; // 그리기와 같은 스레드
 	info.video_render = [](void *data, gs_effect_t *) { static_cast<View *>(data)->render(); };
 	info.enum_active_sources = [](void *data, obs_source_enum_proc_t cb, void *param) {
 		auto *v = static_cast<View *>(data);
@@ -1059,7 +1092,7 @@ obs_source_t *createView(const char *name, ViewMode mode)
 {
 	registerView();
 	OBSDataAutoRelease s = obs_data_create();
-	obs_data_set_string(s, "mode", mode == ViewMode::Output ? "output" : mode == ViewMode::Preview ? "preview" : mode == ViewMode::Silent ? "silent" : "");
+	obs_data_set_string(s, "mode", mode == ViewMode::Output ? "output" : mode == ViewMode::Preview ? "preview" : mode == ViewMode::Silent ? "silent" : mode == ViewMode::Nested ? "nested" : "");
 	return obs_source_create_private(kViewId, name, s);
 }
 
@@ -1095,6 +1128,12 @@ bool setViewTarget(obs_source_t *view, obs_source_t *target)
 	if (old)
 		obs_source_remove_active_child(view, old);
 	return ok;
+}
+
+void setViewCached(obs_source_t *view, bool cached)
+{
+	if (View *v = viewOf(view))
+		v->cached = cached;
 }
 
 void setViewStyle(obs_source_t *view, const float crop[4], const Border &border)

@@ -237,6 +237,42 @@ std::unique_ptr<Input> Input::create(int number, const std::string &name, Kind k
 	return std::unique_ptr<Input>(new Input(number, name, kind, content));
 }
 
+namespace {
+
+// 내용이 늘 화면 안에 그려지는 종류. 나머지(움직이는 자막 · 슬라이드 전환 · Mix 등)는 화면 밖으로 나간 부분을
+// 잘라야 하므로 libobs가 하는 대로 화면 크기 텍스처를 거친다
+bool staysInside(Input::Kind kind)
+{
+	using Kind = Input::Kind;
+	switch (kind) {
+	case Kind::Camera:
+	case Kind::Screen:
+	case Kind::Media:
+	case Kind::Image:
+	case Kind::Srt:
+	case Kind::Color:
+	case Kind::SyncTest:
+	case Kind::Browser:
+	case Kind::List:
+		return true;
+	default:
+		return false;
+	}
+}
+
+// 장면 in을 view를 거쳐 장면 to에 넣는다. view를 못 쓰면 바로 넣는다 (그림은 같고 느릴 뿐)
+obs_sceneitem_t *addNested(obs_scene_t *to, obs_scene_t *in, OBSSourceAutoRelease &view, const std::string &name)
+{
+	obs_source_t *source = obs_scene_get_source(in);
+	view = picture::createView(name.c_str(), picture::ViewMode::Nested);
+	if (view && picture::setViewTarget(view, source))
+		return obs_scene_add(to, view);
+	view = nullptr;
+	return obs_scene_add(to, source);
+}
+
+} // namespace
+
 Input::Input(int number, std::string name, Kind kind, obs_source_t *content)
 	: number_(number),
 	  name_(std::move(name)),
@@ -267,7 +303,10 @@ Input::Input(int number, std::string name, Kind kind, obs_source_t *content)
 		item_ = obs_scene_add(rawScene_, content_);
 		placeContent();
 		pictureScene_ = obs_scene_create_private((name_ + " (picture)").c_str());
-		obs_scene_add(pictureScene_, obs_scene_get_source(rawScene_));
+		if (staysInside(kind_))
+			addNested(pictureScene_, rawScene_, rawView_, name_ + " (raw view)");
+		else
+			obs_scene_add(pictureScene_, obs_scene_get_source(rawScene_));
 		obs_source_t *pic = obs_scene_get_source(pictureScene_);
 		// 나중에 붙인 필터가 바깥쪽: 멈춘 화면에도 색 조절이 걸린다
 		if (isLive() && (freeze_ = live::createFreeze()))
@@ -275,7 +314,7 @@ Input::Input(int number, std::string name, Kind kind, obs_source_t *content)
 		lookFilter_ = picture::createLook();
 		if (lookFilter_)
 			obs_source_filter_add(pic, lookFilter_);
-		pictureItem_ = obs_scene_add(scene_, pic);
+		pictureItem_ = addNested(scene_, pictureScene_, pictureView_, name_ + " (picture view)");
 		position_.apply(pictureItem_, true);
 	} else {
 		obs_scene_add(scene_, content_);
@@ -306,6 +345,9 @@ Input::~Input()
 	for (LayerView &v : layerViews_)
 		if (v.view)
 			picture::setViewTarget(v.view, nullptr);
+	for (obs_source_t *v : {pictureView_.Get(), rawView_.Get()})
+		if (v)
+			picture::setViewTarget(v, nullptr);
 	if (kind_ == Kind::Virtual)
 		picture::setViewTarget(content_, nullptr);
 	for (obs_source_t *f : {preFilter_.Get(), postFilter_.Get()})
@@ -500,6 +542,7 @@ void Input::setLook(const Look &look)
 {
 	look_ = look;
 	picture::setLook(lookFilter_, look_);
+	updatePictureCache();
 	applyDeinterlace();
 }
 
@@ -507,6 +550,14 @@ void Input::setKeyInput(Input *input)
 {
 	keyInput_ = input == this ? nullptr : input;
 	picture::setKeySource(lookFilter_, keyInput_ ? keyInput_->source() : nullptr);
+	updatePictureCache();
+}
+
+// 화면 처리를 쓰면 타일 · 프리뷰 · 출력이 저마다 다시 계산하지 않게 프레임마다 한 번만 그려 나눠 쓴다
+void Input::updatePictureCache()
+{
+	if (pictureView_)
+		picture::setViewCached(pictureView_, keyInput_ || !look_.isNeutral());
 }
 
 void Input::setPosition(const Placement &p)

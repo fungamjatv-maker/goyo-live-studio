@@ -1248,6 +1248,74 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 		studio.setMultiView(0, {});
 		studio.clear();
 	}
+	// ---- 장면 사이의 텍스처를 건너뛰어도 그림이 같은지 (D-089) ----
+	{
+		studio.clear();
+		QImage glass(1920, 1080, QImage::Format_ARGB32);
+		glass.fill(Qt::transparent);
+		{
+			QPainter p(&glass);
+			p.setRenderHint(QPainter::Antialiasing);
+			QLinearGradient g(0, 0, 1920, 0);
+			g.setColorAt(0, QColor(250, 40, 30, 0));
+			g.setColorAt(1, QColor(30, 90, 250, 255));
+			p.fillRect(0, 0, 1920, 700, g);
+			p.setBrush(QColor(240, 220, 40, 128));
+			p.drawEllipse(QPoint(900, 700), 300, 300);
+		}
+		Input *in = image("nested", glass);
+		wait(500);
+		uint32_t cx, cy;
+		{
+			const core::VideoSettings v = core::VideoSettings::current();
+			cx = v.baseWidth;
+			cy = v.baseHeight;
+		}
+		// 예전 방식: 장면을 장면에 바로 넣는다 (libobs가 화면 크기 텍스처를 거친다). 다른 곳의 가장 큰 차이와 평균 차이
+		const auto same = [&](const char *name, obs_source_t *inner, const Placement &place, int most, double mean) {
+			studio.setInputPosition(in, place);
+			wait(120);
+			obs_scene_t *mid = obs_scene_create_private("test-mid"), *top = obs_scene_create_private("test-top");
+			obs_scene_add(mid, inner);
+			place.apply(obs_scene_add(top, obs_scene_get_source(mid)), true);
+			wait(120);
+			const auto a = core::picture::grab(obs_scene_get_source(top), cx, cy), b = core::picture::grab(in->source(), cx, cy);
+			obs_scene_release(top);
+			obs_scene_release(mid);
+			int worst = 0, lit = 0;
+			double sum = 0;
+			for (size_t i = 0; i < a.size() && a.size() == b.size(); ++i) {
+				const int d = std::abs(int(a[i]) - int(b[i]));
+				worst = std::max(worst, d);
+				sum += d;
+				lit += a[i] > 20;
+			}
+			const double average = a.empty() ? 0 : sum / double(a.size());
+			blog(LOG_INFO, "[test] 장면 텍스처 %s: 가장 큰 차이 %d, 평균 %.4f", name, worst, average);
+			truth(name, !a.empty() && a.size() == b.size() && lit > 10000 && worst <= most && average <= mean);
+		};
+		Placement moved;
+		moved.zoom = 0.6f;
+		moved.panX = 0.3f;
+		moved.rotate = 20;
+		Placement cut = moved;
+		cut.rotate = 0;
+		cut.crop[0] = 0.2f;
+		cut.crop[3] = 0.8f;
+		same("텍스처 없이: 그대로", in->rawSource(), Placement(), 2, 0.2);
+		same("텍스처 없이: 옮기고 돌림", in->rawSource(), moved, 12, 0.2);
+		same("텍스처 없이: 자름", in->rawSource(), cut, 12, 0.2);
+		look(in, [](Look &l) { l.red = 40; l.saturation = 1.4f; });
+		same("한 번만 그려 나눠 쓰기: 그대로", in->pictureSource(), Placement(), 2, 0.2);
+		same("한 번만 그려 나눠 쓰기: 옮기고 돌림", in->pictureSource(), moved, 12, 0.2);
+		same("한 번만 그려 나눠 쓰기: 자름", in->pictureSource(), cut, 12, 0.2);
+		// 나눠 쓰는 그림도 프레임마다 새로 그린다
+		look(in, [](Look &l) { l.alpha = 128; });
+		studio.setInputPosition(in, Placement());
+		wait(120);
+		truth("한 번만 그려 나눠 쓰기: 바뀐 값이 바로 보임", std::abs(shot(in->source()).pixelColor(316, 20).alpha() - 127) < 5);
+		studio.clear();
+	}
 	// ---- 켜 둔 채 출력 크기 · 프레임 속도 바꾸기 (D-086) ----
 	{
 		using core::VideoSettings;

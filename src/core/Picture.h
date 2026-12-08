@@ -98,13 +98,16 @@ void setKeySource(obs_source_t *filter, obs_source_t *key);
 
 // 다른 장면을 보여 주는 소스 (호출자가 소유)
 // Silent: Source와 같지만 소리는 넘기지 않는다 (Mix 입력, D-083)
-enum class ViewMode { Source, Output, Preview, Silent };
+// Nested: 장면 안의 장면. libobs는 장면을 장면에 바로 넣으면 늘 화면 크기 텍스처를 한 장 거치므로 그 사이에 둔다 (D-089)
+enum class ViewMode { Source, Output, Preview, Silent, Nested };
 obs_source_t *createView(const char *name, ViewMode mode);
 constexpr const char *kViewId = "goyo_view";
 // 보여 줄 소스. 서로 물리면(자기 자신을 품으면) false이고 아무것도 보여 주지 않는다
 bool setViewTarget(obs_source_t *view, obs_source_t *target);
 // tree를 그릴 때 what도 그리게 되는지 (서로 물리는 입력 막기)
 bool contains(obs_source_t *tree, obs_source_t *what);
+// Nested만. true: 프레임마다 한 번 텍스처에 그려 두고 나눠 쓴다 (효과처럼 여러 번 그리면 비싼 화면), false: 바로 그린다
+void setViewCached(obs_source_t *view, bool cached);
 void setViewStyle(obs_source_t *view, const float crop[4], const Border &border);
 // Preview 입력이 그릴 소스 (프리뷰가 바뀔 때마다)
 void setPreviewSource(obs_source_t *source);
