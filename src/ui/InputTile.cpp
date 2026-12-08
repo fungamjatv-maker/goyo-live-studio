@@ -3,6 +3,7 @@
 
 #include "core/Input.h"
 #include "core/Studio.h"
+#include "core/TitleDesign.h"
 #include "ui/DisplayWidget.h"
 #include "ui/LevelMeter.h"
 #include "ui/Managers.h"
@@ -606,8 +607,21 @@ void InputTile::showMenu(const QPoint &globalPos)
 		       [this]() { studio_.switcher().sendToProgram(input_, core::Switcher::Effect::Cut); });
 	menu.addSeparator();
 	menu.addAction(QStringLiteral("Input Settings"), this, [this]() { emit settingsRequested(input_); });
-	if (input_->kind() == core::Input::Kind::Template)
+	if (input_->kind() == core::Input::Kind::Template) {
+		using core::titles::Phase;
 		menu.addAction(QStringLiteral("Title Editor"), this, [this]() { emit changeRequested(input_); });
+		const bool in = core::titles::totalMs(input_->content(), Phase::In) > 0;
+		const bool out = core::titles::totalMs(input_->content(), Phase::Out) > 0;
+		menu.addAction(QStringLiteral("TransitionIn"), this, [this]() { core::titles::play(input_->content(), Phase::In); })
+			->setEnabled(in || out);
+		menu.addAction(QStringLiteral("TransitionOut"), this, [this]() { core::titles::play(input_->content(), Phase::Out); })
+			->setEnabled(out);
+		QMenu *countdown = menu.addMenu(QStringLiteral("Countdown"));
+		countdown->setEnabled(core::Countdown::supports(input_));
+		countdown->addAction(QStringLiteral("Start"), this, [this]() { studio_.countdown().start(input_); });
+		countdown->addAction(QStringLiteral("Pause / Resume"), this, [this]() { studio_.countdown().pause(input_); });
+		countdown->addAction(QStringLiteral("Stop"), this, [this]() { studio_.countdown().stop(input_); });
+	}
 	menu.addAction(QStringLiteral("Rename"), this, [this]() { emit renameRequested(input_); });
 	// vMix: 입력 분류 색 (입력 창 왼쪽 위 색 탭과 같은 색)
 	QMenu *colors = menu.addMenu(QStringLiteral("Category"));

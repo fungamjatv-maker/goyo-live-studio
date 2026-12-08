@@ -210,6 +210,19 @@ struct Title {
 	// 직접 만든 디자인 (D-075). 처음 쓸 때 만든다. custom이면 이 그림을 그리고, 첫 그림이 될 때까지는 앞의 장면을 그린다
 	std::unique_ptr<DesignLayer> layer;
 	bool custom = false;
+	// 움직임 (D-077): 메인 스레드가 정하고 렌더 스레드가 시간을 잰다
+	WholeMotion whole;
+	Motion in, out;
+	QRectF box;
+	int outTotalMs = 0;
+	Phase phase = Phase::Rest;
+	bool started = false; // phase가 바뀐 뒤 첫 화면이 지났는지
+	uint64_t phaseNs = 0, tickerNs = 0, nowNs = 0;
+	Playback playback() const
+	{
+		const auto ms = [this](uint64_t from) { return nowNs > from ? double(nowNs - from) / 1e6 : 0.0; };
+		return {phase, started ? ms(phaseNs) : 0.0, started || phase == Phase::Out ? ms(tickerNs) : 0.0};
+	}
 };
 
 obs_data_t *textSettings(const Element &e, obs_data_t *settings, float scale)
@@ -305,6 +318,14 @@ void rebuild(Title *t, obs_data_t *settings, const TemplateDef &def)
 void titleUpdate(void *data, obs_data_t *settings)
 {
 	auto *t = static_cast<Title *>(data);
+	{
+		const Design d = designOf(settings);
+		std::lock_guard lock(t->mutex);
+		t->in = d.in;
+		t->out = d.out;
+		t->box = boundsOf(d);
+		t->outTotalMs = d.totalMs(Phase::Out);
+	}
 	if (isCustom(settings)) {
 		uint32_t w, h;
 		canvas(w, h);
@@ -360,6 +381,15 @@ void *titleCreate(obs_data_t *settings, obs_source_t *source)
 {
 	auto *t = new Title;
 	t->self = source;
+	t->tickerNs = t->nowNs = obs_get_video_frame_time();
+	proc_handler_add(obs_source_get_proc_handler(source), "void goyo_title_play(int phase)",
+			 [](void *data, calldata_t *cd) {
+				 auto *t = static_cast<Title *>(data);
+				 std::lock_guard lock(t->mutex);
+				 t->phase = Phase(calldata_int(cd, "phase"));
+				 t->started = false;
+			 },
+			 t);
 	titleUpdate(t, settings);
 	return t;
 }
@@ -378,15 +408,32 @@ void titleDestroy(void *data)
 void titleRender(void *data, gs_effect_t *)
 {
 	auto *t = static_cast<Title *>(data);
-	OBSScene scene;
 	{
 		std::lock_guard lock(t->mutex);
-		if (t->custom && t->layer && t->layer->draw())
-			return;
-		scene = t->scene;
+		const Playback pb = t->playback();
+		if (pb.phase == Phase::Out && pb.ms >= t->outTotalMs)
+			return; // 다 나갔다. 다시 올리거나(In) 내린 뒤(Rest)에 보인다
+		const auto content = [&] {
+			if (t->custom && t->layer && t->layer->draw(pb))
+				return;
+			if (t->scene)
+				obs_source_video_render(obs_scene_get_source(t->scene));
+		};
+		t->whole.draw(t->in, t->out, pb, t->box, QSize(int(t->width), int(t->height)), content);
 	}
-	if (scene)
-		obs_source_video_render(obs_scene_get_source(scene));
+}
+
+void titleTick(void *data, float)
+{
+	auto *t = static_cast<Title *>(data);
+	std::lock_guard lock(t->mutex);
+	t->nowNs = obs_get_video_frame_time();
+	if (!t->started) {
+		t->started = true;
+		t->phaseNs = t->nowNs;
+		if (t->phase != Phase::Out)
+			t->tickerNs = t->nowNs; // 올릴 때마다 처음부터 흐른다
+	}
 }
 
 void titleEnum(void *data, obs_source_enum_proc_t cb, void *param)
@@ -419,6 +466,8 @@ Design designOf(obs_data_t *settings)
 	if (isCustom(settings)) {
 		if (!fromJson(obs_data_get_string(settings, "design"), d))
 			d = plainText({});
+		d.in = motionOf(settings, Phase::In); // 자막 편집 창에서 바꾼 값
+		d.out = motionOf(settings, Phase::Out);
 		for (Object &o : d.objects)
 			if (o.type == Object::Type::Text && obs_data_has_user_value(settings, ("f_" + o.key).c_str()))
 				o.text = fieldText(settings, o.key);
@@ -428,6 +477,8 @@ Design designOf(obs_data_t *settings)
 	if (!def)
 		def = &defs().front();
 	d.name = def->info.name;
+	d.in = motionOf(settings, Phase::In);
+	d.out = motionOf(settings, Phase::Out);
 	int boxes = 0;
 	for (const Element &e : def->elements) {
 		Object o;
@@ -486,6 +537,8 @@ obs_data_t *defaultSettings(const std::string &id)
 	obs_data_set_int(s, "bar", info->colors.bar);
 	obs_data_set_int(s, "accent_text", info->colors.accentText);
 	obs_data_set_int(s, "bar_text", info->colors.barText);
+	setMotion(s, Phase::In, {});
+	setMotion(s, Phase::Out, {});
 	return s;
 }
 
@@ -532,6 +585,7 @@ void registerSources()
 	title.destroy = titleDestroy;
 	title.update = titleUpdate;
 	title.video_render = titleRender;
+	title.video_tick = titleTick;
 	title.enum_active_sources = titleEnum;
 	title.enum_all_sources = titleEnum;
 	title.get_width = titleWidth;

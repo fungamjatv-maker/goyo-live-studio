@@ -60,17 +60,27 @@ public:
 	void tick();
 
 	std::function<void()> onChanged;
+	// 이 입력이 오버레이 말고 출력에도 보이는지 (Studio). 보이면 자막의 움직임을 다시 시작하지 않는다
+	std::function<bool(const Input *)> isOnOutput;
 
 private:
 	void notify();
 	// 채널 설정에 맞게 입력을 감싼 장면 (감쌀 필요가 없으면 입력 장면 그대로)
 	OBSSource wrap(int channel, Input *input);
 	void applyStyle(int channel);
+	// 자막이 사라지는 움직임 (D-077): 움직임이 끝날 때까지 채널에 남겨 둔다
+	void finishLeaving(int channel);
+	bool shownElsewhere(int channel, const Input *input) const;
 
 	std::array<OBSSourceAutoRelease, kCount> transitions_;
 	std::array<Input *, kCount> inputs_{};
 	std::array<Settings, kCount> settings_;
 	std::array<uint64_t, kCount> startedNs_{};
+	struct Leaving {
+		Input *input = nullptr;
+		uint64_t untilNs = 0;
+	};
+	std::array<Leaving, kCount> leaving_;
 	struct Wrapper {
 		OBSSource scene, view, look;
 		obs_sceneitem_t *item = nullptr; // scene이 소유

@@ -1534,14 +1534,18 @@ void MainWindow::fillAddMenu()
 			createFromDialog(r);
 		});
 	};
-	{
-		OBSDataAutoRelease s = core::titles::designSettings(core::titles::plainText("Text"));
-		addTitle("Text only", s);
-	}
+	const std::vector<core::titles::Preset> presets = core::titles::presets();
+	const auto addPreset = [&addTitle](const core::titles::Preset &p) {
+		OBSDataAutoRelease s = core::titles::designSettings(p.design);
+		addTitle(p.design.name, s);
+	};
+	addPreset(presets.front()); // Text only
 	for (const core::titles::TemplateInfo &t : core::titles::templates()) {
 		OBSDataAutoRelease s = core::titles::defaultSettings(t.id);
 		addTitle(t.name, s);
 	}
+	for (size_t i = 1; i < presets.size(); ++i)
+		addPreset(presets[i]);
 	if (const auto mine = core::titles::userTitles(); !mine.empty()) {
 		titles->addSeparator();
 		for (const core::titles::UserTitle &t : mine) {
@@ -1612,6 +1616,15 @@ void MainWindow::showForTest(const QString &what)
 			OBSDataAutoRelease s = core::titles::defaultSettings(id);
 			TitleDesigner(id.empty() ? core::titles::plainText("Text") : core::titles::designOf(s), TitleDesigner::Mode::Library, this).exec();
 		});
+	} else if (p[0] == QLatin1String("titleedit")) { // titleedit:입력[:countdown] 자막 편집 창, 카운트다운 설정 창까지
+		if (p.value(2) == QLatin1String("countdown"))
+			QTimer::singleShot(800, this, []() {
+				QWidget *w = QApplication::activeModalWidget();
+				for (QPushButton *b : w ? w->findChildren<QPushButton *>() : QList<QPushButton *>())
+					if (b->text() == QLatin1String("Settings"))
+						b->click();
+			});
+		QTimer::singleShot(0, this, [this, in = studio_->inputByNumber(number(1))]() { editTitle(in); });
 	} else if (p[0] == QLatin1String("title")) {
 		QTimer::singleShot(0, this, [this]() { addInput(int(core::Input::Kind::Template)); });
 	} else if (p[0] == QLatin1String("input")) {

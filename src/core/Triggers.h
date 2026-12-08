@@ -21,8 +21,9 @@ public:
 		Completion,        // 영상이 끝났을 때
 		PlaybackTime,      // 재생 시간이 timeMs를 지날 때
 		PlaybackRemaining, // 남은 시간이 timeMs보다 적어질 때
+		CountdownCompleted, // 자막의 카운트다운이 끝났을 때
 	};
-	static constexpr int kEventCount = 7;
+	static constexpr int kEventCount = 8;
 	static const char *eventLabel(Event e); // vMix 이름 (OnTransitionIn …). 저장에도 쓴다
 	static bool eventFromLabel(const std::string &label, Event &e);
 	static bool needsTime(Event e) { return e == Event::PlaybackTime || e == Event::PlaybackRemaining; }
@@ -42,6 +43,7 @@ public:
 	void forgetInput(const Input *input);
 	void clear();
 	void tick();
+	void countdownCompleted(Input *input) { fire(input, Event::CountdownCompleted); }
 
 private:
 	struct State {

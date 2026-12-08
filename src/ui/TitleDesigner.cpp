@@ -3,6 +3,9 @@
 
 #include "ui/VmixWidgets.h"
 
+#include <QGroupBox>
+#include <QGridLayout>
+#include <QElapsedTimer>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
@@ -84,6 +87,59 @@ QWidget *titleFieldEdit(bool multiline, const QString &text, std::function<void(
 	return e;
 }
 
+MotionEdit::MotionEdit(titles::Phase phase, bool withDelay, QWidget *parent) : QWidget(parent)
+{
+	const bool in = phase == titles::Phase::In;
+	auto *l = new QHBoxLayout(this);
+	l->setContentsMargins(0, 0, 0, 0);
+	l->setSpacing(4);
+	move_ = new QComboBox(this);
+	const QString way = in ? QStringLiteral("From %1") : QStringLiteral("To %1");
+	move_->addItems({QStringLiteral("None"), QStringLiteral("Fade"), way.arg(QStringLiteral("Left")), way.arg(QStringLiteral("Right")),
+			 way.arg(QStringLiteral("Top")), way.arg(QStringLiteral("Bottom")), QStringLiteral("Wipe"), QStringLiteral("Zoom")});
+	const auto spin = [this, withDelay](int lo, const QString &tip) {
+		auto *s = new QSpinBox(this);
+		s->setRange(lo, 10000);
+		s->setSingleStep(100);
+		s->setSuffix(QStringLiteral(" ms"));
+		s->setFixedWidth(withDelay ? 88 : 104);
+		s->setToolTip(tip);
+		connect(s, &QSpinBox::valueChanged, this, &MotionEdit::edited);
+		return s;
+	};
+	ms_ = spin(1, QStringLiteral("Duration"));
+	l->addWidget(move_, 1);
+	l->addWidget(ms_);
+	if (withDelay) {
+		delay_ = spin(0, QStringLiteral("Delay before it starts"));
+		l->addWidget(delay_);
+	}
+	connect(move_, &QComboBox::currentIndexChanged, this, [this](int i) {
+		ms_->setEnabled(i > 0);
+		if (delay_)
+			delay_->setEnabled(i > 0);
+		emit edited();
+	});
+	setMotion({});
+}
+
+void MotionEdit::setMotion(const titles::Motion &m)
+{
+	const QSignalBlocker a(this);
+	move_->setCurrentIndex(int(m.move));
+	ms_->setValue(m.ms);
+	ms_->setEnabled(m.move != titles::Move::None);
+	if (delay_) {
+		delay_->setValue(m.delayMs);
+		delay_->setEnabled(m.move != titles::Move::None);
+	}
+}
+
+titles::Motion MotionEdit::motion() const
+{
+	return {titles::Move(move_->currentIndex()), ms_->value(), delay_ ? delay_->value() : 0};
+}
+
 // ---------------------------------------------------------------- 화면
 
 DesignCanvas::DesignCanvas(titles::Design &design, QWidget *parent) : QWidget(parent), design_(design)
@@ -91,6 +147,12 @@ DesignCanvas::DesignCanvas(titles::Design &design, QWidget *parent) : QWidget(pa
 	setFixedSize(800, 450);
 	setFocusPolicy(Qt::StrongFocus);
 	setMouseTracking(true);
+}
+
+void DesignCanvas::setPlayback(std::optional<titles::Playback> playback)
+{
+	playback_ = playback;
+	update();
 }
 
 void DesignCanvas::select(int index)
@@ -144,7 +206,9 @@ void DesignCanvas::paintEvent(QPaintEvent *)
 {
 	QPainter p(this);
 	drawChecker(p, size(), 20);
-	titles::paint(p, design_, size(), images_);
+	titles::paint(p, design_, size(), images_, playback_ ? &*playback_ : nullptr);
+	if (playback_)
+		return;
 	p.setRenderHint(QPainter::Antialiasing, false);
 	p.setPen(QPen(QColor(0xff3060), 1));
 	if (guideX_)
@@ -316,6 +380,8 @@ TitleDesigner::TitleDesigner(const titles::Design &design, Mode mode, QWidget *p
 	auto *hint = new QLabel(QStringLiteral("Drag to move, drag the handles to resize. Double click text to edit it."), this);
 	hint->setObjectName(QStringLiteral("VHint"));
 	left->addWidget(hint);
+	left->addSpacing(6);
+	left->addWidget(buildAnimation());
 	left->addStretch(1);
 	root->addLayout(left);
 
@@ -409,6 +475,8 @@ TitleDesigner::TitleDesigner(const titles::Design &design, Mode mode, QWidget *p
 		building_ = true;
 		list_->setCurrentRow(i < 0 ? -1 : int(design_.objects.size()) - 1 - i);
 		building_ = false;
+		playAnimation(false);
+		syncAnimation();
 		buildProperties();
 	});
 	connect(canvas_, &DesignCanvas::edited, this, [this]() {
@@ -427,6 +495,7 @@ TitleDesigner::TitleDesigner(const titles::Design &design, Mode mode, QWidget *p
 	rememberTimer_->setInterval(400);
 	connect(rememberTimer_, &QTimer::timeout, this, &TitleDesigner::remember);
 
+	syncAnimation();
 	refreshList();
 	int first = -1;
 	for (int i = 0; i < int(design_.objects.size()); ++i)
@@ -513,8 +582,100 @@ void TitleDesigner::moveInOrder(int by)
 	remember();
 }
 
+QWidget *TitleDesigner::buildAnimation()
+{
+	using titles::Phase;
+	auto *box = new QGroupBox(QStringLiteral("Animation"), this);
+	auto *grid = new QGridLayout(box);
+	grid->setHorizontalSpacing(12);
+	grid->addWidget(new QLabel(QStringLiteral("In"), box), 0, 1);
+	grid->addWidget(new QLabel(QStringLiteral("Out"), box), 0, 2);
+	grid->addWidget(new QLabel(QStringLiteral("Whole Title"), box), 1, 0);
+	grid->addWidget(new QLabel(QStringLiteral("Selected Object"), box), 2, 0);
+	titleIn_ = new MotionEdit(Phase::In, false, box);
+	titleOut_ = new MotionEdit(Phase::Out, false, box);
+	objectIn_ = new MotionEdit(Phase::In, true, box);
+	objectOut_ = new MotionEdit(Phase::Out, true, box);
+	grid->addWidget(titleIn_, 1, 1);
+	grid->addWidget(titleOut_, 1, 2);
+	grid->addWidget(objectIn_, 2, 1);
+	grid->addWidget(objectOut_, 2, 2);
+	grid->setColumnStretch(1, 1);
+	grid->setColumnStretch(2, 1);
+	play_ = new QPushButton(QStringLiteral("Play"), box);
+	play_->setAutoDefault(false);
+	play_->setMinimumWidth(70);
+	play_->setToolTip(QStringLiteral("Show the animation here. The output is not changed"));
+	grid->addWidget(play_, 1, 3, 2, 1, Qt::AlignVCenter);
+	const auto title = [this]() {
+		design_.in = titleIn_->motion();
+		design_.out = titleOut_->motion();
+		changed();
+	};
+	const auto object = [this]() {
+		const int i = canvas_->selected();
+		if (i < 0)
+			return;
+		design_.objects[size_t(i)].in = objectIn_->motion();
+		design_.objects[size_t(i)].out = objectOut_->motion();
+		changed();
+	};
+	connect(titleIn_, &MotionEdit::edited, this, title);
+	connect(titleOut_, &MotionEdit::edited, this, title);
+	connect(objectIn_, &MotionEdit::edited, this, object);
+	connect(objectOut_, &MotionEdit::edited, this, object);
+	playTimer_ = new QTimer(this);
+	playTimer_->setTimerType(Qt::PreciseTimer);
+	playTimer_->setInterval(16);
+	connect(play_, &QPushButton::clicked, this, [this]() { playAnimation(!playTimer_->isActive()); });
+	return box;
+}
+
+void TitleDesigner::syncAnimation()
+{
+	titleIn_->setMotion(design_.in);
+	titleOut_->setMotion(design_.out);
+	const int i = canvas_->selected();
+	const bool have = i >= 0 && i < int(design_.objects.size());
+	objectIn_->setEnabled(have);
+	objectOut_->setEnabled(have);
+	objectIn_->setMotion(have ? design_.objects[size_t(i)].in : titles::Motion());
+	objectOut_->setMotion(have ? design_.objects[size_t(i)].out : titles::Motion());
+}
+
+// 나타나기 → 잠깐 머물기 (흐르는 글자가 있으면 길게) → 사라지기
+void TitleDesigner::playAnimation(bool on)
+{
+	if (on == playTimer_->isActive())
+		return;
+	playTimer_->disconnect();
+	play_->setText(on ? QStringLiteral("Stop") : QStringLiteral("Play"));
+	if (!on) {
+		playTimer_->stop();
+		canvas_->setPlayback(std::nullopt);
+		return;
+	}
+	const bool ticker = std::any_of(design_.objects.begin(), design_.objects.end(),
+					[](const Object &o) { return o.type == Object::Type::Text && o.scroll != Object::Scroll::None; });
+	const double in = design_.totalMs(titles::Phase::In), hold = in + (ticker ? 12000 : 1200), end = hold + design_.totalMs(titles::Phase::Out);
+	QElapsedTimer clock;
+	clock.start();
+	const auto step = [this, clock, hold, end]() {
+		const double ms = double(clock.elapsed());
+		if (ms >= end + 300) {
+			playAnimation(false);
+			return;
+		}
+		canvas_->setPlayback(ms < hold ? titles::Playback{titles::Phase::In, ms, ms} : titles::Playback{titles::Phase::Out, ms - hold, ms});
+	};
+	connect(playTimer_, &QTimer::timeout, this, step);
+	playTimer_->start();
+	step();
+}
+
 void TitleDesigner::changed()
 {
+	playAnimation(false);
 	canvas_->update();
 	undo_->setEnabled(true);
 	rememberTimer_->start(); // 끄는 동안과 글자를 치는 동안은 한 번으로 묶는다
@@ -523,7 +684,8 @@ void TitleDesigner::changed()
 void TitleDesigner::remember()
 {
 	rememberTimer_->stop();
-	if (history_.back().objects != design_.objects)
+	const titles::Design &last = history_.back();
+	if (last.objects != design_.objects || last.in != design_.in || last.out != design_.out)
 		history_.push_back(design_);
 	if (history_.size() > 100)
 		history_.erase(history_.begin());
@@ -539,8 +701,12 @@ void TitleDesigner::undo()
 	const int keep = canvas_->selected();
 	canvas_->select(-1);
 	design_.objects = history_.back().objects;
+	design_.in = history_.back().in;
+	design_.out = history_.back().out;
 	refreshList();
 	canvas_->select(std::min(keep, int(design_.objects.size()) - 1));
+	playAnimation(false);
+	syncAnimation();
 	canvas_->update();
 	undo_->setEnabled(history_.size() > 1);
 }
@@ -624,6 +790,20 @@ void TitleDesigner::buildProperties()
 			check(QStringLiteral("Italic"), o.italic, &Object::italic);
 			check(QStringLiteral("Shadow"), o.shadow, &Object::shadow);
 			form->addRow(QString(), style);
+			auto *scroll = new QComboBox(w);
+			scroll->addItems({QStringLiteral("Off"), QStringLiteral("Left"), QStringLiteral("Right"), QStringLiteral("Up"),
+					  QStringLiteral("Down")});
+			scroll->setCurrentIndex(int(o.scroll));
+			scroll->setToolTip(QStringLiteral("Text scrolls through the box in this direction"));
+			auto *speed = spin(1, 100, o.speed);
+			speed->setPrefix(QStringLiteral("Speed "));
+			speed->setEnabled(o.scroll != Object::Scroll::None);
+			connect(scroll, &QComboBox::currentIndexChanged, w, [edit, speed](int v) {
+				edit([&](Object &x) { x.scroll = Object::Scroll(v); });
+				speed->setEnabled(v > 0);
+			});
+			connect(speed, &QSpinBox::valueChanged, w, [edit](int v) { edit([&](Object &x) { x.speed = v; }); });
+			form->addRow(QStringLiteral("Ticker"), pair(scroll, speed));
 		} else if (o.type == Object::Type::Image) {
 			auto *file = new QPushButton(QFileInfo(QString::fromStdString(o.file)).fileName(), w);
 			file->setAutoDefault(false);

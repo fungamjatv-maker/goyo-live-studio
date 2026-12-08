@@ -30,6 +30,9 @@ Studio::Studio(MainThreadPoster post)
 	  triggers_(std::make_unique<Triggers>(*this)),
 	  macros_(std::make_unique<Macros>(*this))
 {
+	overlays_->isOnOutput = [this](const Input *in) { return in == switcher_->program() || in == switcher_->incoming(); };
+	switcher_->isOnOverlay = [this](const Input *in) { return overlays_->channelOf(in) >= 0; };
+	countdown_.onCompleted = [this](Input *in) { triggers_->countdownCompleted(in); };
 	// 송출 품질의 영상 소스 (vMix Source: 프로그램 또는 입력 하나)
 	outputs_->inputSource = [this](int number) -> obs_source_t * {
 		for (const auto &in : inputs_)
@@ -103,6 +106,7 @@ void Studio::removeInput(Input *input)
 	playlist_->forgetInput(input);
 	macros_->forgetInput(input);
 	triggers_->forgetInput(input);
+	countdown_.forgetInput(input);
 	for (const auto &in : inputs_)
 		in->forgetInput(input);
 	for (int i = 0; i < transitions::kStingerCount; ++i)
@@ -208,6 +212,7 @@ void Studio::clear()
 	playlist_->setLists({}, 0);
 	macros_->setMacros({});
 	triggers_->clear();
+	countdown_.clear();
 	switcher_->restore(nullptr, nullptr);
 	for (const auto &in : inputs_)
 		audio_->forgetInput(in.get());
@@ -235,6 +240,7 @@ void Studio::unlinkInputs()
 
 void Studio::tick()
 {
+	countdown_.tick();
 	macros_->tick();
 	triggers_->tick();
 	overlays_->tick();

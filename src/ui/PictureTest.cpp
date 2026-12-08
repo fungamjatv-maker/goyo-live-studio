@@ -4,7 +4,10 @@
 #include "core/Input.h"
 #include "core/Overlays.h"
 #include "core/Studio.h"
+#include "core/TitleDesign.h"
 #include "core/Transitions.h"
+
+#include <util/platform.h>
 
 #include <QApplication>
 #include <QDir>
@@ -382,6 +385,159 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 	truth("목록: 반복을 끄면 끝에서 멈춤", !list->stepItem(1));
 	list->setLooping(true);
 	truth("목록: 반복이면 처음으로", list->stepItem(1) && list->listIndex() == 0);
+
+	// ---- 자막의 움직임 (D-077)
+	studio.clear();
+	namespace titles = core::titles;
+	one = image("one", picture(1, QColor(170, 30, 30)));
+	two = image("two", picture(2, QColor(30, 60, 170)));
+	const auto title = [&](const titles::Design &d) {
+		OBSDataAutoRelease s = titles::designSettings(d);
+		return studio.createInput(Input::Kind::Template, d.name, s);
+	};
+	titles::Object box;
+	box.type = titles::Object::Type::Box;
+	box.key = "box";
+	box.x = 960, box.y = 480, box.w = 360, box.h = 240, box.color = 0xFF14C828; // 초록 (화면 160~220, 80~120)
+	titles::Design sliding{"slide", {box}, {titles::Move::Left, 600, 0}, {titles::Move::Fade, 600, 0}};
+	Input *slide = title(sliding);
+	sw.restore(one, two);
+	wait(500);
+	const QPoint place(200, 110);
+	const QColor red(170, 30, 30), boxColour(40, 200, 20);
+	check("움직임 없는 때: 자막이 보임", at(slide, place), boxColour);
+	ov.show(0, slide);
+	wait(60);
+	check("In 처음: 제자리에 없음", output().pixelColor(place), red, 12);
+	wait(800);
+	check("In 끝: 제자리", output().pixelColor(place), boxColour, 12);
+	ov.hide(0);
+	truth("Out: 바로 내린 것으로 봄", !ov.input(0));
+	wait(300);
+	{
+		const QColor c = shot(slide->source()).pixelColor(place);
+		truth("Out 가운데: 흐려지는 중", c.alpha() > 60 && c.alpha() < 200);
+		output().save(QDir(folder).filePath(QStringLiteral("title-out.png")));
+	}
+	wait(800);
+	check("Out 뒤: 출력에 없음", output().pixelColor(place), red, 12);
+	check("Out 뒤: 자막은 다시 보이는 상태", at(slide, place), boxColour);
+	ov.show(0, slide);
+	wait(800);
+	ov.hide(0);
+	wait(100);
+	ov.show(0, slide);
+	wait(1000);
+	check("Out 도중에 다시 올림", output().pixelColor(place), boxColour, 12);
+	sw.setPreview(slide);
+	ov.hide(0, false);
+	sw.cut();
+	wait(60);
+	truth("출력으로 Cut: In 시작", output().pixelColor(place).green() < 100);
+	wait(800);
+	check("출력으로 Cut: In 끝", output().pixelColor(place), boxColour, 12);
+	sw.restore(one, two);
+	// 물체마다 다른 움직임과 늦추기
+	titles::Object late = box;
+	late.key = "late", late.x = 0, late.y = 0, late.color = 0xFFFFFFFF;
+	late.in = {titles::Move::Wipe, 300, 700};
+	Input *objects = title({"objects", {box, late}, {}, {}});
+	wait(400);
+	ov.show(1, objects);
+	wait(350);
+	check("물체 In: 움직임 없는 물체는 바로", output().pixelColor(place), boxColour, 12);
+	truth("물체 In: 늦춘 물체는 아직", output().pixelColor(30, 20) != QColor(255, 255, 255));
+	wait(900);
+	check("물체 In: 끝", output().pixelColor(30, 20), QColor(255, 255, 255), 12);
+	ov.hide(1);
+	// 기본 템플릿
+	OBSDataAutoRelease bs = titles::defaultSettings("lower_third");
+	titles::setMotion(bs, titles::Phase::In, {titles::Move::Bottom, 600, 0});
+	titles::setMotion(bs, titles::Phase::Out, {titles::Move::Zoom, 600, 0});
+	Input *lower = studio.createInput(Input::Kind::Template, "lower", bs);
+	wait(500);
+	const QImage still = shot(lower->source());
+	const auto solid = [](const QImage &im) {
+		int n = 0;
+		for (int y = 0; y < im.height(); ++y)
+			for (int x = 0; x < im.width(); ++x)
+				n += im.pixelColor(x, y).alpha() > 200;
+		return n;
+	};
+	ov.show(0, lower);
+	wait(30);
+	truth("기본 템플릿 In 처음: 화면 밖", solid(shot(lower->source())) < solid(still) / 2);
+	wait(250);
+	output().save(QDir(folder).filePath(QStringLiteral("title-in.png")));
+	wait(800);
+	truth("기본 템플릿 In 끝 = 원래 그림", shot(lower->source()) == still && solid(still) > 500);
+	ov.hide(0);
+	wait(100);
+	studio.removeInput(lower); // 사라지는 도중에 지워도 된다
+	wait(200);
+	check("사라지는 도중에 지움", output().pixelColor(80, 160), red, 12);
+	// 흐르는 글자: speed 4 = 1초에 120 픽셀 (320 폭에서 20)
+	titles::Object words;
+	words.key = "t", words.text = "I", words.x = 0, words.y = 0, words.w = 1920, words.h = 200, words.size = 120;
+	words.scroll = titles::Object::Scroll::Left, words.speed = 20;
+	Input *ticker = title({"ticker", {words}, {}, {}});
+	wait(500);
+	ov.show(0, ticker, false);
+	const auto left = [&]() {
+		const QImage im = shot(ticker->source());
+		for (int x = 0; x < im.width(); ++x)
+			for (int y = 0; y < 30; ++y)
+				if (im.pixelColor(x, y).alpha() > 100)
+					return x;
+		return -1;
+	};
+	wait(500);
+	const int x1 = left();
+	const uint64_t t1 = os_gettime_ns();
+	wait(1000);
+	const int x2 = left();
+	const double moved = (x1 - x2) / (double(os_gettime_ns() - t1) / 1e9);
+	blog(LOG_INFO, "[test] 흐르는 글자 %d → %d, 1초에 %.1f (기대 100)", x1, x2, moved);
+	truth("흐르는 글자의 빠르기", x1 > 0 && x2 > 0 && std::abs(moved - 100) < 8);
+	// 카운트다운과 트리거
+	Input *clock = title(titles::presets().back().design);
+	{
+		OBSDataAutoRelease s = clock->settings();
+		core::Countdown::Settings c = core::Countdown::Settings::load(s);
+		truth("카운트다운: 시간 글자를 고름", c.key == "time" && c.text(0) == "05:00");
+		c.durationMs = 7230000;
+		truth("카운트다운: mm:ss는 시간을 분에 더함", c.text(0) == "120:30");
+		c.reverse = true, c.stopMs = 5000;
+		truth("카운트다운: Reverse는 올려 셈", c.text(0) == "00:05" && c.text(61500) == "01:06");
+		c = core::Countdown::Settings();
+		c.key = "time", c.durationMs = 2000;
+		OBSDataAutoRelease change = obs_data_create();
+		c.save(change);
+		clock->updateSettings(change);
+	}
+	const auto timeText = [&]() {
+		OBSDataAutoRelease s = clock->settings();
+		return titles::fieldText(s, "time");
+	};
+	core::Triggers::Trigger done;
+	done.event = core::Triggers::Event::CountdownCompleted;
+	done.step = {core::Macros::Action::Program, two, int(core::TransitionEffect::Cut)};
+	studio.setInputTriggers(clock, {done});
+	studio.countdown().start(clock);
+	truth("카운트다운 시작", timeText() == "00:02" && studio.countdown().isRunning(clock));
+	wait(1300);
+	truth("카운트다운 1초 뒤", timeText() == "00:01" && sw.program() == one);
+	studio.countdown().pause(clock);
+	wait(1000);
+	truth("카운트다운 일시정지", timeText() == "00:01" && !studio.countdown().isRunning(clock));
+	studio.countdown().pause(clock);
+	wait(1000);
+	truth("카운트다운 끝과 트리거", timeText() == "00:00" && !studio.countdown().isRunning(clock) && sw.program() == two);
+	studio.countdown().stop(clock);
+	truth("카운트다운 정지 = 처음 시간", timeText() == "00:02");
+	studio.countdown().start(clock);
+	studio.removeInput(clock);
+	wait(200);
 	blog(LOG_INFO, "[test] 화면 시험 끝: 실패 %d", failed);
 	QApplication::exit(failed ? 1 : 0);
 }

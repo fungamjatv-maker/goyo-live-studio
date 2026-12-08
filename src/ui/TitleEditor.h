@@ -3,6 +3,7 @@
 // - 왼쪽: 템플릿 목록과 My Titles (바꾸면 같은 이름의 필드 글자는 그대로 옮김)
 // - Edit Design: 지금 자막을 Title Designer로 고친다 (D-075)
 // - 오른쪽 위: 실시간 미리보기 (이 입력을 그대로 그림), 아래: 필드 글자와 색
+// - Animation · Countdown: 나타나기 · 사라지기와 카운트다운 (D-077)
 // - 고치는 대로 바로 입력에 반영 (프로그램·오버레이에 올라가 있으면 방송에도 바로 바뀜), 취소하면 원래대로
 #pragma once
 
@@ -13,9 +14,11 @@
 
 #include <vector>
 
+class QComboBox;
 class QFormLayout;
 class QListWidget;
 class QPushButton;
+class QTimer;
 
 namespace goyo::core {
 class Input;
@@ -25,6 +28,7 @@ class Studio;
 namespace goyo::ui {
 
 class DisplayWidget;
+class MotionEdit;
 
 class TitleEditor : public QDialog {
 	Q_OBJECT
@@ -42,6 +46,10 @@ private:
 	void editDesign();
 	void buildFields();
 	void apply();
+	QWidget *buildAnimation();
+	QWidget *buildCountdown();
+	void countdownSettings();
+	void syncCountdown(); // 카운트다운이 바꾼 글자를 칸에 맞춘다
 	void pickColor(const char *key, QPushButton *button);
 	void refreshSwatch(QPushButton *button, uint32_t abgr);
 
@@ -59,6 +67,10 @@ private:
 	QPushButton *bar_ = nullptr;
 	QPushButton *accentText_ = nullptr;
 	QPushButton *barText_ = nullptr;
+	MotionEdit *in_ = nullptr, *out_ = nullptr;
+	QTimer *showAgain_ = nullptr; // Out을 본 뒤 다시 보이게
+	QWidget *countdownBox_ = nullptr;
+	QComboBox *countdownKey_ = nullptr;
 	bool building_ = false;
 };
 

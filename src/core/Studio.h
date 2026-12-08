@@ -5,6 +5,7 @@
 #pragma once
 
 #include "core/AudioMixer.h"
+#include "core/Countdown.h"
 #include "core/ExternalOutputs.h"
 #include "core/Input.h"
 #include "core/Macros.h"
@@ -94,6 +95,8 @@ public:
 	// 메인 스레드 타이머 (50 ms): 매크로·트리거·자동 재생
 	void tick();
 	Triggers &triggers() { return *triggers_; }
+	// 자막의 카운트다운 (D-077)
+	Countdown &countdown() { return countdown_; }
 	// vMix Stinger 1~8: 영상 입력의 파일과 화면이 바뀌는 때 (Overlay Settings, D-065)
 	Input *stingerInput(int i) const { return stingerInputs_[size_t(i)]; }
 	void setStinger(int i, Input *input, int cutPointMs);
@@ -161,6 +164,7 @@ private:
 	std::vector<std::unique_ptr<Input>> inputs_;
 	std::array<Input *, transitions::kStingerCount> stingerInputs_{};
 	bool direct_ = false;
+	Countdown countdown_;
 	Categories categories_;
 	InputDefaults defaults_;
 	std::unique_ptr<Switcher> switcher_;

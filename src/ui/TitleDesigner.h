@@ -12,12 +12,15 @@
 #include <QWidget>
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
+class QComboBox;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
+class QSpinBox;
 class QTimer;
 class QVBoxLayout;
 
@@ -28,6 +31,23 @@ QPixmap titlePixmap(const core::titles::Design &design, QSize size);
 // 자막 글자 칸: 직접 만든 자막은 여러 줄, 기본 템플릿은 한 줄
 QWidget *titleFieldEdit(bool multiline, const QString &text, std::function<void(const QString &)> edited, QWidget *parent);
 
+// 나타나는 · 사라지는 움직임 고르기: 효과 | 시간 | (늦추기)
+class MotionEdit : public QWidget {
+	Q_OBJECT
+
+public:
+	MotionEdit(core::titles::Phase phase, bool withDelay, QWidget *parent = nullptr);
+	void setMotion(const core::titles::Motion &motion);
+	core::titles::Motion motion() const;
+
+signals:
+	void edited();
+
+private:
+	QComboBox *move_ = nullptr;
+	QSpinBox *ms_ = nullptr, *delay_ = nullptr;
+};
+
 class DesignCanvas : public QWidget {
 	Q_OBJECT
 
@@ -35,6 +55,7 @@ public:
 	explicit DesignCanvas(core::titles::Design &design, QWidget *parent = nullptr);
 	void select(int index);
 	int selected() const { return selected_; }
+	void setPlayback(std::optional<core::titles::Playback> playback); // 움직임 보기. 없으면 편집 화면
 
 signals:
 	void selectionChanged(int index);
@@ -60,6 +81,7 @@ private:
 
 	core::titles::Design &design_;
 	core::titles::ImageCache images_;
+	std::optional<core::titles::Playback> playback_;
 	int selected_ = -1;
 	bool dragging_ = false, moved_ = false;
 	int edge_ = None;
@@ -89,6 +111,9 @@ private:
 	void remember();
 	void moveInOrder(int by);
 	bool checkName();
+	QWidget *buildAnimation();
+	void syncAnimation();
+	void playAnimation(bool on);
 
 	core::titles::Design design_;
 	Mode mode_;
@@ -101,6 +126,9 @@ private:
 	std::function<void()> syncGeometry_; // 화면에서 끌 때 X·Y·W·H 칸을 맞춘다
 	QWidget *textEdit_ = nullptr;
 	QTimer *rememberTimer_ = nullptr;
+	MotionEdit *titleIn_ = nullptr, *titleOut_ = nullptr, *objectIn_ = nullptr, *objectOut_ = nullptr;
+	QPushButton *play_ = nullptr;
+	QTimer *playTimer_ = nullptr;
 	std::vector<core::titles::Design> history_; // 마지막 = 지금
 	bool building_ = false;
 };

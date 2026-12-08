@@ -8,7 +8,9 @@
 #include "ui/Theme.h"
 #include "ui/TitleDesigner.h"
 
+#include <QCheckBox>
 #include <QColorDialog>
+#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -16,8 +18,13 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPlainTextEdit>
 #include <QPushButton>
+#include <QTimeEdit>
+#include <QTimer>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace goyo::ui {
 
@@ -67,9 +74,9 @@ TitleEditor::TitleEditor(core::Studio &studio, core::Input *input, QWidget *pare
 		OBSDataAutoRelease s = titles::defaultSettings(t.id);
 		addChoice(QStringLiteral("%1\n%2").arg(QString::fromStdString(t.name), QString::fromStdString(t.description)), s);
 	}
-	{
-		OBSDataAutoRelease s = titles::designSettings(titles::plainText("Text"));
-		addChoice(QStringLiteral("Text only\nText without a background"), s);
+	for (const titles::Preset &p : titles::presets()) {
+		OBSDataAutoRelease s = titles::designSettings(p.design);
+		addChoice(QStringLiteral("%1\n%2").arg(QString::fromStdString(p.design.name), QString::fromStdString(p.description)), s);
 	}
 	for (const titles::UserTitle &t : titles::userTitles()) {
 		OBSDataAutoRelease s = titles::designSettings(t.design);
@@ -108,6 +115,10 @@ TitleEditor::TitleEditor(core::Studio &studio, core::Input *input, QWidget *pare
 	barText_ = swatch(QStringLiteral("Text on Bar"), "bar_text");
 	colors->addStretch(1);
 	right->addWidget(colorsBox);
+	auto *motion = new QHBoxLayout();
+	motion->addWidget(buildAnimation(), 1);
+	motion->addWidget(buildCountdown(), 1);
+	right->addLayout(motion);
 
 	auto *buttons = new QDialogButtonBox(this);
 	QPushButton *design = buttons->addButton(QStringLiteral("Edit Design..."), QDialogButtonBox::ResetRole);
@@ -123,11 +134,184 @@ TitleEditor::TitleEditor(core::Studio &studio, core::Input *input, QWidget *pare
 	root->addLayout(right);
 
 	connect(list_, &QListWidget::currentRowChanged, this, &TitleEditor::selectChoice);
+	auto *timer = new QTimer(this);
+	connect(timer, &QTimer::timeout, this, &TitleEditor::syncCountdown);
+	timer->start(100);
 	buildFields();
+}
+
+QWidget *TitleEditor::buildAnimation()
+{
+	using titles::Phase;
+	auto *box = new QGroupBox(QStringLiteral("Animation"), this);
+	auto *form = new QFormLayout(box);
+	form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+	showAgain_ = new QTimer(this);
+	showAgain_->setSingleShot(true);
+	connect(showAgain_, &QTimer::timeout, this, [this]() { titles::play(input_->content(), Phase::Rest); });
+	const auto row = [&](Phase phase, const QString &label) {
+		auto *edit = new MotionEdit(phase, false, box);
+		auto *play = new QPushButton(QStringLiteral("▶"), box);
+		play->setAutoDefault(false);
+		play->setFixedWidth(34);
+		play->setStyleSheet(QStringLiteral("padding: 0;"));
+		play->setToolTip(phase == Phase::In ? QStringLiteral("TransitionIn") : QStringLiteral("TransitionOut"));
+		connect(edit, &MotionEdit::edited, this, [this, phase, edit]() {
+			titles::setMotion(working_, phase, edit->motion());
+			apply();
+		});
+		connect(play, &QPushButton::clicked, this, [this, phase]() {
+			showAgain_->stop();
+			titles::play(input_->content(), phase);
+			if (phase == Phase::Out)
+				showAgain_->start(titles::totalMs(input_->content(), phase) + 700);
+		});
+		auto *h = new QHBoxLayout();
+		h->addWidget(edit, 1);
+		h->addWidget(play);
+		form->addRow(label, h);
+		return edit;
+	};
+	in_ = row(Phase::In, QStringLiteral("In"));
+	out_ = row(Phase::Out, QStringLiteral("Out"));
+	return box;
+}
+
+QWidget *TitleEditor::buildCountdown()
+{
+	auto *box = new QGroupBox(QStringLiteral("Countdown"), this);
+	countdownBox_ = box;
+	auto *form = new QFormLayout(box);
+	form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+	countdownKey_ = new QComboBox(box);
+	countdownKey_->setToolTip(QStringLiteral("The text that shows the time"));
+	form->addRow(QStringLiteral("Text"), countdownKey_);
+	connect(countdownKey_, &QComboBox::activated, this, [this]() {
+		core::Countdown::Settings s = core::Countdown::Settings::load(working_);
+		s.key = countdownKey_->currentData().toString().toStdString();
+		s.save(working_);
+		apply();
+	});
+	auto *h = new QHBoxLayout();
+	h->setSpacing(4);
+	const auto button = [&](const QString &text, const QString &tip, void (core::Countdown::*action)(core::Input *)) {
+		auto *b = new QPushButton(text, box);
+		b->setAutoDefault(false);
+		b->setFixedWidth(34);
+		b->setStyleSheet(QStringLiteral("padding: 0;"));
+		b->setToolTip(tip);
+		connect(b, &QPushButton::clicked, this, [this, action]() {
+			core::Countdown::Settings::load(working_).save(working_);
+			apply();
+			(studio_.countdown().*action)(input_);
+			syncCountdown();
+		});
+		h->addWidget(b);
+	};
+	button(QStringLiteral("▶"), QStringLiteral("Start"), &core::Countdown::start);
+	button(QStringLiteral("❚❚"), QStringLiteral("Pause / Resume"), &core::Countdown::pause);
+	button(QStringLiteral("■"), QStringLiteral("Stop and reset"), &core::Countdown::stop);
+	auto *settings = new QPushButton(QStringLiteral("Settings"), box);
+	settings->setAutoDefault(false);
+	connect(settings, &QPushButton::clicked, this, &TitleEditor::countdownSettings);
+	h->addStretch(1);
+	h->addWidget(settings);
+	form->addRow(h);
+	return box;
+}
+
+void TitleEditor::countdownSettings()
+{
+	using core::Countdown;
+	Countdown::Settings s = Countdown::Settings::load(working_);
+	Countdown &cd = studio_.countdown();
+	QDialog dlg(this);
+	dlg.setObjectName(QStringLiteral("CountdownSettings"));
+	dlg.setWindowTitle(QStringLiteral("Countdown Settings"));
+	auto *root = new QVBoxLayout(&dlg);
+	auto *form = new QFormLayout();
+	form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+	form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+	const auto time = [&dlg](int64_t ms) {
+		auto *t = new QTimeEdit(QTime::fromMSecsSinceStartOfDay(int(std::clamp<int64_t>(ms, 0, 86399000))), &dlg);
+		t->setDisplayFormat(QStringLiteral("HH:mm:ss"));
+		t->setMinimumWidth(170);
+		return t;
+	};
+	auto *duration = time(s.durationMs);
+	auto *stop = time(s.stopMs);
+	auto *stopLabel = new QLabel(&dlg);
+	auto *format = new QComboBox(&dlg);
+	for (int i = 0; i < Countdown::kFormatCount; ++i)
+		format->addItem(QString::fromUtf8(Countdown::formatLabel(Countdown::Format(i))));
+	format->setCurrentIndex(int(s.format));
+	auto *reverse = new QCheckBox(QStringLiteral("Reverse"), &dlg);
+	reverse->setChecked(s.reverse);
+	reverse->setToolTip(QStringLiteral("Count up"));
+	auto *zero = new QCheckBox(QStringLiteral("Display 00:00:00 when Stopped"), &dlg);
+	zero->setChecked(s.zeroWhenStopped);
+	const int64_t now = cd.currentMs(input_);
+	auto *current = time(std::max<int64_t>(0, (now + 999) / 1000 * 1000));
+	const QTime shown = current->time();
+	current->setEnabled(now >= 0); // 시작한 뒤에만
+	form->addRow(QStringLiteral("Duration"), duration);
+	form->addRow(stopLabel, stop);
+	form->addRow(QStringLiteral("Display Format"), format);
+	form->addRow(QString(), reverse);
+	form->addRow(QString(), zero);
+	form->addRow(QStringLiteral("Current Time"), current);
+	root->addLayout(form);
+	const auto name = [stopLabel, reverse]() {
+		stopLabel->setText(reverse->isChecked() ? QStringLiteral("Start Time") : QStringLiteral("Stop Time"));
+	};
+	connect(reverse, &QCheckBox::toggled, &dlg, name);
+	name();
+	auto *buttons = new QDialogButtonBox(&dlg);
+	buttons->addButton(QStringLiteral("OK"), QDialogButtonBox::AcceptRole);
+	buttons->addButton(QStringLiteral("Cancel"), QDialogButtonBox::RejectRole);
+	connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+	connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+	root->addWidget(buttons);
+	if (dlg.exec() != QDialog::Accepted)
+		return;
+	s.durationMs = duration->time().msecsSinceStartOfDay();
+	s.stopMs = stop->time().msecsSinceStartOfDay();
+	s.format = Countdown::Format(format->currentIndex());
+	s.reverse = reverse->isChecked();
+	s.zeroWhenStopped = zero->isChecked();
+	s.save(working_);
+	apply();
+	if (current->time() != shown)
+		cd.setCurrentMs(input_, current->time().msecsSinceStartOfDay());
+	cd.settingsChanged(input_);
+	syncCountdown();
+}
+
+void TitleEditor::syncCountdown()
+{
+	const std::string key = core::Countdown::Settings::load(working_).key;
+	OBSDataAutoRelease live = input_->settings();
+	const std::string text = titles::fieldText(live, key);
+	if (key.empty() || text == titles::fieldText(working_, key))
+		return;
+	titles::setFieldText(working_, key, text);
+	building_ = true;
+	const std::vector<titles::Field> fields = titles::fieldsOf(working_);
+	for (size_t i = 0; i < fields.size() && i < size_t(fieldEdits_.size()); ++i) {
+		if (fields[i].key != key)
+			continue;
+		if (auto *area = qobject_cast<QPlainTextEdit *>(fieldEdits_[qsizetype(i)]))
+			area->setPlainText(QString::fromStdString(text));
+		else if (auto *line = qobject_cast<QLineEdit *>(fieldEdits_[qsizetype(i)]))
+			line->setText(QString::fromStdString(text));
+	}
+	building_ = false;
 }
 
 TitleEditor::~TitleEditor()
 {
+	if (showAgain_->isActive())
+		titles::play(input_->content(), titles::Phase::Rest);
 	preview_->monitor().setInput(nullptr);
 }
 
@@ -149,6 +333,10 @@ void TitleEditor::selectChoice(int row)
 	for (const titles::Field &f : titles::fieldsOf(next))
 		if (!custom && !titles::isCustom(working_) && obs_data_has_user_value(working_, ("f_" + f.key).c_str()))
 			titles::setFieldText(next, f.key, titles::fieldText(working_, f.key));
+	if (!custom && !titles::isCustom(working_))
+		for (const titles::Phase phase : {titles::Phase::In, titles::Phase::Out})
+			titles::setMotion(next, phase, titles::motionOf(working_, phase));
+	studio_.countdown().forgetInput(input_); // 새 자막의 다른 글자에 시간을 쓰지 않게
 	working_ = obs_data_create();
 	obs_data_apply(working_, next);
 	buildFields();
@@ -160,7 +348,11 @@ void TitleEditor::editDesign()
 	TitleDesigner dlg(titles::designOf(working_), TitleDesigner::Mode::Input, this);
 	if (dlg.exec() != QDialog::Accepted)
 		return;
+	const core::Countdown::Settings countdown = core::Countdown::Settings::load(working_);
+	const bool counting = obs_data_has_user_value(working_, "cd_ms");
 	working_ = titles::designSettings(dlg.design());
+	if (counting)
+		countdown.save(working_);
 	{
 		const QSignalBlocker block(list_); // 이제 목록의 어느 것과도 다르다
 		list_->setCurrentRow(-1);
@@ -196,6 +388,13 @@ void TitleEditor::buildFields()
 	refreshSwatch(accentText_, uint32_t(obs_data_get_int(working_, "accent_text")));
 	refreshSwatch(bar_, uint32_t(obs_data_get_int(working_, "bar")));
 	refreshSwatch(barText_, uint32_t(obs_data_get_int(working_, "bar_text")));
+	in_->setMotion(titles::motionOf(working_, titles::Phase::In));
+	out_->setMotion(titles::motionOf(working_, titles::Phase::Out));
+	countdownKey_->clear();
+	for (const titles::Field &f : titles::fieldsOf(working_))
+		countdownKey_->addItem(QString::fromStdString(f.label), QString::fromStdString(f.key));
+	countdownKey_->setCurrentIndex(countdownKey_->findData(QString::fromStdString(core::Countdown::Settings::load(working_).key)));
+	countdownBox_->setEnabled(countdownKey_->count() > 0);
 	if (!fieldEdits_.isEmpty())
 		fieldEdits_.front()->setFocus();
 	building_ = false;

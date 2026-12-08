@@ -895,14 +895,18 @@ void AddInputDialog::addTitlePage()
 				row = int(raw->choices.size());
 			raw->choices.push_back({s, name, id});
 		};
-		{
-			OBSDataAutoRelease s = titles::designSettings(titles::plainText("Enter your text here"));
-			add(s, QStringLiteral("Text only"), QStringLiteral("Type any text. Press Return for a new line"), {}, {});
-		}
+		const auto addPreset = [&](const titles::Preset &p) {
+			OBSDataAutoRelease s = titles::designSettings(p.design);
+			add(s, QString::fromStdString(p.design.name), QString::fromStdString(p.description), {}, {});
+		};
+		const std::vector<titles::Preset> presets = titles::presets();
+		addPreset(presets.front()); // Text only
 		for (const titles::TemplateInfo &t : titles::templates()) {
 			OBSDataAutoRelease s = titles::defaultSettings(t.id);
 			add(s, QString::fromStdString(t.name), QString::fromStdString(t.description), {}, {});
 		}
+		for (size_t i = 1; i < presets.size(); ++i)
+			addPreset(presets[i]);
 		for (const titles::UserTitle &t : titles::userTitles()) {
 			OBSDataAutoRelease s = titles::designSettings(t.design);
 			const QString name = QString::fromStdString(t.design.name);

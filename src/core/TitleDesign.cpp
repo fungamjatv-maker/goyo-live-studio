@@ -48,15 +48,21 @@ const char *typeName(Object::Type t)
 	return t == Object::Type::Text ? "text" : t == Object::Type::Box ? "box" : "image";
 }
 
-void paintText(QPainter &p, const Object &o)
+QFont fontOf(const Object &o)
 {
-	if (o.text.empty())
-		return;
 	QFont font(o.font.empty() ? kDefaultFont : QString::fromStdString(o.font));
 	font.setPixelSize(std::max(1, o.size));
 	font.setBold(o.bold);
 	font.setItalic(o.italic);
 	font.setHintingPreference(QFont::PreferNoHinting);
+	return font;
+}
+
+void paintText(QPainter &p, const Object &o)
+{
+	if (o.text.empty())
+		return;
+	const QFont font = fontOf(o);
 	const QFontMetricsF fm(font);
 	const QStringList lines = QString::fromStdString(o.text).split(QLatin1Char('\n'));
 	double width = 1;
@@ -129,6 +135,130 @@ void paintImage(QPainter &p, const Object &o, ImageCache &images)
 	p.restore();
 }
 
+// 흐르는 글자를 한 줄(위아래로 흐르면 한 장)로 편 것. 자리는 (0, 0)부터
+Object stripOf(const Object &o)
+{
+	Object s = o;
+	s.scroll = Object::Scroll::None;
+	s.x = s.y = 0;
+	const bool across = o.scroll == Object::Scroll::Left || o.scroll == Object::Scroll::Right;
+	QStringList lines = QString::fromStdString(o.text).split(QLatin1Char('\n'));
+	const QFontMetricsF fm(fontOf(o));
+	if (across) {
+		lines.removeAll(QString());
+		const QString line = lines.join(QStringLiteral("          "));
+		s.text = line.toStdString();
+		s.align = Object::Align::Left;
+		s.w = std::clamp(fm.horizontalAdvance(line) + 2, 1.0, 100000.0);
+	} else {
+		s.h = std::clamp(fm.height() + fm.lineSpacing() * double(lines.size() - 1), 1.0, 100000.0);
+	}
+	return s;
+}
+
+// 상자 왼쪽 위에서 잰 strip의 자리. ms < 0이면 멈춘 그림
+QPointF stripAt(const Object &o, QSizeF strip, double ms)
+{
+	if (ms < 0)
+		return {0, 0};
+	const bool across = o.scroll == Object::Scroll::Left || o.scroll == Object::Scroll::Right;
+	const double box = across ? o.w : o.h, length = across ? strip.width() : strip.height();
+	const double moved = std::fmod(ms * o.speed * 30.0 / 1000.0, box + length);
+	switch (o.scroll) {
+	case Object::Scroll::Left: return {box - moved, 0};
+	case Object::Scroll::Right: return {moved - length, 0};
+	case Object::Scroll::Up: return {0, box - moved};
+	default: return {0, moved - length};
+	}
+}
+
+void paintTicker(QPainter &p, const Object &o, double ms)
+{
+	const Object strip = stripOf(o);
+	p.save();
+	p.setClipRect(QRectF(o.x, o.y, o.w, o.h), Qt::IntersectClip);
+	p.translate(QPointF(o.x, o.y) + stripAt(o, QSizeF(strip.w, strip.h), ms));
+	paintText(p, strip);
+	p.restore();
+}
+
+void paintObject(QPainter &p, const Object &o, ImageCache &images, double tickerMs)
+{
+	if (o.type == Object::Type::Box)
+		paintBox(p, o);
+	else if (o.type == Object::Type::Image)
+		paintImage(p, o, images);
+	else if (o.scroll != Object::Scroll::None)
+		paintTicker(p, o, tickerMs);
+	else
+		paintText(p, o);
+}
+
+// 움직임의 한 순간
+struct Pose {
+	double opacity = 1, dx = 0, dy = 0, scale = 1;
+	double reveal = 1; // Wipe: 왼쪽부터 보이는 비율
+	bool still() const { return opacity == 1 && dx == 0 && dy == 0 && scale == 1 && reveal == 1; }
+};
+
+Pose poseOf(const Motion &in, const Motion &out, const Playback &pb, QRectF box)
+{
+	Pose r;
+	const Motion &m = pb.phase == Phase::Out ? out : in;
+	if (pb.phase == Phase::Rest || m.move == Move::None)
+		return r;
+	const double t = std::clamp((pb.ms - m.delayMs) / std::max(1, m.ms), 0.0, 1.0);
+	// 들어올 때는 끝에서, 나갈 때는 처음에 천천히
+	const double p = pb.phase == Phase::In ? 1 - std::pow(1 - t, 3) : 1 - std::pow(t, 3);
+	if (p >= 1)
+		return r;
+	switch (m.move) {
+	case Move::Fade: r.opacity = pb.phase == Phase::In ? t : 1 - t; break; // 일정하게
+	case Move::Left: r.dx = -box.right() * (1 - p); break;
+	case Move::Right: r.dx = (kDesignWidth - box.left()) * (1 - p); break;
+	case Move::Top: r.dy = -box.bottom() * (1 - p); break;
+	case Move::Bottom: r.dy = (kDesignHeight - box.top()) * (1 - p); break;
+	case Move::Wipe: r.reveal = p; break;
+	case Move::Zoom: r.scale = std::max(p, 0.001), r.opacity = p; break;
+	default: break;
+	}
+	if (p <= 0)
+		r.opacity = 0;
+	return r;
+}
+
+// 글자 테두리 · 그림자 · 기운 글자가 상자 밖으로 조금 나간다
+QRectF boundsOf(const Object &o)
+{
+	const double pad = o.type == Object::Type::Text ? o.outline * 2.0 + o.size * 0.4 + 2 : 2;
+	return QRectF(o.x, o.y, o.w, o.h).adjusted(-pad, -pad, pad, pad);
+}
+
+const char *kMoveKeys[kMoveCount] = {"none", "fade", "left", "right", "top", "bottom", "wipe", "zoom"};
+const char *kScrollKeys[] = {"none", "left", "right", "up", "down"};
+
+template<size_t N> int indexOf(const char *(&keys)[N], const QString &key)
+{
+	for (size_t i = 0; i < N; ++i)
+		if (key == QLatin1String(keys[i]))
+			return int(i);
+	return 0;
+}
+
+QJsonObject motionJson(const Motion &m)
+{
+	return {{"move", QString::fromLatin1(kMoveKeys[int(m.move)])}, {"ms", m.ms}, {"delay", m.delayMs}};
+}
+
+Motion motionFrom(const QJsonObject &j)
+{
+	Motion m;
+	m.move = Move(indexOf(kMoveKeys, j.value(QStringLiteral("move")).toString()));
+	m.ms = std::clamp(j.value(QStringLiteral("ms")).toInt(500), 1, 10000);
+	m.delayMs = std::clamp(j.value(QStringLiteral("delay")).toInt(0), 0, 10000);
+	return m;
+}
+
 QString folder()
 {
 	return QDir(QString::fromStdString(logging::configDir())).filePath(QStringLiteral("titles"));
@@ -189,15 +319,27 @@ std::string toJson(const Design &design)
 			j["align"] = int(o.align);
 			j["outline"] = o.outline;
 			j["outline_color"] = double(o.outlineColor);
+			if (o.scroll != Object::Scroll::None) {
+				j["scroll"] = QString::fromLatin1(kScrollKeys[int(o.scroll)]);
+				j["speed"] = o.speed;
+			}
 		} else if (o.type == Object::Type::Box) {
 			j["radius"] = o.radius;
 			j["slant"] = o.slant;
 		} else {
 			j["file"] = str(o.file);
 		}
+		if (o.in.move != Move::None)
+			j["in"] = motionJson(o.in);
+		if (o.out.move != Move::None)
+			j["out"] = motionJson(o.out);
 		list.append(j);
 	}
-	const QJsonObject root{{"name", str(design.name)}, {"objects", list}};
+	QJsonObject root{{"name", str(design.name)}, {"objects", list}};
+	if (design.in.move != Move::None)
+		root["in"] = motionJson(design.in);
+	if (design.out.move != Move::None)
+		root["out"] = motionJson(design.out);
 	return QJsonDocument(root).toJson(QJsonDocument::Compact).toStdString();
 }
 
@@ -208,6 +350,8 @@ bool fromJson(const std::string &json, Design &design)
 		return false;
 	Design d;
 	d.name = doc.object().value(QStringLiteral("name")).toString().toStdString();
+	d.in = motionFrom(doc.object().value(QStringLiteral("in")).toObject());
+	d.out = motionFrom(doc.object().value(QStringLiteral("out")).toObject());
 	// 파일에서 온 값은 그릴 수 있는 범위로 자른다
 	const auto num = [](const QJsonObject &j, const char *key, double fallback, double lo, double hi) {
 		return std::clamp(j.value(QLatin1String(key)).toDouble(fallback), lo, hi);
@@ -238,6 +382,10 @@ bool fromJson(const std::string &json, Design &design)
 		o.radius = int(num(j, "radius", 0, 0, 1000));
 		o.slant = int(num(j, "slant", 0, -1000, 1000));
 		o.file = j.value(QStringLiteral("file")).toString().toStdString();
+		o.scroll = Object::Scroll(indexOf(kScrollKeys, j.value(QStringLiteral("scroll")).toString()));
+		o.speed = int(num(j, "speed", 4, 1, 100));
+		o.in = motionFrom(j.value(QStringLiteral("in")).toObject());
+		o.out = motionFrom(j.value(QStringLiteral("out")).toObject());
 		d.objects.push_back(std::move(o));
 	}
 	design = std::move(d);
@@ -258,6 +406,88 @@ Design plainText(const std::string &text)
 	return {"Text only", {o}};
 }
 
+int Design::totalMs(Phase phase) const
+{
+	if (phase == Phase::Rest)
+		return 0;
+	int ms = (phase == Phase::In ? in : out).totalMs();
+	for (const Object &o : objects)
+		ms = std::max(ms, (phase == Phase::In ? o.in : o.out).totalMs());
+	return ms;
+}
+
+Motion motionOf(obs_data_t *settings, Phase phase)
+{
+	const std::string prefix = phase == Phase::Out ? "out_" : "in_";
+	Motion m;
+	m.move = Move(indexOf(kMoveKeys, QString::fromUtf8(obs_data_get_string(settings, (prefix + "move").c_str()))));
+	const int ms = int(obs_data_get_int(settings, (prefix + "ms").c_str()));
+	m.ms = ms > 0 ? std::min(ms, 10000) : 500;
+	return m;
+}
+
+void setMotion(obs_data_t *settings, Phase phase, const Motion &motion)
+{
+	const std::string prefix = phase == Phase::Out ? "out_" : "in_";
+	obs_data_set_string(settings, (prefix + "move").c_str(), kMoveKeys[int(motion.move)]);
+	obs_data_set_int(settings, (prefix + "ms").c_str(), motion.ms);
+}
+
+std::vector<Preset> presets()
+{
+	std::vector<Preset> list;
+	Design text = plainText("Enter your text here");
+	list.push_back({text, "Type any text. Press Return for a new line"});
+
+	const auto box = [](const char *key, const char *name, double x, double y, double w, double h, uint32_t color) {
+		Object o;
+		o.type = Object::Type::Box;
+		o.key = key, o.name = name;
+		o.x = x, o.y = y, o.w = w, o.h = h, o.color = color;
+		return o;
+	};
+	const auto words = [](const char *key, const char *name, double x, double y, double w, double h, int size, const char *t) {
+		Object o;
+		o.key = key, o.name = name, o.text = t;
+		o.x = x, o.y = y, o.w = w, o.h = h, o.size = size;
+		return o;
+	};
+	constexpr uint32_t kAccent = 0xFFF53D6D, kDark = 0xF0261A16;
+	{
+		Design d{"Ticker", {box("bar", "Bar", 0, 990, 1920, 60, kDark)}, {}, {}};
+		Object t = words("text", "Message", 230, 990, 1690, 60, 32, "Enter your news here\nEach line follows the one before");
+		t.bold = false;
+		t.scroll = Object::Scroll::Left;
+		d.objects.push_back(t);
+		d.objects.push_back(box("tag", "Label Background", 0, 990, 230, 60, kAccent));
+		Object l = words("label", "Label", 0, 990, 230, 60, 32, "NEWS");
+		l.align = Object::Align::Center;
+		d.objects.push_back(l);
+		d.in = d.out = {Move::Bottom, 400, 0};
+		list.push_back({d, "Text that scrolls along the bottom"});
+	}
+	{
+		Object t = words("text", "Credits", 360, 0, 1200, 1080, 56, "Director\nFirstname Lastname\n\nCamera\nFirstname Lastname\n\nThank you for watching");
+		t.align = Object::Align::Center;
+		t.shadow = true;
+		t.scroll = Object::Scroll::Up;
+		list.push_back({{"Credits", {t}, {}, {}}, "Lines that scroll up the screen"});
+	}
+	{
+		Design d{"Countdown", {box("bar", "Background", 710, 420, 500, 240, kDark)}, {}, {}};
+		d.objects.front().radius = 16;
+		Object h = words("label", "Label", 740, 436, 440, 60, 34, "Starting Soon");
+		h.align = Object::Align::Center;
+		d.objects.push_back(h);
+		Object t = words("time", "Time", 730, 500, 460, 140, 120, "05:00");
+		t.align = Object::Align::Center;
+		d.objects.push_back(t);
+		d.in = d.out = {Move::Fade, 500, 0};
+		list.push_back({d, "Counts down to the start of the show"});
+	}
+	return list;
+}
+
 bool isCustom(obs_data_t *settings)
 {
 	return std::string(obs_data_get_string(settings, "template")) == kCustomId;
@@ -268,6 +498,8 @@ obs_data_t *designSettings(const Design &design)
 	obs_data_t *s = obs_data_create();
 	obs_data_set_string(s, "template", kCustomId);
 	obs_data_set_string(s, "design", toJson(design).c_str());
+	setMotion(s, Phase::In, design.in);
+	setMotion(s, Phase::Out, design.out);
 	for (const Object &o : design.objects)
 		if (o.type == Object::Type::Text)
 			setFieldText(s, o.key, o.text);
@@ -283,42 +515,83 @@ std::vector<Field> fieldsOf(obs_data_t *settings)
 	std::vector<Field> out;
 	for (const Object &o : designOf(settings).objects)
 		if (o.type == Object::Type::Text)
-			out.push_back({o.key, o.name, {}});
+			out.push_back({o.key, o.name, o.text});
 	return out;
 }
 
-void paint(QPainter &p, const Design &design, QSizeF size, ImageCache &images)
+QRectF boundsOf(const Design &design)
 {
+	QRectF r;
+	for (const Object &o : design.objects)
+		r |= boundsOf(o);
+	return r & QRectF(0, 0, kDesignWidth, kDesignHeight);
+}
+
+namespace {
+
+// pose를 그리는 좌표에 넣는다. 투명도는 겹치는 부분이 비치지 않게 한 장으로 그린 뒤 한 번에
+void paintPosed(QPainter &p, const Pose &pose, QRectF box, const std::function<void(QPainter &)> &content)
+{
+	if (pose.still()) {
+		content(p);
+		return;
+	}
+	if (pose.opacity <= 0)
+		return;
 	p.save();
-	p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
-	p.scale(size.width() / kDesignWidth, size.height() / kDesignHeight);
-	for (const Object &o : design.objects) {
-		if (o.type == Object::Type::Text)
-			paintText(p, o);
-		else if (o.type == Object::Type::Box)
-			paintBox(p, o);
-		else
-			paintImage(p, o, images);
+	p.translate(pose.dx, pose.dy);
+	p.translate(box.center());
+	p.scale(pose.scale, pose.scale);
+	p.translate(-box.center());
+	if (pose.reveal < 1)
+		p.setClipRect(QRectF(box.left(), box.top(), box.width() * pose.reveal, box.height()), Qt::IntersectClip);
+	if (pose.opacity < 1) {
+		const QTransform device = p.deviceTransform();
+		QImage image(QSize(p.device()->width(), p.device()->height()) * p.device()->devicePixelRatio(), QImage::Format_ARGB32_Premultiplied);
+		image.fill(Qt::transparent);
+		QPainter q(&image);
+		q.setRenderHints(p.renderHints());
+		q.setTransform(device);
+		content(q);
+		q.end();
+		p.resetTransform();
+		p.setClipping(false);
+		p.setOpacity(pose.opacity);
+		p.drawImage(QRectF(0, 0, p.device()->width(), p.device()->height()), image);
+	} else {
+		content(p);
 	}
 	p.restore();
 }
 
-namespace {
-QImage renderWith(const Design &design, QSize size, ImageCache &images)
+} // namespace
+
+void paint(QPainter &p, const Design &design, QSizeF size, ImageCache &images, const Playback *playback)
 {
+	const Playback pb = playback ? *playback : Playback();
+	if (pb.phase == Phase::Out && pb.ms >= design.totalMs(Phase::Out))
+		return;
+	p.save();
+	p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+	p.scale(size.width() / kDesignWidth, size.height() / kDesignHeight);
+	const QRectF box = boundsOf(design);
+	paintPosed(p, poseOf(design.in, design.out, pb, box), box, [&](QPainter &q) {
+		for (const Object &o : design.objects)
+			paintPosed(q, poseOf(o.in, o.out, pb, boundsOf(o)), boundsOf(o),
+				   [&](QPainter &r) { paintObject(r, o, images, playback ? pb.tickerMs : -1); });
+	});
+	p.restore();
+}
+
+QImage render(const Design &design, QSize size)
+{
+	ImageCache images;
 	QImage image(size, QImage::Format_RGBA8888_Premultiplied);
 	image.fill(Qt::transparent);
 	QPainter p(&image);
 	paint(p, design, size, images);
 	p.end();
 	return image;
-}
-} // namespace
-
-QImage render(const Design &design, QSize size)
-{
-	ImageCache images;
-	return renderWith(design, size, images);
 }
 
 // ---------------------------------------------------------------- My Titles
@@ -364,6 +637,194 @@ bool removeUserTitle(const std::string &id)
 
 // ---------------------------------------------------------------- 방송 화면
 
+namespace {
+
+const char *kQuadShader = R"(
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float opacity;
+
+sampler_state linear_clamp {
+	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+struct VertInOut {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertInOut VSDefault(VertInOut vert_in)
+{
+	VertInOut vert_out;
+	vert_out.pos = mul(float4(vert_in.pos.xyz, 1.0), ViewProj);
+	vert_out.uv  = vert_in.uv;
+	return vert_out;
+}
+
+float4 PSDraw(VertInOut vert_in) : TARGET
+{
+	return image.Sample(linear_clamp, vert_in.uv) * opacity;
+}
+
+technique Draw
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSDraw(vert_in);
+	}
+}
+)";
+
+gs_effect_t *createQuadShader()
+{
+	char *error = nullptr;
+	gs_effect_t *e = gs_effect_create(kQuadShader, "goyo_title.effect", &error);
+	if (!e)
+		blog(LOG_ERROR, "[title] 셰이더를 만들지 못함: %s", error ? error : "");
+	bfree(error);
+	return e;
+}
+
+// 알파를 곱해 둔 그림을 at에 놓되 clip 안만 그린다 (화면 픽셀 좌표). pose는 box를 기준으로
+void drawQuad(gs_effect_t *shader, gs_texture_t *texture, QRectF at, QRectF clip, const Pose &pose, QRectF box)
+{
+	if (pose.reveal < 1)
+		clip &= QRectF(box.left(), box.top(), box.width() * pose.reveal, box.height());
+	const QRectF r = at & clip;
+	if (!shader || !texture || r.isEmpty() || pose.opacity <= 0)
+		return;
+	const float u0 = float((r.left() - at.left()) / at.width()), u1 = float((r.right() - at.left()) / at.width());
+	const float v0 = float((r.top() - at.top()) / at.height()), v1 = float((r.bottom() - at.top()) / at.height());
+	const auto map = [&](QPointF p) { return box.center() + (p - box.center()) * pose.scale + QPointF(pose.dx, pose.dy); };
+	const QPointF a = map(r.topLeft()), b = map(r.bottomRight());
+
+	const bool previous = gs_framebuffer_srgb_enabled();
+	gs_enable_framebuffer_srgb(true);
+	gs_blend_state_push();
+	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+	gs_effect_set_texture_srgb(gs_effect_get_param_by_name(shader, "image"), texture);
+	gs_effect_set_float(gs_effect_get_param_by_name(shader, "opacity"), float(pose.opacity));
+	while (gs_effect_loop(shader, "Draw")) {
+		gs_render_start(true);
+		const auto vertex = [](double x, double y, float u, float v) {
+			gs_texcoord(u, v, 0);
+			gs_vertex2f(float(x), float(y));
+		};
+		vertex(a.x(), a.y(), u0, v0);
+		vertex(b.x(), a.y(), u1, v0);
+		vertex(a.x(), b.y(), u0, v1);
+		vertex(b.x(), b.y(), u1, v1);
+		gs_render_stop(GS_TRISTRIP);
+	}
+	gs_blend_state_pop();
+	gs_enable_framebuffer_srgb(previous);
+}
+
+// 1920x1080 좌표의 움직임을 화면 픽셀로
+Pose scaled(Pose pose, double sx, double sy)
+{
+	pose.dx *= sx;
+	pose.dy *= sy;
+	return pose;
+}
+
+QRectF scaled(QRectF r, double sx, double sy)
+{
+	return QRectF(r.x() * sx, r.y() * sy, r.width() * sx, r.height() * sy);
+}
+
+// 한 번 그려 둔 그림. 그림은 작업 스레드가 만들고 텍스처는 렌더 스레드가 처음 쓸 때 올린다
+struct Piece {
+	struct Tile {
+		QImage image;
+		QRectF at; // 화면 픽셀 (흐르는 글자는 strip 안에서)
+		gs_texture_t *texture = nullptr;
+	};
+	std::vector<Object> objects; // 같은 내용이면 다시 그리지 않는다 (움직임 설정은 뺌)
+	QSize size;
+	std::vector<Tile> tiles;
+	QSizeF strip;         // 1920x1080 좌표
+	double startMs = -1;  // 렌더 스레드: 이 글자가 흐르기 시작한 때
+
+	Piece() = default;
+	Piece(const Piece &) = delete;
+	~Piece()
+	{
+		obs_enter_graphics();
+		for (Tile &t : tiles)
+			gs_texture_destroy(t.texture);
+		obs_leave_graphics();
+	}
+};
+
+// 함께 움직이는 묶음: 움직이지 않는 물체들은 한 장, 움직이거나 흐르는 물체는 따로
+struct Part {
+	std::shared_ptr<Piece> piece;
+	std::optional<Object> moving;
+};
+
+bool moves(const Object &o)
+{
+	return o.in.move != Move::None || o.out.move != Move::None || (o.type == Object::Type::Text && o.scroll != Object::Scroll::None);
+}
+
+QImage raster(QRect area, double sx, double sy, const std::function<void(QPainter &)> &content)
+{
+	QImage image(area.size(), QImage::Format_RGBA8888_Premultiplied);
+	image.fill(Qt::transparent);
+	QPainter p(&image);
+	p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+	p.translate(-area.topLeft());
+	p.scale(sx, sy);
+	content(p);
+	p.end();
+	image = std::move(image).convertToFormat(QImage::Format_RGBA8888);
+	premultiply(image);
+	return image;
+}
+
+std::shared_ptr<Piece> makePiece(const std::vector<Object> &objects, bool alone, QSize size, ImageCache &images)
+{
+	auto piece = std::make_shared<Piece>();
+	piece->objects = objects;
+	piece->size = size;
+	const double sx = double(size.width()) / kDesignWidth, sy = double(size.height()) / kDesignHeight;
+	const QRect screen(QPoint(0, 0), size);
+	const Object &first = objects.front();
+	if (alone && first.type == Object::Type::Text && first.scroll != Object::Scroll::None) {
+		// 긴 글자는 그림 한 장에 다 들어가지 않으므로 나눠 그린다
+		const Object strip = stripOf(first);
+		piece->strip = QSizeF(strip.w, strip.h);
+		constexpr int kTile = 2048, kMaxTiles = 64;
+		const QRect all = scaled(QRectF(0, 0, strip.w, strip.h), sx, sy).toAlignedRect();
+		const bool across = first.scroll == Object::Scroll::Left || first.scroll == Object::Scroll::Right;
+		const int length = across ? all.width() : all.height();
+		for (int at = 0, n = 0; at < length && n < kMaxTiles; at += kTile, ++n) {
+			const int l = std::min(kTile, length - at);
+			const QRect r = across ? QRect(at, 0, l, all.height()) : QRect(0, at, all.width(), l);
+			piece->tiles.push_back({raster(r, sx, sy, [&](QPainter &p) { paintText(p, strip); }), QRectF(r), nullptr});
+		}
+		return piece;
+	}
+	// 따로 움직이는 물체는 화면 밖에 있다가 들어올 수도 있으므로 화면보다 조금 넓게
+	const QRect area = alone ? scaled(boundsOf(first), sx, sy).toAlignedRect() &
+					   screen.adjusted(-size.width(), -size.height(), size.width(), size.height())
+				 : screen;
+	if (!area.isEmpty())
+		piece->tiles.push_back({raster(area, sx, sy,
+					       [&](QPainter &p) {
+						       for (const Object &o : objects)
+							       paintObject(p, o, images, -1);
+					       }),
+					QRectF(area), nullptr});
+	return piece;
+}
+
+} // namespace
+
 struct DesignLayer::Impl {
 	struct Job {
 		Design design;
@@ -372,20 +833,25 @@ struct DesignLayer::Impl {
 	std::mutex mutex;
 	std::condition_variable wake, finished;
 	std::optional<Job> job;
-	std::optional<Job> last; // 같은 내용이면 다시 그리지 않는다
-	QImage ready;            // 다 그렸지만 아직 올리지 않은 그림
+	std::optional<Job> last;                 // 같은 내용이면 다시 그리지 않는다
+	std::optional<std::vector<Part>> ready;  // 다 그렸지만 아직 쓰지 않은 것
+	QSize readySize;
 	bool busy = false, stop = false;
-	gs_texture_t *texture = nullptr; // 렌더 스레드
+	// 렌더 스레드
+	std::optional<std::vector<Part>> parts;
+	QSize size;
+	gs_effect_t *shader = nullptr;
 	std::thread thread;
 
 	void run()
 	{
 		ImageCache images;
+		std::vector<std::shared_ptr<Piece>> made; // 바로 앞에 그린 것
 		std::unique_lock lock(mutex);
 		for (;;) {
 			wake.wait(lock, [this] { return stop || job; });
 			if (stop)
-				return;
+				break;
 			const Job j = std::move(*job);
 			job.reset();
 			busy = true;
@@ -395,13 +861,55 @@ struct DesignLayer::Impl {
 				return std::none_of(j.design.objects.begin(), j.design.objects.end(),
 						    [&](const Object &o) { return o.file == e.first; });
 			});
-			QImage image = renderWith(j.design, j.size, images).convertToFormat(QImage::Format_RGBA8888);
-			premultiply(image);
+			std::vector<Part> list = build(j, made, images);
+			std::vector<std::shared_ptr<Piece>> next;
+			for (const Part &p : list)
+				next.push_back(p.piece);
+			made = std::move(next); // 텍스처를 지울 수 있으므로 잠그지 않은 채로
+			std::optional<std::vector<Part>> unused;
 			lock.lock();
-			ready = std::move(image);
+			unused = std::move(ready);
+			ready = std::move(list);
+			readySize = j.size;
 			busy = false;
 			finished.notify_all();
+			if (unused) {
+				lock.unlock();
+				unused.reset();
+				lock.lock();
+			}
 		}
+		lock.unlock();
+	}
+
+	static std::vector<Part> build(const Job &j, const std::vector<std::shared_ptr<Piece>> &made, ImageCache &images)
+	{
+		std::vector<Part> list;
+		const auto add = [&](std::vector<Object> objects, std::optional<Object> moving) {
+			for (Object &o : objects) {
+				o.in = o.out = Motion();
+				o.speed = 0;
+			}
+			for (const auto &m : made)
+				if (m->size == j.size && m->objects == objects) {
+					list.push_back({m, std::move(moving)});
+					return;
+				}
+			list.push_back({makePiece(objects, moving.has_value(), j.size, images), std::move(moving)});
+		};
+		std::vector<Object> still;
+		for (const Object &o : j.design.objects) {
+			if (!moves(o)) {
+				still.push_back(o);
+				continue;
+			}
+			if (!still.empty())
+				add(std::exchange(still, {}), std::nullopt);
+			add({o}, o);
+		}
+		if (!still.empty())
+			add(std::move(still), std::nullopt);
+		return list;
 	}
 };
 
@@ -418,11 +926,9 @@ DesignLayer::~DesignLayer()
 	}
 	d_->wake.notify_all();
 	d_->thread.join();
-	if (d_->texture) {
-		obs_enter_graphics();
-		gs_texture_destroy(d_->texture);
-		obs_leave_graphics();
-	}
+	obs_enter_graphics();
+	gs_effect_destroy(d_->shader);
+	obs_leave_graphics();
 }
 
 void DesignLayer::set(const Design &design, QSize size, bool wait)
@@ -437,32 +943,123 @@ void DesignLayer::set(const Design &design, QSize size, bool wait)
 		d_->finished.wait(lock, [this] { return !d_->job && !d_->busy; });
 }
 
-bool DesignLayer::draw()
+bool DesignLayer::draw(const Playback &playback)
 {
-	QImage image;
+	std::optional<std::vector<Part>> next;
 	{
 		std::lock_guard lock(d_->mutex);
-		image = std::move(d_->ready);
-		d_->ready = QImage();
+		next = std::exchange(d_->ready, std::nullopt);
+		if (next)
+			d_->size = d_->readySize;
 	}
-	if (!image.isNull()) {
-		gs_texture_destroy(d_->texture);
-		const uint8_t *data = image.constBits(); // RGBA8888은 줄 사이에 빈 곳이 없다
-		d_->texture = gs_texture_create(uint32_t(image.width()), uint32_t(image.height()), GS_RGBA, 1, &data, 0);
-	}
-	if (!d_->texture)
+	if (next)
+		std::swap(d_->parts, next); // 앞의 그림은 잠그지 않은 채 여기서 지워진다
+	next.reset();
+	if (!d_->parts)
 		return false;
-	const bool previous = gs_framebuffer_srgb_enabled();
-	gs_enable_framebuffer_srgb(true);
-	gs_blend_state_push();
-	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-	gs_effect_t *effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
-	gs_effect_set_texture_srgb(gs_effect_get_param_by_name(effect, "image"), d_->texture);
-	while (gs_effect_loop(effect, "Draw"))
-		gs_draw_sprite(d_->texture, 0, 0, 0);
-	gs_blend_state_pop();
-	gs_enable_framebuffer_srgb(previous);
+	if (!d_->shader)
+		d_->shader = createQuadShader();
+	const double sx = double(d_->size.width()) / kDesignWidth, sy = double(d_->size.height()) / kDesignHeight;
+	for (Part &part : *d_->parts) {
+		for (Piece::Tile &t : part.piece->tiles)
+			if (!t.image.isNull()) {
+				const uint8_t *data = t.image.constBits(); // RGBA8888은 줄 사이에 빈 곳이 없다
+				t.texture = gs_texture_create(uint32_t(t.image.width()), uint32_t(t.image.height()), GS_RGBA, 1, &data, 0);
+				t.image = QImage();
+			}
+		if (!part.moving) {
+			for (const Piece::Tile &t : part.piece->tiles)
+				drawQuad(d_->shader, t.texture, t.at, t.at, Pose(), t.at);
+			continue;
+		}
+		const Object &o = *part.moving;
+		const QRectF bounds = boundsOf(o);
+		const Pose pose = scaled(poseOf(o.in, o.out, playback, bounds), sx, sy);
+		if (part.piece->strip.isEmpty()) {
+			for (const Piece::Tile &t : part.piece->tiles)
+				drawQuad(d_->shader, t.texture, t.at, t.at, pose, scaled(bounds, sx, sy));
+			continue;
+		}
+		// 글자가 바뀌면 그때부터 다시 흐른다 (vMix Ticker의 Replace)
+		double &start = part.piece->startMs;
+		if (start < 0 || start > playback.tickerMs)
+			start = playback.tickerMs < 100 ? 0 : playback.tickerMs;
+		const QRectF box = scaled(QRectF(o.x, o.y, o.w, o.h), sx, sy);
+		QPointF at = stripAt(o, part.piece->strip, playback.tickerMs - start);
+		at = box.topLeft() + QPointF(at.x() * sx, at.y() * sy);
+		// 계산 오차로 글자가 흐려지지 않게 픽셀에 맞으면 붙인다
+		const auto snap = [](double v) { return std::abs(v - std::round(v)) < 0.02 ? std::round(v) : v; };
+		at = QPointF(snap(at.x()), snap(at.y()));
+		for (const Piece::Tile &t : part.piece->tiles)
+			drawQuad(d_->shader, t.texture, t.at.translated(at), box, pose, box);
+	}
 	return true;
+}
+
+WholeMotion::~WholeMotion()
+{
+	obs_enter_graphics();
+	gs_effect_destroy(shader_);
+	gs_texrender_destroy(target_);
+	obs_leave_graphics();
+}
+
+void WholeMotion::draw(const Motion &in, const Motion &out, const Playback &playback, QRectF box, QSize size,
+		       const std::function<void()> &content)
+{
+	const double sx = double(size.width()) / kDesignWidth, sy = double(size.height()) / kDesignHeight;
+	const Pose pose = scaled(poseOf(in, out, playback, box), sx, sy);
+	if (pose.still()) {
+		content();
+		return;
+	}
+	if (pose.opacity <= 0)
+		return;
+	if (!shader_)
+		shader_ = createQuadShader();
+	if (!target_)
+		target_ = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+	gs_texrender_reset(target_);
+	if (!gs_texrender_begin(target_, uint32_t(size.width()), uint32_t(size.height())))
+		return;
+	vec4 clear;
+	vec4_zero(&clear);
+	gs_clear(GS_CLEAR_COLOR, &clear, 0.0f, 0);
+	gs_ortho(0.0f, float(size.width()), 0.0f, float(size.height()), -100.0f, 100.0f);
+	const bool linear = gs_set_linear_srgb(true);
+	gs_blend_state_push();
+	gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA, GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+	content();
+	gs_blend_state_pop();
+	gs_set_linear_srgb(linear);
+	gs_texrender_end(target_);
+	const QRectF screen(QPointF(0, 0), QSizeF(size));
+	drawQuad(shader_, gs_texrender_get_texture(target_), screen, screen, pose, scaled(box, sx, sy));
+}
+
+int totalMs(obs_source_t *title, Phase phase)
+{
+	OBSDataAutoRelease s = obs_source_get_settings(title);
+	return isCustom(s) ? designOf(s).totalMs(phase) : motionOf(s, phase).totalMs();
+}
+
+void play(obs_source_t *title, Phase phase)
+{
+	if (phase == Phase::Out && totalMs(title, phase) <= 0)
+		return; // 사라지는 움직임이 없다
+	calldata_t cd = {};
+	calldata_set_int(&cd, "phase", int(phase));
+	proc_handler_call(obs_source_get_proc_handler(title), "goyo_title_play", &cd);
+	calldata_free(&cd);
+}
+
+bool enter(obs_source_t *source, bool animate)
+{
+	if (!source || strcmp(obs_source_get_unversioned_id(source), kSourceId) != 0)
+		return false;
+	const bool moving = animate && totalMs(source, Phase::In) > 0;
+	play(source, moving ? Phase::In : Phase::Rest);
+	return moving;
 }
 
 } // namespace goyo::core::titles

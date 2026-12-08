@@ -5,6 +5,7 @@
 // - FTB는 대상 소스 없이(nullptr) 페이드 전환
 #include "core/Switcher.h"
 #include "core/Input.h"
+#include "core/TitleDesign.h"
 
 #include <algorithm>
 
@@ -179,6 +180,13 @@ bool Switcher::startTransition(obs_source_t *transition, obs_source_t *target, i
 	return obs_transition_start(transition, OBS_TRANSITION_MODE_AUTO, uint32_t(std::max(1, ms < 0 ? durationMs_ : ms)), target);
 }
 
+// 출력에 올라가는 자막은 나타나는 움직임부터 (D-077). 이미 보이고 있으면 그대로
+void Switcher::enter(Input *input, bool animate)
+{
+	if (input != program_ && !(isOnOverlay && isOnOverlay(input)))
+		titles::enter(input->content(), animate);
+}
+
 void Switcher::setPreview(Input *input)
 {
 	if (preview_ == input)
@@ -231,6 +239,7 @@ void Switcher::cut()
 
 	// 애니메이션 없이 즉시 교체 (OBS의 force 전환과 동일)
 	blog(LOG_INFO, "[switcher] CUT → '%s'", preview_->name().c_str());
+	enter(preview_);
 	obs_transition_set(current_, preview_->source());
 	pending_ = preview_;
 	finishSwitch();
@@ -249,6 +258,7 @@ void Switcher::autoTransition(Effect effect, int ms)
 		blog(LOG_WARNING, "[switcher] 전환 시작 실패");
 		return;
 	}
+	enter(preview_);
 	blog(LOG_INFO, "[switcher] %s 전환 → '%s' (%d ms)", transitions::label(effect), preview_->name().c_str(),
 	     ms < 0 ? durationMs_ : ms);
 
@@ -277,6 +287,7 @@ void Switcher::setManualPosition(float t)
 		if (!obs_transition_start(tr, OBS_TRANSITION_MODE_MANUAL, (uint32_t)durationMs_, preview_->source()))
 			return;
 
+		enter(preview_, false);
 		manualActive_ = true;
 		pending_ = preview_;
 		notify();
@@ -368,6 +379,7 @@ void Switcher::sendToProgram(Input *input, Effect effect, int ms)
 	}
 	if (effect == Effect::Cut) {
 		blog(LOG_INFO, "[switcher] 입력 CUT → '%s'", input->name().c_str());
+		enter(input);
 		obs_transition_set(current_, input->source());
 		pending_ = input;
 		keepPreview_ = true;
@@ -378,6 +390,7 @@ void Switcher::sendToProgram(Input *input, Effect effect, int ms)
 		blog(LOG_WARNING, "[switcher] 전환 시작 실패");
 		return;
 	}
+	enter(input);
 	blog(LOG_INFO, "[switcher] 입력 → '%s' (%s, %d ms)", input->name().c_str(), transitions::label(effect),
 	     ms < 0 ? durationMs_ : ms);
 	lastEffect_ = effect;

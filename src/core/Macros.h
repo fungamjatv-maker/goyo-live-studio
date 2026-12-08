@@ -46,6 +46,11 @@ public:
 		Unmute,
 		Volume, // 입력 볼륨 % (0~100)
 		Wait,   // ms
+		TitleIn, // 자막의 나타나는 · 사라지는 움직임 (D-077)
+		TitleOut,
+		CountdownStart,
+		CountdownPause,
+		CountdownStop,
 	};
 	enum class Value { None, Effect, Channel, Ms, Percent };
 

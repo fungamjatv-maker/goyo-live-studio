@@ -2,6 +2,7 @@
 #include "core/Macros.h"
 #include "core/Input.h"
 #include "core/Studio.h"
+#include "core/TitleDesign.h"
 
 #include <obs.h>
 #include <util/platform.h>
@@ -41,6 +42,11 @@ const std::vector<Macros::ActionInfo> kActions = {
 	{A::Mute, "mute", "Audio Off", true, V::None, 0},
 	{A::Unmute, "unmute", "Audio On", true, V::None, 0},
 	{A::Volume, "volume", "Set Volume", true, V::Percent, 100},
+	{A::TitleIn, "title_in", "Title TransitionIn", true, V::None, 0},
+	{A::TitleOut, "title_out", "Title TransitionOut", true, V::None, 0},
+	{A::CountdownStart, "countdown_start", "Start Countdown", true, V::None, 0},
+	{A::CountdownPause, "countdown_pause", "Pause Countdown", true, V::None, 0},
+	{A::CountdownStop, "countdown_stop", "Stop Countdown", true, V::None, 0},
 	{A::Wait, "wait", "Wait", false, V::Ms, 1000},
 };
 
@@ -348,6 +354,25 @@ void Macros::execute(const Run &run, const Step &step)
 		const float x = float(std::clamp(step.value, 0, 100)) / 100.0f;
 		studio_.setInputVolume(in, x * x * x);
 	}
+		break;
+	case Action::TitleIn:
+	case Action::TitleOut:
+		if (in->kind() != Input::Kind::Template)
+			fail("Not a title input");
+		else
+			titles::play(in->content(), step.action == Action::TitleIn ? titles::Phase::In : titles::Phase::Out);
+		break;
+	case Action::CountdownStart:
+	case Action::CountdownPause:
+	case Action::CountdownStop:
+		if (!Countdown::supports(in))
+			fail("Not a title input");
+		else if (step.action == Action::CountdownStart)
+			studio_.countdown().start(in);
+		else if (step.action == Action::CountdownPause)
+			studio_.countdown().pause(in);
+		else
+			studio_.countdown().stop(in);
 		break;
 	case Action::Wait:
 		break;

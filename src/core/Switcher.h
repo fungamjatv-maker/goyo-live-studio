@@ -89,6 +89,7 @@ public:
 
 	// 상태가 바뀌면 메인 스레드에서 호출된다
 	std::function<void()> onChanged;
+	std::function<bool(const Input *)> isOnOverlay; // Studio
 
 private:
 	// 효과에 맞게 준비한 전환 소스 (쓸 수 없으면 nullptr)
@@ -100,6 +101,7 @@ private:
 	void onTransitionVideoStopped();
 	void finishSwitch();
 	void notify();
+	void enter(Input *input, bool animate = true);
 
 	MainThreadPoster post_;
 	std::shared_ptr<int> alive_; // 비동기 콜백이 파괴된 Switcher를 건드리지 않게 하는 토큰

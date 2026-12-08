@@ -11,7 +11,7 @@ namespace goyo::core {
 namespace {
 constexpr const char *kLabels[Triggers::kEventCount] = {"OnTransitionIn", "OnTransitionOut", "OnOverlayIn",
 							"OnOverlayOut",	  "OnCompletion",    "OnPlaybackTime",
-							"OnPlaybackRemaining"};
+							"OnPlaybackRemaining", "OnCountdownCompleted"};
 
 // 자동 재생 · 일시정지 대상: 영상 · 오디오 파일 (스트림과 슬라이드는 아님)
 bool isFile(const Input *in)

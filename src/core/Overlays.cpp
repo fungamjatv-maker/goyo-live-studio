@@ -2,6 +2,7 @@
 #include "core/Overlays.h"
 
 #include "core/Input.h"
+#include "core/TitleDesign.h"
 
 #include <util/platform.h>
 
@@ -124,8 +125,29 @@ void Overlays::setDurationMs(int ms)
 		s.effectMs = ms;
 }
 
+void Overlays::finishLeaving(int channel)
+{
+	Leaving &l = leaving_[size_t(channel)];
+	if (!l.input)
+		return;
+	Input *in = std::exchange(l.input, nullptr);
+	obs_transition_set(transitions_[size_t(channel)], nullptr);
+	titles::play(in->content(), titles::Phase::Rest); // 다음에 볼 때 다시 보이게
+}
+
+bool Overlays::shownElsewhere(int channel, const Input *input) const
+{
+	for (int i = 0; i < kCount; ++i)
+		if (i != channel && (inputs_[size_t(i)] == input))
+			return true;
+	return isOnOutput && isOnOutput(input);
+}
+
 void Overlays::tick()
 {
+	for (int i = 0; i < kCount; ++i)
+		if (leaving_[size_t(i)].input && os_gettime_ns() >= leaving_[size_t(i)].untilNs)
+			finishLeaving(i);
 	for (int i = 0; i < kCount; ++i)
 		if (inputs_[i] && settings_[size_t(i)].durationMs > 0 &&
 		    os_gettime_ns() - startedNs_[size_t(i)] >= uint64_t(settings_[size_t(i)].durationMs) * 1000000)
@@ -148,9 +170,17 @@ void Overlays::show(int channel, Input *input, bool animate)
 		return;
 	obs_source_t *tr = transitions_[channel];
 	const Settings &st = settings_[size_t(channel)];
+	// 사라지던 자막이 남아 있으면 먼저 뗀다 (같은 자막이면 바로 다시 나타난다)
+	if (leaving_[size_t(channel)].input)
+		finishLeaving(channel);
+	for (Leaving &l : leaving_)
+		if (l.input == input)
+			finishLeaving(int(&l - leaving_.data()));
 	OBSSource target = wrap(channel, input);
 	transitions::setEffect(tr, st.effect);
-	if (animate && st.effect != TransitionEffect::Cut && st.effectMs > 0)
+	// 나타나는 움직임이 있는 자막은 채널 효과 대신 그 움직임으로. 다른 입력과 바꿀 때는 둘 다
+	const bool moving = !shownElsewhere(channel, input) && inputs_[channel] != input && titles::enter(input->content(), animate);
+	if (animate && !(moving && !inputs_[channel]) && st.effect != TransitionEffect::Cut && st.effectMs > 0)
 		obs_transition_start(tr, OBS_TRANSITION_MODE_AUTO, uint32_t(st.effectMs), target);
 	else
 		obs_transition_set(tr, target);
@@ -162,12 +192,23 @@ void Overlays::show(int channel, Input *input, bool animate)
 
 void Overlays::hide(int channel, bool animate)
 {
-	if (channel < 0 || channel >= kCount || !transitions_[channel] || !inputs_[channel])
+	if (channel < 0 || channel >= kCount || !transitions_[channel])
+		return;
+	if (!animate)
+		finishLeaving(channel);
+	if (!inputs_[channel])
 		return;
 	obs_source_t *tr = transitions_[channel];
+	Input *in = inputs_[channel];
 	const Settings &st = settings_[size_t(channel)];
+	const int outMs = animate && in->kind() == Input::Kind::Template && !shownElsewhere(channel, in)
+				  ? titles::totalMs(in->content(), titles::Phase::Out)
+				  : 0;
 	transitions::setEffect(tr, st.effect);
-	if (animate && st.effect != TransitionEffect::Cut && st.effectMs > 0)
+	if (outMs > 0) {
+		titles::play(in->content(), titles::Phase::Out);
+		leaving_[size_t(channel)] = {in, os_gettime_ns() + uint64_t(outMs + 60) * 1000000};
+	} else if (animate && st.effect != TransitionEffect::Cut && st.effectMs > 0)
 		obs_transition_start(tr, OBS_TRANSITION_MODE_AUTO, uint32_t(st.effectMs), nullptr);
 	else
 		obs_transition_set(tr, nullptr);
@@ -194,6 +235,8 @@ void Overlays::forgetInput(Input *input)
 {
 	bool changed = false;
 	for (int i = 0; i < kCount; ++i) {
+		if (leaving_[size_t(i)].input == input)
+			finishLeaving(i);
 		if (inputs_[i] == input) {
 			// 페이드 중이어도 즉시 떼야 한다 (곧 소스가 해제됨)
 			obs_transition_set(transitions_[i], nullptr);
