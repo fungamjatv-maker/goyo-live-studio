@@ -127,7 +127,9 @@ bool Studio::startIsoRecording(std::string &error)
 	std::vector<Outputs::IsoTarget> targets;
 	for (const auto &in : inputs_)
 		if (in->isIso())
-			targets.push_back({in->number(), in->name(), in->isoSource()});
+			targets.push_back({in->number(), in->name(), in->isoSource(), in->hasAudio() ? in->content() : nullptr, in->isoFolder()});
+	if (const Outputs::IsoSettings &s = outputs_->isoSettings(); s.output)
+		targets.push_back({0, "Output", nullptr, nullptr, s.outputFolder});
 	return outputs_->startIso(targets, error);
 }
 
@@ -564,6 +566,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 		obs_data_set_string(item, "kind", Input::kindKey(in->kind()));
 		obs_data_set_bool(item, "favorite", in->isFavorite());
 		obs_data_set_bool(item, "iso", in->isIso());
+		obs_data_set_string(item, "iso_folder", in->isoFolder().c_str());
 		obs_data_set_bool(item, "collapsed", in->isCollapsed());
 		obs_data_set_string(item, "color", Input::colorTagKey(in->colorTag()).c_str());
 		obs_data_set_double(item, "volume", in->volume());
@@ -802,6 +805,17 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	obs_data_set_int(outputs, "record_audio_track", rec.audioTrack);
 	obs_data_set_int(outputs, "record_audio_bitrate", rec.audioBitrate);
 	obs_data_set_int(outputs, "record_split_minutes", rec.splitMinutes);
+	obs_data_set_bool(outputs, "record_wav", rec.wav);
+	const Outputs::IsoSettings &iso = outputs_->isoSettings();
+	OBSDataAutoRelease multi = obs_data_create();
+	obs_data_set_string(multi, "format", iso.format.c_str());
+	obs_data_set_int(multi, "audio", iso.audio);
+	obs_data_set_int(multi, "split_minutes", iso.splitMinutes);
+	obs_data_set_string(multi, "folder", iso.folder.c_str());
+	obs_data_set_bool(multi, "wav", iso.wav);
+	obs_data_set_bool(multi, "output", iso.output);
+	obs_data_set_string(multi, "output_folder", iso.outputFolder.c_str());
+	obs_data_set_obj(outputs, "multicorder", multi);
 	obs_data_set_obj(root, "outputs", outputs);
 
 	// 외부 출력 설정
@@ -875,6 +889,7 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		// 개별 녹화 대상 (D-048). 예전 프로젝트에는 없으므로 종류별 기본값
 		obs_data_set_default_bool(item, "iso", Input::defaultIso(kind));
 		input->setIso(obs_data_get_bool(item, "iso"));
+		input->setIsoFolder(obs_data_get_string(item, "iso_folder"));
 		input->setCollapsed(obs_data_get_bool(item, "collapsed"));
 		input->setColorTag(Input::colorTagFromKey(obs_data_get_string(item, "color")));
 		obs_data_set_default_double(item, "volume", 1.0);
@@ -1084,7 +1099,24 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		rs.audioTrack = int(obs_data_get_int(outputs, "record_audio_track"));
 		rs.audioBitrate = int(obs_data_get_int(outputs, "record_audio_bitrate"));
 		rs.splitMinutes = int(obs_data_get_int(outputs, "record_split_minutes"));
+		rs.wav = obs_data_get_bool(outputs, "record_wav");
 		outputs_->setRecordSettings(rs);
+		Outputs::IsoSettings is;
+		if (OBSDataAutoRelease multi = obs_data_get_obj(outputs, "multicorder"); multi) {
+			is.format = obs_data_get_string(multi, "format");
+			is.audio = int(obs_data_get_int(multi, "audio"));
+			is.splitMinutes = int(obs_data_get_int(multi, "split_minutes"));
+			is.folder = obs_data_get_string(multi, "folder");
+			is.wav = obs_data_get_bool(multi, "wav");
+			is.output = obs_data_get_bool(multi, "output");
+			is.outputFolder = obs_data_get_string(multi, "output_folder");
+		} else {
+			// 0.7.0까지는 녹화 설정을 함께 썼다
+			is.format = rs.format;
+			is.audio = rs.audioTrack;
+			is.splitMinutes = rs.splitMinutes;
+		}
+		outputs_->setIsoSettings(is);
 	}
 
 	OBSDataAutoRelease external = obs_data_get_obj(root, "external");

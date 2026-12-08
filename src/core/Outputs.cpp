@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/Outputs.h"
+#include "core/AudioMixer.h"
 #include "core/BusAudio.h"
+#include "core/IsoAudio.h"
 
 #include "core/SecretStore.h"
+#include "core/WavWriter.h"
 
 #include <graphics/vec2.h>
 #include <util/platform.h>
@@ -369,6 +372,7 @@ struct Outputs::Recorder {
 	Outputs *owner = nullptr;
 	OBSOutputAutoRelease output;
 	std::string type;
+	std::unique_ptr<WavWriter> wav;
 	OBSSignal sigStart, sigStop, sigStopping;
 
 	void connect()
@@ -389,6 +393,8 @@ struct Outputs::Recorder {
 			o->recordError_ = error;
 			if (state == State::Live)
 				o->recordStartedNs_ = int64_t(os_gettime_ns());
+			if ((state == State::Idle || state == State::Error) && o->recorder_)
+				o->recorder_->wav = nullptr;
 			blog(state == State::Error ? LOG_WARNING : LOG_INFO, "[record] %s %s",
 			     state == State::Live ? "녹화 중" : stateText(state), error.c_str());
 			o->notify();
@@ -422,7 +428,15 @@ struct Outputs::Iso {
 	std::string name;
 	std::string path;
 	OBSSourceAutoRelease source; // 시작할 때 잡은 참조 1개
-	obs_view_t *view = nullptr;
+	obs_view_t *view = nullptr; // Output이면 없다
+	video_t *frames = nullptr;  // 인코더가 받는 영상 (빠진 프레임 세기)
+	uint32_t skippedBefore = 0, dropped = 0;
+	std::unique_ptr<IsoAudio> inputAudio; // 입력 소리를 쓸 때. 인코더보다 나중에 없앤다
+	std::unique_ptr<WavWriter> wav;
+	audio_t *wavAudio = nullptr;
+	size_t wavMix = 0;
+	std::string wavPath;
+	std::string wavBase; // 나눈 파일: 폴더 + 이름 (날짜 앞까지)
 	OBSEncoderAutoRelease video;
 	OBSEncoderAutoRelease audio;
 	OBSOutputAutoRelease output;
@@ -431,17 +445,22 @@ struct Outputs::Iso {
 	std::string error;
 
 	~Iso() { destroy(); }
+	std::string label() const { return number > 0 ? std::to_string(number) + " " + name : name; }
 
 	void destroy()
 	{
 		sigStart.Disconnect();
 		sigStop.Disconnect();
 		sigStopping.Disconnect();
+		countDropped();
+		frames = nullptr;
+		wav = nullptr;
 		if (output && obs_output_active(output))
 			obs_output_force_stop(output);
 		output = nullptr;
 		video = nullptr;
 		audio = nullptr;
+		inputAudio = nullptr;
 		if (view) {
 			obs_view_remove(view);
 			obs_view_set_source(view, 0, nullptr);
@@ -449,6 +468,12 @@ struct Outputs::Iso {
 			view = nullptr;
 		}
 		source = nullptr;
+	}
+
+	void countDropped()
+	{
+		if (frames)
+			dropped = video_output_get_skipped_frames(frames) - skippedBefore;
 	}
 
 	void connect()
@@ -1315,9 +1340,28 @@ std::string Outputs::recordFolder() const
 	return recordSettings_.folder.empty() ? defaultRecordFolder() : recordSettings_.folder;
 }
 
+bool Outputs::setIsoSettings(const IsoSettings &settings)
+{
+	if (isIsoRecording() || isoState() == State::Stopping)
+		return false;
+	isoSettings_ = settings;
+	IsoSettings &n = isoSettings_;
+	if (n.format != "mkv" && n.format != "mov")
+		n.format = "mp4";
+	n.audio = std::clamp(n.audio, IsoSettings::kInputAudio, AudioMixer::kBusCount - 1);
+	n.splitMinutes = std::clamp(n.splitMinutes, 0, 24 * 60);
+	notify();
+	return true;
+}
+
+std::string Outputs::isoFolder(const std::string &own) const
+{
+	return !own.empty() ? own : !isoSettings_.folder.empty() ? isoSettings_.folder : recordFolder();
+}
+
 bool Outputs::setRecordSettings(const RecordSettings &settings)
 {
-	// 개별 녹화도 같은 설정을 쓰므로 함께 막는다
+	// 개별 녹화도 코덱·품질을 함께 쓰므로 같이 막는다
 	if (isRecording() || recordState_ == State::Stopping || isIsoRecording() || isoState() == State::Stopping)
 		return false;
 	recordSettings_ = settings;
@@ -1326,7 +1370,7 @@ bool Outputs::setRecordSettings(const RecordSettings &settings)
 		n.format = "mp4";
 	if (n.codec != "hevc" || !pickVideoEncoder("hevc"))
 		n.codec = "h264";
-	n.audioTrack = std::clamp(n.audioTrack, 0, 2);
+	n.audioTrack = std::clamp(n.audioTrack, 0, AudioMixer::kBusCount - 1);
 	n.audioBitrate = std::clamp(n.audioBitrate, 64, 320);
 	n.bitrate = n.bitrate <= 0 ? 0 : std::clamp(n.bitrate, 500, 300000);
 	n.splitMinutes = std::clamp(n.splitMinutes, 0, 24 * 60);
@@ -1386,6 +1430,20 @@ std::string safeFileName(const std::string &name)
 	return out.empty() ? std::string("Input") : out;
 }
 
+std::string timeStamp()
+{
+	char stamp[32];
+	const std::time_t now = std::time(nullptr);
+	std::strftime(stamp, sizeof(stamp), "%Y-%m-%d %H-%M-%S", std::localtime(&now));
+	return stamp;
+}
+
+#ifdef _WIN32
+constexpr char kSep = '\\';
+#else
+constexpr char kSep = '/';
+#endif
+
 } // namespace
 
 const char *Outputs::recordEncoderId() const
@@ -1395,13 +1453,14 @@ const char *Outputs::recordEncoderId() const
 	return pickVideoEncoder(recordSettings_.codec);
 }
 
-const char *Outputs::recordOutputType() const
+const char *Outputs::recordOutputType(const std::string &format)
 {
 	// SimpleOutput: 하이브리드 MP4 · MOV = mp4_output · mov_output, 나머지 = ffmpeg_muxer
-	return recordSettings_.format == "mkv" ? "ffmpeg_muxer" : recordSettings_.format == "mov" ? "mov_output" : "mp4_output";
+	return format == "mkv" ? "ffmpeg_muxer" : format == "mov" ? "mov_output" : "mp4_output";
 }
 
-obs_data_t *Outputs::recordOutputSettings(const std::string &path, const std::string &folder, const std::string &name) const
+obs_data_t *Outputs::recordOutputSettings(const std::string &path, const std::string &folder, const std::string &name,
+					  const std::string &fileFormat, bool split)
 {
 	obs_data_t *s = obs_data_create();
 	obs_data_set_string(s, "path", path.c_str());
@@ -1410,10 +1469,10 @@ obs_data_t *Outputs::recordOutputSettings(const std::string &path, const std::st
 	std::replace(format.begin(), format.end(), '%', '_');
 	obs_data_set_string(s, "directory", folder.c_str());
 	obs_data_set_string(s, "format", (format + " %CCYY-%MM-%DD %hh-%mm-%ss").c_str());
-	obs_data_set_string(s, "extension", recordSettings_.format.c_str());
+	obs_data_set_string(s, "extension", fileFormat.c_str());
 	obs_data_set_bool(s, "allow_spaces", true);
 	obs_data_set_bool(s, "allow_overwrite", false);
-	obs_data_set_bool(s, "split_file", recordSettings_.splitMinutes > 0);
+	obs_data_set_bool(s, "split_file", split);
 	// mp4/mov 출력의 max_time_sec는 키프레임이 그 시각 1 ms 안에 있어야만 나뉜다 → 시간은 tick()에서 재고 split_file을 부른다
 	obs_data_set_int(s, "max_time_sec", 0);
 	obs_data_set_int(s, "max_size_mb", 0);
@@ -1422,25 +1481,33 @@ obs_data_t *Outputs::recordOutputSettings(const std::string &path, const std::st
 
 void Outputs::tick()
 {
-	const int64_t every = int64_t(recordSettings_.splitMinutes) * 60 * 1000000000;
-	if (every <= 0)
-		return;
 	const int64_t now = int64_t(os_gettime_ns());
 	const auto split = [](obs_output_t *output) {
 		calldata_t cd = {};
 		proc_handler_call(obs_output_get_proc_handler(output), "split_file", &cd); // 다음 키프레임에서 나뉜다
 		calldata_free(&cd);
 	};
-	// 녹화가 새로 시작되면 경과 시간이 줄어 횟수도 0으로 돌아간다
-	const int64_t rec = recordState_ == State::Live && recordStartedNs_ > 0 ? (now - recordStartedNs_) / every : 0;
-	if (rec > recordParts_ && recorder_ && recorder_->output)
+	// 지금까지 나눈 횟수. 녹화가 새로 시작되면 경과 시간이 줄어 0으로 돌아간다
+	const auto parts = [now](int64_t started, int minutes) {
+		return started > 0 && minutes > 0 ? (now - started) / (int64_t(minutes) * 60 * 1000000000) : 0;
+	};
+	const int64_t rec = recordState_ == State::Live ? parts(recordStartedNs_, recordSettings_.splitMinutes) : 0;
+	if (rec > recordParts_ && recorder_ && recorder_->output) {
 		split(recorder_->output);
+		if (recorder_->wav)
+			recorder_->wav->split(recordFolder() + kSep + safeFileName(recordSettings_.name.empty() ? "GOYO" : recordSettings_.name) + " " +
+					      timeStamp() + ".wav");
+	}
 	recordParts_ = rec;
-	const int64_t iso = isoStartedNs_ > 0 ? (now - isoStartedNs_) / every : 0;
-	if (iso > isoParts_)
-		for (auto &i : isos_)
-			if (i->output && obs_output_active(i->output))
-				split(i->output);
+	const int64_t iso = parts(isoStartedNs_, isoSettings_.splitMinutes);
+	for (auto &i : isos_) {
+		i->countDropped();
+		if (iso <= isoParts_ || !i->output || !obs_output_active(i->output))
+			continue;
+		split(i->output);
+		if (i->wav)
+			i->wav->split(i->wavBase + " " + timeStamp() + ".wav");
+	}
 	isoParts_ = iso;
 }
 
@@ -1456,18 +1523,11 @@ bool Outputs::startRecording(std::string &error)
 		error = "Unable to create the recording folder: " + folder;
 		return false;
 	}
-	char stamp[32];
-	const std::time_t now = std::time(nullptr);
-	std::strftime(stamp, sizeof(stamp), "%Y-%m-%d %H-%M-%S", std::localtime(&now));
-#ifdef _WIN32
-	const char sep = '\\';
-#else
-	const char sep = '/';
-#endif
+	const std::string stamp = timeStamp();
 	const std::string name = safeFileName(recordSettings_.name.empty() ? "GOYO" : recordSettings_.name);
-	recordPath_ = folder + sep + name + " " + stamp + "." + recordSettings_.format;
+	recordPath_ = folder + kSep + name + " " + stamp + "." + recordSettings_.format;
 
-	const char *type = recordOutputType();
+	const char *type = recordOutputType(recordSettings_.format);
 	if (!recorder_ || recorder_->type != type) {
 		recorder_ = std::make_unique<Recorder>();
 		recorder_->owner = this;
@@ -1480,7 +1540,7 @@ bool Outputs::startRecording(std::string &error)
 		}
 		recorder_->connect();
 	}
-	OBSDataAutoRelease s = recordOutputSettings(recordPath_, folder, name);
+	OBSDataAutoRelease s = recordOutputSettings(recordPath_, folder, name, recordSettings_.format, recordSettings_.splitMinutes > 0);
 	obs_output_update(recorder_->output, s);
 	obs_output_set_video_encoder(recorder_->output, recordVideo_);
 	obs_output_set_audio_encoder(recorder_->output, recordAudio_, 0);
@@ -1497,6 +1557,12 @@ bool Outputs::startRecording(std::string &error)
 		return false;
 	}
 	blog(LOG_INFO, "[record] 시작: %s", recordPath_.c_str());
+	if (recordSettings_.wav) {
+		std::string wavError;
+		recorder_->wav = WavWriter::start(BusAudio::audio(), size_t(recordSettings_.audioTrack), folder + kSep + name + " " + stamp + ".wav", wavError);
+		if (!recorder_->wav)
+			blog(LOG_WARNING, "[wav] %s", wavError.c_str()); // 녹화는 계속
+	}
 	return true;
 }
 
@@ -1533,25 +1599,13 @@ bool Outputs::startIso(const std::vector<IsoTarget> &targets, std::string &error
 		error = "No encoder available";
 		return false;
 	}
-	const std::string folder = recordFolder();
-	if (os_mkdirs(folder.c_str()) == MKDIR_ERROR) {
-		error = "Unable to create the recording folder: " + folder;
-		return false;
-	}
 	obs_video_info ovi = {};
 	if (!obs_get_video_info(&ovi)) {
 		error = "Unable to read the video settings";
 		return false;
 	}
-	char stamp[32];
-	const std::time_t now = std::time(nullptr);
-	std::strftime(stamp, sizeof(stamp), "%Y-%m-%d %H-%M-%S", std::localtime(&now));
-#ifdef _WIN32
-	const char sep = '\\';
-#else
-	const char sep = '/';
-#endif
-	const char *type = recordOutputType();
+	const std::string stamp = timeStamp();
+	const char *type = recordOutputType(isoSettings_.format);
 	const std::string prefix = safeFileName(recordSettings_.name.empty() ? "GOYO" : recordSettings_.name);
 	static uint64_t nextId = 1;
 
@@ -1563,28 +1617,49 @@ bool Outputs::startIso(const std::vector<IsoTarget> &targets, std::string &error
 		iso->id = nextId++;
 		iso->number = t.number;
 		iso->name = t.name;
-		const std::string isoName = " ISO " + std::to_string(t.number) + " " + safeFileName(t.name);
-		iso->path = folder + sep + prefix + " " + stamp + isoName + "." + recordSettings_.format;
+		const bool output = t.source == nullptr;
+		const std::string folder = isoFolder(t.folder);
+		const std::string isoName = output ? std::string(" ISO Output") : " ISO " + std::to_string(t.number) + " " + safeFileName(t.name);
+		const std::string base = folder + kSep + prefix + " " + stamp + isoName;
+		iso->path = base + "." + isoSettings_.format;
+		iso->wavBase = folder + kSep + prefix + isoName;
 		const std::string tag = std::to_string(iso->id);
 		auto fail = [&](const std::string &why) {
 			iso->state = State::Error;
 			iso->error = why;
-			errors += (errors.empty() ? "" : "\n") + std::to_string(t.number) + " " + t.name + ": " + why;
+			errors += (errors.empty() ? "" : "\n") + iso->label() + ": " + why;
 		};
-		iso->source = obs_source_get_ref(t.source);
-		if (!iso->source) {
-			fail("Input not found");
+		if (os_mkdirs(folder.c_str()) == MKDIR_ERROR) {
+			fail("Unable to create the recording folder: " + folder);
 			isos_.push_back(std::move(iso));
 			continue;
 		}
-		iso->view = obs_view_create();
-		obs_view_set_source(iso->view, 0, iso->source);
-		video_t *video = obs_view_add2(iso->view, &ovi);
+		video_t *video = obs_get_video();
+		if (!output) {
+			iso->source = obs_source_get_ref(t.source);
+			if (!iso->source) {
+				fail("Input not found");
+				isos_.push_back(std::move(iso));
+				continue;
+			}
+			iso->view = obs_view_create();
+			obs_view_set_source(iso->view, 0, iso->source);
+			video = obs_view_add2(iso->view, &ovi);
+		}
+		iso->frames = video;
+		iso->skippedBefore = video ? video_output_get_skipped_frames(video) : 0;
+		// 소리: 입력마다 자기 소리, 또는 고른 버스. Output은 MASTER
+		audio_t *audio = BusAudio::audio();
+		size_t track = output ? 0 : size_t(std::max(0, isoSettings_.audio));
+		if (!output && isoSettings_.audio == IsoSettings::kInputAudio) {
+			iso->inputAudio = std::make_unique<IsoAudio>(t.content);
+			audio = iso->inputAudio->audio();
+		}
 		iso->video = obs_video_encoder_create(videoId, ("goyo_iso_video_" + tag).c_str(), nullptr, nullptr);
 		iso->audio = obs_audio_encoder_create(audioId, ("goyo_iso_audio_" + tag).c_str(), nullptr,
-						     size_t(recordSettings_.audioTrack), nullptr);
+						     track, nullptr);
 		iso->output = obs_output_create(type, ("goyo_iso_" + tag).c_str(), nullptr, nullptr);
-		if (!video || !iso->video || !iso->audio || !iso->output) {
+		if (!video || !audio || !iso->video || !iso->audio || !iso->output) {
 			fail("Unable to prepare the recording");
 			iso->destroy();
 			isos_.push_back(std::move(iso));
@@ -1593,12 +1668,15 @@ bool Outputs::startIso(const std::vector<IsoTarget> &targets, std::string &error
 		applyRecordVideoSettings(iso->video, recordSettings_, streamSettings_.videoBitrate);
 		obs_encoder_set_video(iso->video, video);
 		applyAudioSettings(iso->audio, recordSettings_.audioBitrate);
-		obs_encoder_set_audio(iso->audio, BusAudio::audio());
-		OBSDataAutoRelease s = recordOutputSettings(iso->path, folder, prefix + isoName);
+		obs_encoder_set_audio(iso->audio, audio);
+		OBSDataAutoRelease s = recordOutputSettings(iso->path, folder, prefix + isoName, isoSettings_.format, isoSettings_.splitMinutes > 0);
 		obs_output_update(iso->output, s);
 		obs_output_set_video_encoder(iso->output, iso->video);
 		obs_output_set_audio_encoder(iso->output, iso->audio, 0);
 		iso->connect();
+		iso->wavAudio = audio;
+		iso->wavMix = track;
+		iso->wavPath = base + ".wav";
 		isos_.push_back(std::move(iso));
 	}
 
@@ -1611,13 +1689,15 @@ bool Outputs::startIso(const std::vector<IsoTarget> &targets, std::string &error
 		if (obs_output_start(iso->output)) {
 			any = true;
 			blog(LOG_INFO, "[iso] 시작: %d '%s' → %s", iso->number, iso->name.c_str(), iso->path.c_str());
+			if (std::string why; isoSettings_.wav && !(iso->wav = WavWriter::start(iso->wavAudio, iso->wavMix, iso->wavPath, why)))
+				errors += (errors.empty() ? "" : "\n") + iso->label() + ": " + why;
 			continue;
 		}
 		const char *last = obs_output_get_last_error(iso->output);
 		const std::string why = "Unable to start" + (last && *last ? " — " + std::string(last) : std::string());
 		iso->state = State::Error;
 		iso->error = why;
-		errors += (errors.empty() ? "" : "\n") + std::to_string(iso->number) + " " + iso->name + ": " + why;
+		errors += (errors.empty() ? "" : "\n") + iso->label() + ": " + why;
 		iso->destroy();
 	}
 	if (!errors.empty())
@@ -1659,7 +1739,7 @@ void Outputs::onIsoState(Iso *iso, State state, const std::string &error)
 	iso->state = state;
 	if (state == State::Error) {
 		iso->error = error;
-		isoError_ += (isoError_.empty() ? "" : "\n") + std::to_string(iso->number) + " " + iso->name + ": " + error;
+		isoError_ += (isoError_.empty() ? "" : "\n") + iso->label() + ": " + error;
 	}
 	if (state == State::Live && isoStartedNs_ == 0)
 		isoStartedNs_ = int64_t(os_gettime_ns());
@@ -1674,7 +1754,7 @@ void Outputs::reapIsos()
 {
 	// 끝난 것만 해제 (상태·경로는 남겨 둔다: 화면에 결과를 보여 줌)
 	for (auto &iso : isos_)
-		if ((iso->state == State::Idle || iso->state == State::Error) && iso->view)
+		if ((iso->state == State::Idle || iso->state == State::Error) && iso->output)
 			iso->destroy();
 }
 
@@ -1719,7 +1799,7 @@ std::vector<Outputs::IsoStatus> Outputs::isoStatus() const
 {
 	std::vector<IsoStatus> out;
 	for (const auto &iso : isos_)
-		out.push_back({iso->number, iso->name, iso->path, iso->state, iso->error});
+		out.push_back({iso->number, iso->name, iso->path, iso->state, iso->error, iso->dropped});
 	return out;
 }
 

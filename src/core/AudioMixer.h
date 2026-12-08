@@ -38,6 +38,7 @@ public:
 	// 오디오 버스 장면을 올리는 libobs 출력 채널 (0 = 프로그램, 1~8 = 오버레이)
 	static constexpr uint32_t kChannel = 9;
 	static constexpr int kBusCount = 3; // MASTER, BUS A, BUS B (= 트랙 1~3)
+	static const char *busLabel(int bus); // "Master", "Bus A" …
 	static constexpr size_t kHeadphoneMix = 3; // 헤드폰 믹스 = 트랙 4 (녹화·송출에는 쓰지 않음)
 	static constexpr int kSendCount = 3;       // 입력마다 보내기: BUS A, BUS B, 헤드폰
 	static constexpr float kSilenceDb = -100.0f;

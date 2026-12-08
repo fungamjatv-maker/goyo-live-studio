@@ -9,6 +9,7 @@
 #include "core/TitlePresets.h"
 #include "core/Transitions.h"
 #include "ui/MultiViewEdit.h"
+#include "ui/OutputDialogs.h"
 #include "ui/ProjectorWindow.h"
 #include "ui/TitleEditor.h"
 
@@ -746,6 +747,62 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 			window.close();
 			studio.clear();
 		}
+	}
+	// ---- MultiCorder (D-080) ----
+	{
+		using Outputs = core::Outputs;
+		studio.clear();
+		Outputs &out = studio.outputs();
+		const Outputs::IsoSettings before = out.isoSettings();
+		QImage im(1920, 1080, QImage::Format_ARGB32);
+		im.fill(QColor(200, 40, 40));
+		Input *a = image("iso1", im), *b = image("iso2", im);
+		a->setIso(true);
+		b->setIso(true);
+		QDir dir(folder);
+		QDir(dir.filePath(QStringLiteral("iso"))).removeRecursively();
+		dir.mkpath(QStringLiteral("iso/all"));
+		dir.mkpath(QStringLiteral("iso/own"));
+		Outputs::IsoSettings s;
+		s.format = "mkv";
+		s.wav = s.output = true;
+		truth("MultiCorder: 설정", out.setIsoSettings(s));
+		{
+			IsoDialog dialog(studio);
+			dialog.setFolder({}, dir.filePath(QStringLiteral("iso/all")).toStdString());
+			dialog.setFolder({b->number()}, dir.filePath(QStringLiteral("iso/own")).toStdString());
+		}
+		std::string error;
+		const std::string file = dir.filePath(QStringLiteral("iso.goyo")).toStdString();
+		truth("MultiCorder: 저장", studio.saveProject(file, error));
+		const Outputs::IsoSettings saved = out.isoSettings();
+		out.setIsoSettings({});
+		truth("MultiCorder: 다시 열면 그대로", studio.loadProject(file, error) && out.isoSettings() == saved && saved.wav && saved.output);
+		a = studio.inputs()[0].get();
+		b = studio.inputs()[1].get();
+		truth("MultiCorder: 입력 폴더", QString::fromStdString(b->isoFolder()).endsWith(QStringLiteral("iso/own")));
+		studio.switcher().sendToProgram(a, core::Switcher::Effect::Cut);
+		wait(500);
+		truth("MultiCorder: 시작", studio.startIsoRecording(error));
+		wait(2500);
+		truth("MultiCorder: 녹화 중에는 설정을 못 바꿈", !out.setIsoSettings({}));
+		studio.removeInput(b); // 녹화 중인 입력 지우기
+		wait(1000);
+		truth("MultiCorder: 나머지는 계속 녹화", out.isIsoRecording());
+		out.stopIso();
+		for (int i = 0; i < 50 && out.isoState() != Outputs::State::Idle; ++i)
+			wait(100);
+		truth("MultiCorder: 멈춤", out.isoState() == Outputs::State::Idle);
+		const auto files = [&](const char *sub) {
+			int n = 0;
+			for (const QFileInfo &f : QDir(dir.filePath(QString::fromUtf8(sub))).entryInfoList(QDir::Files))
+				n += f.size() > 10000;
+			return n;
+		};
+		truth("MultiCorder: 입력 1 · Output 파일", files("iso/all") == 4);
+		truth("MultiCorder: 지운 입력의 파일", files("iso/own") == 2);
+		studio.clear();
+		out.setIsoSettings(before);
 	}
 	blog(LOG_INFO, "[test] 화면 시험 끝: 실패 %d", failed);
 	QApplication::exit(failed ? 1 : 0);

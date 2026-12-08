@@ -97,6 +97,9 @@ public:
 	bool hasVideo() const { return kind_ != Kind::Audio; }
 	bool isIso() const { return iso_ && hasVideo(); }
 	void setIso(bool iso) { iso_ = iso; }
+	// 개별 녹화 파일을 둘 폴더 (비어 있으면 MultiCorder 공통 폴더, D-080)
+	const std::string &isoFolder() const { return isoFolder_; }
+	void setIsoFolder(const std::string &folder) { isoFolder_ = folder; }
 	// 입력 창에서 좁은 칸으로 접음 (vMix Collapsing Inputs, D-067)
 	bool isCollapsed() const { return collapsed_; }
 	void setCollapsed(bool on) { collapsed_ = on; }
@@ -279,6 +282,7 @@ private:
 	Kind kind_;
 	bool favorite_ = false;
 	bool iso_ = false;
+	std::string isoFolder_;
 	ColorTag colorTag_ = ColorTag::None;
 	float fader_ = 1.0f;
 	bool afv_ = true;

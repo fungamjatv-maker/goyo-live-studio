@@ -130,6 +130,12 @@ float toDb(float peak)
 
 } // namespace
 
+const char *AudioMixer::busLabel(int bus)
+{
+	static constexpr const char *labels[kBusCount] = {"Master", "Bus A", "Bus B"};
+	return bus >= 0 && bus < kBusCount ? labels[bus] : "";
+}
+
 AudioMixer::AudioMixer()
 {
 	registerAudioOnlyFilter();

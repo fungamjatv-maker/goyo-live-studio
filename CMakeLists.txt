@@ -91,8 +91,12 @@ add_library(goyo-core STATIC
   src/core/Devices.h
   src/core/LiveInput.cpp
   src/core/LiveInput.h
+  src/core/IsoAudio.cpp
+  src/core/IsoAudio.h
   src/core/MultiView.cpp
   src/core/MultiView.h
+  src/core/WavWriter.cpp
+  src/core/WavWriter.h
   src/core/Picture.cpp
   src/core/Picture.h
   src/core/Triggers.cpp

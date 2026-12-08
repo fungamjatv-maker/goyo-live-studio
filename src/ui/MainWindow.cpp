@@ -2436,7 +2436,7 @@ void MainWindow::toggleIso()
 	}
 	std::string error;
 	const bool started = studio_->startIsoRecording(error);
-	if (!started && error.find("MultiCorder Settings") != std::string::npos) {
+	if (!started && error.find("MultiCorder settings") != std::string::npos) {
 		// 고른 입력이 없으면 바로 고르는 창
 		editIsoSettings();
 		return;
@@ -2623,9 +2623,9 @@ void MainWindow::refreshOutputs()
 		for (const auto &f : files)
 			if (f.state == State::Live) {
 				++recording;
-				names << QStringLiteral("%1 %2").arg(f.number).arg(QString::fromStdString(f.name));
+				names << (f.number ? QStringLiteral("%1 ").arg(f.number) : QString()) + QString::fromStdString(f.name);
 			}
-		int chosen = 0;
+		int chosen = out.isoSettings().output ? 1 : 0;
 		for (const auto &in : studio_->inputs())
 			if (in->isIso())
 				++chosen;
@@ -2647,7 +2647,7 @@ void MainWindow::refreshOutputs()
 									   .arg(QString::fromStdString(out.isoError()))
 					      : chosen ? QStringLiteral("Click to record the %1 selected input(s) separately (%2)")
 								 .arg(chosen)
-								 .arg(QString::fromStdString(out.recordFolder()))
+								 .arg(QString::fromStdString(out.isoFolder()))
 						       : QStringLiteral("Select the inputs to record with the gear button"));
 			break;
 		}

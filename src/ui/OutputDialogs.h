@@ -7,6 +7,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QSet>
 
 #include <functional>
 #include <string>
@@ -47,6 +48,7 @@ public:
 private:
 	core::Outputs &outputs_;
 	QLineEdit *folder_ = nullptr;
+	QCheckBox *wav_ = nullptr;
 	QButtonGroup *format_ = nullptr;
 	QLineEdit *name_ = nullptr;
 	QComboBox *codec_ = nullptr;
@@ -91,13 +93,18 @@ public:
 	// vMix처럼 확인·취소가 없다: 닫으면 고른 입력이 그대로 적용된다. 바뀐 것이 있으면 Accepted
 	void reject() override;
 
+	// numbers: 입력 번호 (0 = Output). 비어 있으면 모두
+	void setFolder(const QSet<int> &numbers, const std::string &folder);
+
 signals:
 	void recordSettingsRequested();
 
 private:
 	void refresh();
 	void applySelection();
-	void editSettings(const std::function<void(core::Outputs::RecordSettings &)> &change);
+	void editSettings(const std::function<void(core::Outputs::IsoSettings &)> &change);
+	void changeFolder();
+	std::string ownFolder(int number) const;
 
 	core::Studio &studio_;
 	QPushButton *start_ = nullptr;
@@ -105,6 +112,8 @@ private:
 	QButtonGroup *format_ = nullptr;
 	QComboBox *audio_ = nullptr;
 	QSpinBox *split_ = nullptr;
+	QPushButton *wav_ = nullptr;
+	QPushButton *setup_ = nullptr;
 	QPushButton *folder_ = nullptr;
 	QTableWidget *table_ = nullptr;
 	bool changed_ = false;

@@ -114,7 +114,20 @@ public:
 		int audioTrack = 0;          // 0 MASTER, 1 BUS A, 2 BUS B
 		int audioBitrate = 192;
 		int splitMinutes = 0;        // 이 시간마다 새 파일 (0 = 끔)
+		bool wav = false;            // 소리를 WAV 파일로도 저장 (vMix WAV File Record, D-080)
 		bool operator==(const RecordSettings &) const = default;
+	};
+	// 개별 녹화 설정 (vMix MultiCorder 창, D-080). 파일 이름 앞부분 · 코덱 · 품질 · 오디오 비트레이트는 RecordSettings와 함께 쓴다
+	struct IsoSettings {
+		static constexpr int kInputAudio = -1;
+		std::string format = "mp4";
+		int audio = kInputAudio;  // 입력마다 자기 소리, 또는 버스 번호 (0 = MASTER, 1 = A …)
+		int splitMinutes = 0;
+		std::string folder;       // 비어 있으면 녹화 폴더
+		bool wav = false;
+		bool output = false;      // Output도 녹화 (소리는 늘 MASTER)
+		std::string outputFolder; // 비어 있으면 folder
+		bool operator==(const IsoSettings &) const = default;
 	};
 
 	// 프리셋 주소 (rtmp-services/data/services.json 기준)
@@ -189,16 +202,22 @@ public:
 	struct IsoTarget {
 		int number = 0;
 		std::string name;
-		obs_source_t *source = nullptr;
+		obs_source_t *source = nullptr; // nullptr = Output
+		obs_source_t *content = nullptr; // 소리를 내는 소스 (없으면 무음)
+		std::string folder;              // 비어 있으면 IsoSettings::folder
 	};
 	struct IsoStatus {
-		int number = 0;
+		int number = 0; // 0 = Output
 		std::string name;
 		std::string path;
 		State state = State::Idle;
 		std::string error;
+		uint32_t dropped = 0; // 인코더가 따라가지 못해 빠진 프레임
 	};
-	// 고른 입력을 모두 같은 순간에 시작. 녹화 폴더·형식·품질은 녹화 설정을 따른다. 하나라도 시작하면 true
+	const IsoSettings &isoSettings() const { return isoSettings_; }
+	bool setIsoSettings(const IsoSettings &settings); // 개별 녹화 중이면 false
+	std::string isoFolder(const std::string &own = {}) const; // 실제 쓰는 폴더
+	// 고른 입력을 모두 같은 순간에 시작. 하나라도 시작하면 true
 	bool startIso(const std::vector<IsoTarget> &targets, std::string &error);
 	void stopIso();
 	// 입력을 지울 때: 그 입력의 개별 녹화만 멈추고 뷰를 정리 (파일은 거기까지 남는다)
@@ -247,8 +266,9 @@ private:
 	bool ensureRecordEncoders(std::string &error);
 	// 녹화 파일 확장자 · 출력 종류 · 공통 설정 (녹화와 개별 녹화가 함께 쓴다)
 	const char *recordEncoderId() const;
-	const char *recordOutputType() const;
-	obs_data_t *recordOutputSettings(const std::string &path, const std::string &folder, const std::string &name) const; // 호출자가 해제
+	static const char *recordOutputType(const std::string &format);
+	static obs_data_t *recordOutputSettings(const std::string &path, const std::string &folder, const std::string &name,
+						const std::string &format, bool split); // 호출자가 해제
 	Live *liveOf(const std::string &id) const;
 	void setChannelState(const std::string &id, State state, const std::string &error = {}, int retry = 0);
 	void notify();
@@ -267,6 +287,7 @@ private:
 	std::vector<std::string> streamLog_;
 
 	RecordSettings recordSettings_;
+	IsoSettings isoSettings_;
 	std::unique_ptr<Recorder> recorder_;
 	OBSEncoderAutoRelease recordVideo_;
 	OBSEncoderAutoRelease recordAudio_;
