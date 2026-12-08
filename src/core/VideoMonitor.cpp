@@ -58,7 +58,8 @@ bool VideoMonitor::create(void *nativeView, uint32_t cx, uint32_t cy)
 	info.window.view = (id)nativeView;
 #endif
 
-	display_ = obs_display_create(&info, 0xFF0A0A0E);
+	// 배경은 완전한 검정. 다른 색은 맥의 OpenGL이 바로 다음 그리기에 따라 다르게 칠한다 (D-089)
+	display_ = obs_display_create(&info, 0xFF000000);
 	if (!display_)
 		return false;
 	obs_display_add_draw_callback(display_, &VideoMonitor::draw, this);
