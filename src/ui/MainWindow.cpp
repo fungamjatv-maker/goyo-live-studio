@@ -107,36 +107,80 @@ protected:
 	}
 };
 
-// 모니터 영역과 아래(입력·믹서) 영역 사이 구분선. 위아래로 끌면 입력 줄 수가 바뀐다 (vMix "dividing line")
-class RowDivider : public QWidget {
+// 화면을 나누는 막대 (vMix "dividing line"). 끌면 크기가 바뀌고, 두 번 누르면 처음 크기로 (D-090)
+class Divider : public QWidget {
 public:
-	explicit RowDivider(QWidget *parent) : QWidget(parent)
+	// line: 막대가 놓인 방향. 가로 막대는 위아래로, 세로 막대는 좌우로 끈다
+	Divider(Qt::Orientation line, const QString &tip, QWidget *parent) : QWidget(parent), horizontal_(line == Qt::Horizontal)
 	{
-		setFixedHeight(6);
-		setCursor(Qt::SizeVerCursor);
-		setToolTip(QStringLiteral("Drag up or down to change the number of input rows"));
+		horizontal_ ? setFixedHeight(kThick) : setFixedWidth(kThick);
+		setCursor(horizontal_ ? Qt::SizeVerCursor : Qt::SizeHorCursor);
+		setToolTip(tip);
 	}
-	std::function<void(int globalY)> onDrag;
+	std::function<void(int global)> onDrag; // 막대의 위(왼쪽) 끝이 갈 화면 좌표
+	std::function<void()> onDone;
+	std::function<void()> onReset;
 
 protected:
-	void mousePressEvent(QMouseEvent *event) override { dragging_ = event->button() == Qt::LeftButton; }
+	void mousePressEvent(QMouseEvent *event) override
+	{
+		if (event->button() != Qt::LeftButton)
+			return;
+		dragging_ = true;
+		moved_ = false;
+		grip_ = along(event->position().toPoint());
+		update();
+	}
 	void mouseMoveEvent(QMouseEvent *event) override
 	{
-		if (dragging_ && onDrag)
-			onDrag(event->globalPosition().toPoint().y());
+		const int to = along(event->globalPosition().toPoint()) - grip_;
+		moved_ = moved_ || to != along(mapToGlobal(QPoint(0, 0)));
+		if (dragging_ && moved_ && onDrag)
+			onDrag(to);
 	}
-	void mouseReleaseEvent(QMouseEvent *) override { dragging_ = false; }
+	void mouseReleaseEvent(QMouseEvent *event) override
+	{
+		if (event->button() != Qt::LeftButton || !dragging_)
+			return;
+		dragging_ = false;
+		update();
+		if (moved_ && onDone)
+			onDone();
+	}
+	void mouseDoubleClickEvent(QMouseEvent *event) override
+	{
+		if (event->button() == Qt::LeftButton && onReset)
+			onReset();
+	}
 	void paintEvent(QPaintEvent *) override
 	{
 		QPainter p(this);
-		p.fillRect(QRect(0, height() / 2 - 1, width(), 2), underMouse() ? QColor(0x60, 0x70, 0x81) : QColor(0x29, 0x30, 0x38));
+		const bool hot = dragging_ || underMouse();
+		const QColor line = dragging_ ? QColor(0x3d, 0x8b, 0xfd) : hot ? QColor(0x60, 0x70, 0x81) : QColor(0x29, 0x30, 0x38);
+		const QColor grip = hot ? QColor(0xd0, 0xd8, 0xe0) : QColor(0x60, 0x70, 0x81);
+		const int mid = kThick / 2 - 1;
+		constexpr int kGrip = 36; // 가운데 손잡이
+		if (horizontal_) {
+			p.fillRect(QRect(0, mid, width(), 2), line);
+			p.fillRect(QRect((width() - kGrip) / 2, mid - 1, kGrip, 4), grip);
+		} else {
+			p.fillRect(QRect(mid, 0, 2, height()), line);
+			p.fillRect(QRect(mid - 1, (height() - kGrip) / 2, 4, kGrip), grip);
+		}
 	}
 	void enterEvent(QEnterEvent *) override { update(); }
 	void leaveEvent(QEvent *) override { update(); }
 
 private:
-	bool dragging_ = false;
+	static constexpr int kThick = 8;
+	int along(const QPoint &p) const { return horizontal_ ? p.y() : p.x(); }
+	bool horizontal_;
+	bool dragging_ = false, moved_ = false;
+	int grip_ = 0;
 };
+
+constexpr auto kMonitorShareKey = "ui/monitorShare";
+constexpr auto kMixerWidthKey = "ui/mixerWidth";
 
 // 떼어 낸 패널 창 (오디오 믹서·입력. vMix: 핀으로 떼어 내고, 최소화하거나 닫으면 제자리로)
 class DetachedWindow : public QWidget {
@@ -282,24 +326,47 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	content_ = content;
 	content->onResize = [this]() { updateRowHeights(); };
 
-	// 아래 영역 (vMix): 입력 | 오디오 믹서. 높이 = 입력 타일 줄 수 (구분선을 끌어 바꿈, D-044)
-	divider_ = new RowDivider(content);
-	static_cast<RowDivider *>(divider_)->onDrag = [this](int globalY) { dragRows(globalY); };
+	// 아래 영역 (vMix): 입력 | 오디오 믹서. 두 막대를 끌어 모니터 높이와 믹서 폭을 정한다 (D-090)
+	auto *divider = new Divider(Qt::Horizontal, QStringLiteral("Drag to change the height of Preview and Output\nDouble-click to reset"), content);
+	divider->onDrag = [this](int globalY) { dragMonitors(globalY); };
+	divider->onDone = [this]() {
+		if (!testMode_)
+			QSettings().setValue(QLatin1String(kMonitorShareKey), monitorShare_);
+	};
+	divider->onReset = [this]() {
+		monitorShare_ = 0;
+		if (!testMode_)
+			QSettings().remove(QLatin1String(kMonitorShareKey));
+		updateRowHeights();
+	};
+	divider_ = divider;
 	cl->addWidget(divider_);
 	lowerBox_ = new QWidget(content);
 	auto *lower = new QHBoxLayout(lowerBox_);
 	lower_ = lower;
 	lower->setContentsMargins(0, 0, 0, 0);
-	lower->setSpacing(6);
+	lower->setSpacing(0);
 	inputs_ = new InputPanel(*studio_, lowerBox_);
 	lower->addWidget(inputs_, 1);
 	mixer_ = new AudioMixerPanel(*studio_, lowerBox_);
-	// 믹서 폭은 패널이 스트립 수에 맞춰 스스로 정한다 (AudioMixerPanel::fitWidth)
+	auto *mixerDivider = new Divider(Qt::Vertical, QStringLiteral("Drag to change the width of the Audio Mixer\nDouble-click to reset"), lowerBox_);
+	mixerDivider->onDrag = [this](int globalX) { dragMixer(globalX); };
+	mixerDivider->onDone = [this]() {
+		if (!testMode_)
+			QSettings().setValue(QLatin1String(kMixerWidthKey), mixer_->width());
+	};
+	mixerDivider->onReset = [this]() {
+		if (!testMode_)
+			QSettings().remove(QLatin1String(kMixerWidthKey));
+		mixer_->setUserWidth(0);
+	};
+	mixerDivider_ = mixerDivider;
+	lower->addWidget(mixerDivider_);
 	lower->addWidget(mixer_);
-	// 아래 영역은 남는 높이를 모두 쓴다 (입력 타일은 고정 크기라 줄이 더 보이고, 믹서만 고정 높이로 위에 붙음)
-	lower->setAlignment(mixer_, Qt::AlignTop);
+	// 아래 영역은 남는 높이를 모두 쓴다. 입력 타일과 믹서 스트립은 크기가 정해져 있어 줄이 더 보인다
 	cl->addWidget(lowerBox_, 1);
-	inputRows_ = std::clamp(QSettings().value(QStringLiteral("ui/inputRows"), 1).toInt(), 1, 6);
+	mixer_->setUserWidth(std::max(0, QSettings().value(QLatin1String(kMixerWidthKey), 0).toInt()));
+	monitorShare_ = std::clamp(QSettings().value(QLatin1String(kMonitorShareKey), 0.0).toDouble(), 0.0, 1.0);
 
 	root->addWidget(content, 1);
 
@@ -765,8 +832,7 @@ void MainWindow::dockPanel(QWidget *panel, QWidget *window, const QString &geome
 		window->hide();
 	}
 	panel->setParent(lowerBox_);
-	// 믹서는 위에 붙여 고정 높이로 (D-045)
-	lower_->insertWidget(index, panel, stretch, panel == mixer_ ? Qt::AlignTop : Qt::Alignment());
+	lower_->insertWidget(index, panel, stretch);
 	panel->show();
 }
 
@@ -781,6 +847,7 @@ void MainWindow::updateLowerRow()
 	const bool empty = inputs_->isDetached() && mixer_->isDetached();
 	lowerBox_->setVisible(!empty);
 	divider_->setVisible(!empty);
+	mixerDivider_->setVisible(!inputs_->isDetached() && !mixer_->isDetached());
 	updateRowHeights();
 }
 
@@ -789,43 +856,47 @@ void MainWindow::updateRowHeights()
 	if (!content_ || !monitorRow_)
 		return;
 	constexpr int kMonitorChrome = 24 + 28; // 모니터 머리줄 + 아래 조작줄 (MonitorPanel)
-	constexpr int kMinMonitor = 200;
+	constexpr int kMinMonitor = 265; // 전환 단추 열이 잘리지 않는 높이
 	const int spacing = 6;
 	const int other = 6 + 6 + spacing * 2; // 위아래 여백 + 간격 (하단 툴바는 바깥)
 	const int avail = content_->height() - other;
-	int lowerH = 0;
-	if (!(inputs_->isDetached() && mixer_->isDetached())) {
-		// 들어가는 만큼만 줄을 쓴다 (모니터 최소 높이는 남김)
-		// 구분선으로 정한 줄 수는 최소한 보이게 (모니터 최소 높이는 남김). 남는 높이는 아래 영역이 쓴다
-		int rows = inputRows_;
-		while (rows > 1 && inputs_->heightForRows(rows) + divider_->height() > avail - kMinMonitor)
-			--rows;
-		lowerH = std::max(inputs_->heightForRows(rows), mixer_->isDetached() ? 0 : inputs_->mixerHeight()) + divider_->height();
-	}
-	// vMix처럼 믹서는 고정 높이 (입력 한 줄 높이, vMix 믹서 약 230px). 창을 키워도 페이더가 늘어나지 않는다
+	mixer_->setRowPanelHeight(inputs_->mixerHeight());
 	if (!mixer_->isDetached())
-		mixer_->setFixedHeight(inputs_->mixerHeight());
-	else {
-		mixer_->setMinimumHeight(0);
-		mixer_->setMaximumHeight(QWIDGETSIZE_MAX);
+		mixer_->fitWidth();
+	if (inputs_->isDetached() && mixer_->isDetached()) { // 아래 영역이 없다
+		const int videoW = (content_->width() - 12 - 124 - 12) / 2;
+		monitorRow_->setFixedHeight(std::clamp(videoW * 9 / 16 + kMonitorChrome, kMinMonitor, std::max(kMinMonitor, avail)));
+		return;
 	}
-	const int videoW = (content_->width() - 12 - 124 - 12) / 2;
-	const int ideal = videoW * 9 / 16 + kMonitorChrome;
-	monitorRow_->setFixedHeight(std::clamp(ideal, kMinMonitor, std::max(kMinMonitor, avail - lowerH)));
+	constexpr int kMinInputs = 150;
+	const int room = avail - divider_->height();
+	const int least = std::max(inputs_->isDetached() ? 0 : kMinInputs, mixer_->isDetached() ? 0 : mixer_->lowestHeight());
+	int wanted;
+	if (monitorShare_ > 0) {
+		wanted = int(std::lround(monitorShare_ * room));
+	} else {
+		// 자동: 폭에 맞춘 16:9. 아래에 입력 한 줄은 보이게
+		const int videoW = (content_->width() - 12 - 124 - 12) / 2;
+		const int lower = std::max(inputs_->heightForRows(1), mixer_->isDetached() ? 0 : inputs_->mixerHeight());
+		wanted = std::min(videoW * 9 / 16 + kMonitorChrome, room - lower);
+	}
+	monitorRow_->setFixedHeight(std::clamp(wanted, kMinMonitor, std::max(kMinMonitor, room - least)));
 }
 
-void MainWindow::dragRows(int globalY)
+void MainWindow::dragMonitors(int globalY)
 {
-	// 구분선 위치에서 아래 영역 높이를 구해 가장 가까운 줄 수로 맞춘다
-	const int bottom = toolbar_->mapToGlobal(QPoint(0, 0)).y() - 6;
-	const int wanted = bottom - globalY;
-	const int base = inputs_->heightForRows(1);
-	const int rows = std::clamp(1 + int(std::lround(double(wanted - base) / InputPanel::rowStep())), 1, 6);
-	if (rows == inputRows_)
-		return;
-	inputRows_ = rows;
+	const int spacing = 6;
+	const int room = content_->height() - 6 - 6 - spacing * 2 - divider_->height();
+	const int wanted = globalY - spacing - monitorRow_->mapToGlobal(QPoint(0, 0)).y();
+	monitorShare_ = std::clamp(double(wanted) / std::max(1, room), 0.01, 1.0);
 	updateRowHeights();
-	QSettings().setValue(QStringLiteral("ui/inputRows"), inputRows_);
+	monitorShare_ = double(monitorRow_->height()) / std::max(1, room); // 끝까지 끌었으면 실제 높이로
+}
+
+void MainWindow::dragMixer(int globalX)
+{
+	const int right = lowerBox_->mapToGlobal(QPoint(lowerBox_->width(), 0)).x();
+	mixer_->setUserWidth(std::max(1, right - globalX - mixerDivider_->width()));
 }
 
 void MainWindow::setMixerDetached(bool detach, bool remember)
@@ -837,8 +908,6 @@ void MainWindow::setMixerDetached(bool detach, bool remember)
 	if (detach) {
 		const QSize size(mixer_->fittedWidth(), std::max(mixer_->height(), 300));
 		mixer_->setDetached(true);
-		mixer_->setMinimumHeight(0);
-		mixer_->setMaximumHeight(QWIDGETSIZE_MAX);
 		undockPanel(mixer_, mixerWindow_, QStringLiteral("Audio Mixer"), QStringLiteral("ui/mixerWindowGeometry"), size,
 			    [this](bool remember) { setMixerDetached(false, remember); });
 	} else {
@@ -1608,6 +1677,45 @@ void MainWindow::showForTest(const QString &what)
 		dlg->setAttribute(Qt::WA_DeleteOnClose);
 		dlg->findChild<QListWidget *>(QStringLiteral("InputSelectList"))->setCurrentRow(number(1));
 		dlg->show();
+	} else if (p[0] == QLatin1String("layout")) { // layout:믹서 막대를 왼쪽으로:모니터 막대를 아래로 (픽셀, 저장하지 않음)
+		const auto drag = [](QWidget *bar, QPoint by) {
+			const QPointF at(bar->width() / 2, bar->height() / 2);
+			const auto send = [&](QEvent::Type type, QPointF global, Qt::MouseButtons held) {
+				QMouseEvent e(type, bar->mapFromGlobal(global), global, type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, held, Qt::NoModifier);
+				QApplication::sendEvent(bar, &e);
+				QApplication::processEvents();
+			};
+			const QPointF from = bar->mapToGlobal(at);
+			send(QEvent::MouseButtonPress, from, Qt::LeftButton);
+			for (int i = 1; i <= 10; ++i)
+				send(QEvent::MouseMove, from + QPointF(by) * i / 10.0, Qt::LeftButton);
+			send(QEvent::MouseButtonRelease, from + by, Qt::NoButton);
+		};
+		const auto report = [this](const char *when) {
+			blog(LOG_INFO, "[test] 배치 %s: 모니터 높이 %d, 아래 %d, 믹서 폭 %d, 믹서 높이 %d (최소 %d)", when, monitorRow_->height(), lowerBox_->height(),
+			     mixer_->width(), mixer_->height(), mixer_->lowestHeight());
+		};
+		report("처음");
+		drag(divider_, QPoint(0, number(2)));
+		drag(mixerDivider_, QPoint(-number(1), 0));
+		report("끈 뒤");
+		if (p.value(3) == QLatin1String("reset")) {
+			for (QWidget *bar : {divider_, mixerDivider_}) {
+				QMouseEvent e(QEvent::MouseButtonDblClick, QPointF(2, 2), bar->mapToGlobal(QPointF(2, 2)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+				QApplication::sendEvent(bar, &e);
+			}
+			QApplication::processEvents();
+			report("두 번 누른 뒤");
+		} else if (p.value(3) == QLatin1String("detach") || p.value(3) == QLatin1String("dock")) {
+			setMixerDetached(true, false);
+			QApplication::processEvents();
+			report("떼어 낸 뒤");
+			if (p[3] == QLatin1String("dock")) {
+				setMixerDetached(false, false);
+				QApplication::processEvents();
+				report("되돌린 뒤");
+			}
+		}
 	} else if (p[0] == QLatin1String("overlay")) {
 		editOverlays(number(1));
 	} else if (p[0] == QLatin1String("settings")) {

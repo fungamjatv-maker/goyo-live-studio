@@ -20,6 +20,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QStackedWidget>
 #include <QSettings>
 #include <QApplication>
@@ -205,6 +206,8 @@ QHBoxLayout *faderBlock(QWidget *parent, QSlider *&fader, LevelMeter *&level)
 	return body;
 }
 
+} // namespace
+
 // 세로 띠 (vMix OUTPUTS / INPUTS): 글자를 왼쪽으로 90도 돌려 아래에서 위로 읽는다
 class SideLabel : public QWidget {
 public:
@@ -237,6 +240,8 @@ protected:
 private:
 	QString text_;
 };
+
+namespace {
 
 // 좌우 균형 슬라이더 (vMix: 이름 아래 작은 가로 막대). 두 번 누르면 가운데로
 constexpr int kPanSteps = 100;
@@ -733,6 +738,7 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 		tabs->addWidget(t);
 	}
 	root->addWidget(tabBar);
+	tabBar_ = tabBar;
 
 	pages_ = new QStackedWidget(this);
 	root->addWidget(pages_, 1);
@@ -750,10 +756,11 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	mixer->setContentsMargins(6, 6, 6, 6);
 	mixer->setSpacing(4);
 
-	mixer->addWidget(new SideLabel(QStringLiteral("Outputs"), mixerPage));
+	outputsLabel_ = new SideLabel(QStringLiteral("Outputs"), mixerPage);
+	mixer->addWidget(outputsLabel_, 0, Qt::AlignTop);
 	for (int i = 0; i < kBusCount; ++i) {
 		buses_[i] = new BusStrip(studio_, i, mixerPage);
-		mixer->addWidget(buses_[i]);
+		mixer->addWidget(buses_[i], 0, Qt::AlignTop);
 	}
 	auto *audioGear = squareButton(QString(), QStringLiteral("gear"), "stripTool", QStringLiteral("Audio Settings"), buses_[0]);
 	connect(audioGear, &QToolButton::clicked, this, [this]() { emit busAudioRequested(0); });
@@ -800,19 +807,18 @@ AudioMixerPanel::AudioMixerPanel(core::Studio &studio, QWidget *parent) : QFrame
 	}
 
 	mixer->addSpacing(4);
-	mixer->addWidget(new SideLabel(QStringLiteral("Input"), mixerPage));
+	inputsLabel_ = new SideLabel(QStringLiteral("Input"), mixerPage);
+	mixer->addWidget(inputsLabel_, 0, Qt::AlignTop);
 	scroll_ = new QScrollArea(mixerPage);
 	scroll_->setObjectName(QStringLiteral("MixerScroll"));
 	scroll_->setFrameShape(QFrame::NoFrame);
-	scroll_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	scroll_->setMinimumHeight(0);
 	scroll_->setWidgetResizable(true);
 	strips_ = new QWidget();
 	strips_->setObjectName(QStringLiteral("MixerStrips"));
-	stripLayout_ = new QHBoxLayout(strips_);
-	stripLayout_->setContentsMargins(0, 0, 0, 0);
-	stripLayout_->setSpacing(4);
-	stripLayout_->setAlignment(Qt::AlignLeft);
 	scroll_->setWidget(strips_);
+	scroll_->installEventFilter(this); // 크기가 바뀌면 줄을 다시 나눈다
 	mixer->addWidget(scroll_, 1);
 	emptyHint_ = new QLabel(QStringLiteral("No inputs with audio\nAdd an audio or video input\nto see it here"),
 				scroll_->viewport());
@@ -845,6 +851,7 @@ void AudioMixerPanel::syncInputs()
 			return in.get() == it->first && in->audioOptions().visibleInMixer;
 		});
 		if (!alive) {
+			shown_.erase(std::remove(shown_.begin(), shown_.end(), it->second), shown_.end());
 			delete it->second;
 			it = inputStrips_.erase(it);
 		} else {
@@ -865,29 +872,26 @@ void AudioMixerPanel::dropInput(core::Input *input)
 	auto it = inputStrips_.find(input);
 	if (it == inputStrips_.end())
 		return;
+	shown_.erase(std::remove(shown_.begin(), shown_.end(), it->second), shown_.end());
 	delete it->second;
 	inputStrips_.erase(it);
 }
 
 void AudioMixerPanel::relayout()
 {
-	while (stripLayout_->count() > 0)
-		delete stripLayout_->takeAt(0);
-	int count = 0;
+	shown_.clear();
 	for (const auto &in : studio_.inputs()) {
 		auto it = inputStrips_.find(in.get());
 		if (it == inputStrips_.end())
 			continue;
 		const bool shown = !filter_ || filter_(in.get());
 		it->second->setVisible(shown);
-		if (!shown)
-			continue;
-		stripLayout_->addWidget(it->second);
-		++count;
+		if (shown)
+			shown_.push_back(it->second);
 	}
-	stripLayout_->addStretch(1);
-	emptyHint_->setVisible(count == 0);
+	emptyHint_->setVisible(shown_.empty());
 	fitWidth();
+	placeStrips();
 	emptyHint_->setGeometry(QRect(QPoint(0, 0), scroll_->viewport()->size()));
 }
 
@@ -908,26 +912,101 @@ void AudioMixerPanel::refresh()
 	fitWidth();
 }
 
-void AudioMixerPanel::fitWidth()
+namespace {
+constexpr int kPageMargin = 6, kStripGap = 4, kSideWidth = 22, kScrollBar = 8;
+constexpr int kAutoStrips = 3;     // 폭을 정하지 않았을 때 한 줄에 보일 입력 스트립
+constexpr int kInputsMinWidth = 290; // 입력 창에 남길 폭 (타일 하나)
+} // namespace
+
+// 입력 스트립을 뺀 폭: 여백 · [출력] · MASTER · 보이는 버스 · [입력] · 스크롤 막대
+int AudioMixerPanel::busesWidth() const
 {
-	// vMix처럼 믹서 폭 = 스트립이 들어가는 만큼 (남는 폭은 입력 영역으로). 너무 넓으면 가로 스크롤
-	constexpr int kMargins = 6 + 6, kSpacing = 4, kSide = 22, kMaxWidth = 900, kMinWidth = 300;
-	int w = kMargins + kSide + kSpacing + kStripWidth; // [출력] MASTER
+	int w = kPageMargin * 2 + kSideWidth + kStripGap + kStripWidth;
 	for (int bus = 1; bus < kBusCount; ++bus)
 		if (buses_[bus]->isVisibleTo(this))
-			w += kSpacing + kBusStripWidth;
-	w += kSpacing + 4 + kSide + kSpacing; // 사이 간격 + [입력]
-	const int n = int(std::count_if(inputStrips_.begin(), inputStrips_.end(), [this](const auto &kv) { return !filter_ || filter_(kv.first); }));
-	w += n > 0 ? n * kStripWidth + (n - 1) * kSpacing : 180; // 입력이 없으면 안내 글자 자리
-	w += 8; // 스크롤 영역·테두리 여유 (모자라면 가로 스크롤 막대가 생김)
-	w = std::clamp(w, kMinWidth, kMaxWidth);
+			w += kStripGap + kBusStripWidth;
+	return w + kStripGap + 4 + kStripGap + kSideWidth + kStripGap + kScrollBar + 2;
+}
+
+void AudioMixerPanel::fitWidth()
+{
+	const auto strips = [](int n) { return n * kStripWidth + (n - 1) * kStripGap; };
+	const int n = int(shown_.size()), base = busesWidth();
 	if (detached_ || fill_) {
 		// 떼어 낸 창이나 아래 줄을 채울 때는 폭을 고정하지 않는다 (처음 떼어 낼 때의 폭만 알려 줌)
-		fitted_ = w;
+		fitted_ = std::clamp(base + (n > 0 ? strips(n) : 180), 300, 900);
 		return;
 	}
-	if (width() != w)
+	const int least = base + strips(1);
+	const int most = std::max(least, (parentWidget() ? parentWidget()->width() : 1280) - kInputsMinWidth);
+	const int w = std::clamp(userWidth_ > 0 ? userWidth_ : base + (n > 0 ? strips(std::min(n, kAutoStrips)) : 180), least, most);
+	if (minimumWidth() != w || maximumWidth() != w)
 		setFixedWidth(w);
+}
+
+void AudioMixerPanel::setUserWidth(int width)
+{
+	userWidth_ = width;
+	fitWidth();
+}
+
+void AudioMixerPanel::setRowPanelHeight(int height)
+{
+	if (rowPanelHeight_ == height)
+		return;
+	rowPanelHeight_ = height;
+	placeStrips();
+}
+
+int AudioMixerPanel::stripMinHeight() const
+{
+	int h = 0;
+	for (const BusStrip *b : buses_)
+		h = std::max(h, b->minimumSizeHint().height());
+	for (const MixerStrip *s : shown_)
+		h = std::max(h, s->minimumSizeHint().height());
+	return h;
+}
+
+int AudioMixerPanel::lowestHeight() const
+{
+	return tabBar_->sizeHint().height() + kPageMargin * 2 + stripMinHeight();
+}
+
+void AudioMixerPanel::placeStrips()
+{
+	const int n = int(shown_.size()), least = stripMinHeight();
+	const QSize area = scroll_->size();
+	const auto columns = [](int width) { return std::max(1, (width + kStripGap) / (kStripWidth + kStripGap)); };
+	const auto rowsFor = [n](int cols) { return std::max(1, (n + cols - 1) / cols); };
+	const auto total = [](int rows, int h) { return rows * h + (rows - 1) * kStripGap; };
+	// 메인 창 안: 줄 높이는 정해져 있고 자리가 모자랄 때만 줄인다. 떼어 낸 창: 창 높이를 줄 수로 나눠 채운다
+	const auto rowHeight = [&](int rows) {
+		const int room = (area.height() - (rows - 1) * kStripGap) / rows;
+		const int fixed = rowPanelHeight_ - tabBar_->sizeHint().height() - kPageMargin * 2;
+		return std::max(least, detached_ ? room : std::min(area.height(), fixed));
+	};
+	int cols = columns(area.width());
+	if (total(rowsFor(cols), rowHeight(rowsFor(cols))) > area.height())
+		cols = columns(area.width() - kScrollBar); // 세로 스크롤 막대 자리
+	const int rows = rowsFor(cols), h = rowHeight(rows), all = total(rows, h);
+	for (int i = 0; i < n; ++i)
+		shown_[size_t(i)]->setGeometry((i % cols) * (kStripWidth + kStripGap), (i / cols) * (h + kStripGap), kStripWidth, h);
+	strips_->setMinimumHeight(all);
+	scroll_->verticalScrollBar()->setSingleStep(std::max(1, h / 4));
+	for (BusStrip *b : buses_)
+		b->setFixedHeight(h);
+	outputsLabel_->setFixedHeight(h);
+	inputsLabel_->setFixedHeight(std::max(h, std::min(all, area.height())));
+	emptyHint_->setGeometry(QRect(QPoint(0, 0), scroll_->viewport()->size()));
+	setMinimumHeight(lowestHeight()); // 지금 줄 높이가 아니라 스트립이 잘리지 않는 높이까지 줄일 수 있게
+}
+
+bool AudioMixerPanel::eventFilter(QObject *watched, QEvent *event)
+{
+	if (watched == scroll_ && event->type() == QEvent::Resize)
+		placeStrips();
+	return QFrame::eventFilter(watched, event);
 }
 
 void AudioMixerPanel::setDetached(bool detached)
@@ -944,6 +1023,7 @@ void AudioMixerPanel::setDetached(bool detached)
 		setMaximumWidth(QWIDGETSIZE_MAX);
 	}
 	fitWidth();
+	placeStrips();
 }
 
 void AudioMixerPanel::setFillWidth(bool fill)

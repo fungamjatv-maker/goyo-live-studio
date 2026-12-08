@@ -225,10 +225,11 @@ private:
 	void dockPanel(QWidget *panel, QWidget *window, const QString &geometryKey, int index, int stretch);
 	// 입력 창이 떼어졌으면 믹서가 아래 줄을 채운다
 	void updateLowerRow();
-	// 모니터 줄·아래 영역 높이 다시 계산 (창 크기·줄 수·떼어 내기)
+	// 모니터 줄·아래 영역 높이 다시 계산 (창 크기·막대·떼어 내기)
 	void updateRowHeights();
-	// 구분선 끌기 → 입력 줄 수
-	void dragRows(int globalY);
+	// 막대 끌기 → 모니터 높이 · 믹서 폭
+	void dragMonitors(int globalY);
+	void dragMixer(int globalX);
 	void addRecent(const QString &path);
 
 	// 소멸자에서 화면 위젯을 먼저 지운 뒤 해제한다 (libobs 객체 해제 순서)
@@ -241,11 +242,12 @@ private:
 	InputPanel *inputs_ = nullptr;
 	AudioMixerPanel *mixer_ = nullptr;
 	QHBoxLayout *lower_ = nullptr;   // 아래 영역 (입력 | 믹서)
-	QWidget *lowerBox_ = nullptr;    // 아래 영역 위젯 (높이 = 입력 줄 수, D-044)
-	QWidget *divider_ = nullptr;     // 모니터와 아래 영역 사이 구분선 (끌면 줄 수 변경)
+	QWidget *lowerBox_ = nullptr;    // 아래 영역 위젯 (모니터가 쓰고 남은 높이)
+	QWidget *divider_ = nullptr;      // 모니터와 아래 영역 사이 막대 (끌면 모니터 높이)
+	QWidget *mixerDivider_ = nullptr; // 입력과 믹서 사이 막대 (끌면 믹서 폭)
 	QWidget *monitorRow_ = nullptr;
 	QWidget *content_ = nullptr;
-	int inputRows_ = 1;
+	double monitorShare_ = 0; // 모니터 줄이 쓰는 높이의 비율 (0 = 자동: 폭에 맞춘 16:9)
 	std::unique_ptr<core::Updater> updater_;
 	std::unique_ptr<core::WebController> web_;
 	bool updateQuit_ = false; // 업데이트 설치로 종료 중 (다시 묻지 않음)

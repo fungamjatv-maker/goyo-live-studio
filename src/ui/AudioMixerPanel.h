@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // 오른쪽 패널 (vMix 오디오 믹서 배치, D-033): 위 탭(오디오 믹서 · 송출 채널)과 오디오 믹서.
-// [출력] MASTER · BUS A ~ D 스트립 | [입력] 입력마다 스트립 (가로 스크롤)
+// [출력] MASTER · BUS A ~ D 스트립 | [입력] 입력마다 스트립. 폭에 안 들어가면 아래 줄로 넘어가고 세로로 스크롤 (D-090)
 // 입력 스트립: 이름 / 좌우 균형 / 왼쪽 버튼 열(설정·솔로·AFV·소리 켜짐) + 양쪽 눈금 페이더 + L/R 미터 / M·A·B 버스
 // MASTER 스트립: 설정(오디오 메뉴) · i(오디오 상태) · 소리 켜기/끄기 버튼, 마스터 페이더,
 //              아래 줄 헤드폰 장치 버튼 + 헤드폰 볼륨 다이얼(헤드폰 믹스에만, D-040). BUS A ~ D 페이더 = 버스 볼륨 (D-037)
@@ -14,10 +14,10 @@
 
 #include <functional>
 #include <map>
+#include <vector>
 
 class QButtonGroup;
 class QDial;
-class QHBoxLayout;
 class QLabel;
 class QMenu;
 class QScrollArea;
@@ -32,6 +32,7 @@ class Studio;
 namespace goyo::ui {
 
 class ChannelList;
+class SideLabel;
 class MixerStrip;
 class BusStrip;
 
@@ -75,6 +76,14 @@ public:
 	bool isDetached() const { return detached_; }
 	// 입력 창을 떼어 냈을 때 아래 줄 전체 폭을 채움 (폭 고정 해제)
 	void setFillWidth(bool fill);
+	// 메인 창 안에서 사용자가 정한 폭 (0 = 자동: 입력 스트립 3개까지). 화면에 들어가는 만큼만 쓴다
+	void setUserWidth(int width);
+	// 메인 창 크기가 바뀌면 다시 부른다
+	void fitWidth();
+	// 메인 창 안에서 스트립 한 줄의 높이가 이만큼인 패널 높이 (창을 키워도 페이더는 늘어나지 않는다)
+	void setRowPanelHeight(int height);
+	// 스트립이 잘리지 않는 가장 낮은 패널 높이
+	int lowestHeight() const;
 	// 스트립이 다 들어가는 폭 (떼어 낼 때 창 크기)
 	int fittedWidth();
 
@@ -90,9 +99,14 @@ signals:
 	// 핀 버튼: true = 떼어 내기, false = 제자리로
 	void detachRequested(bool detach);
 
+protected:
+	bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
-	// 보이는 스트립 수에 맞춰 패널 폭을 정한다 (vMix처럼 남는 폭은 입력 영역으로)
-	void fitWidth();
+	// 보이는 스트립을 폭에 맞춰 줄을 바꿔 놓는다
+	void placeStrips();
+	int busesWidth() const;
+	int stripMinHeight() const;
 	// interactive: 사용자가 메뉴에서 고름 (실패하면 알림, 앱 설정에 저장)
 	void setHeadphones(const QString &name, const QString &id, bool interactive);
 	void updateHeadphonesButton();
@@ -109,7 +123,11 @@ private:
 	core::Studio &studio_;
 	QScrollArea *scroll_ = nullptr;
 	QWidget *strips_ = nullptr;
-	QHBoxLayout *stripLayout_ = nullptr;
+	QWidget *tabBar_ = nullptr;
+	SideLabel *outputsLabel_ = nullptr, *inputsLabel_ = nullptr;
+	std::vector<MixerStrip *> shown_; // 보이는 입력 스트립 (입력 차례대로)
+	int userWidth_ = 0;
+	int rowPanelHeight_ = 0;
 	QLabel *emptyHint_ = nullptr;
 	BusStrip *buses_[core::AudioMixer::kBusCount] = {};
 	bool busEnabled_[core::AudioMixer::kBusCount] = {}; // vMix Audio Outputs "Enabled"
