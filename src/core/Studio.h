@@ -141,6 +141,8 @@ public:
 	void pluginsChanged();
 	// 오디오 싱크 보정 (ms, 양수 = 소리를 늦춤). 프로젝트에 저장
 	void setAudioSyncOffsetMs(int ms);
+	void setAudioSyncAuto();  // 프레임 속도에 맞춰 저절로 (기본)
+	void frameRateChanged();  // 마스터 프레임 속도를 바꾼 뒤: 자동이면 싱크 보정을 다시 정한다
 	AudioMixer &audio() { return *audio_; }
 
 	// 방송 · 녹화 · 외부 출력 중에는 컴퓨터와 화면이 잠들지 않게 한다 (D-084). tick()이 출력 상태를 보고 켜고 끈다

@@ -1524,6 +1524,50 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 		truth("p · i: 되돌리기", core::ObsCore::applyVideo(first, error));
 		studio.clear();
 	}
+	// ---- 소리 맞춤과 송출 기본 품질 (D-093) ----
+	{
+		const std::string file = QDir(folder).filePath(QStringLiteral("sync.goyo")).toStdString();
+		std::string error;
+		const core::VideoSettings first = core::VideoSettings::current();
+		core::VideoSettings v = first;
+		v.interlaced = false;
+		const auto &audio = studio.audio();
+		const struct { uint32_t num, den; int ms; } rates[] = {{25, 1, 59}, {30000, 1001, 45}, {50, 1, 19}, {60000, 1001, 12}};
+		for (const auto &r : rates) {
+			v.fpsNum = r.num, v.fpsDen = r.den;
+			const bool ok = core::ObsCore::applyVideo(v, error);
+			studio.frameRateChanged();
+			truth("소리 맞춤: 프레임 속도를 따름", ok && audio.isSyncAuto() && audio.syncOffsetMs() == r.ms);
+		}
+		studio.setAudioSyncOffsetMs(40);
+		studio.frameRateChanged();
+		truth("소리 맞춤: 직접 정한 값은 그대로", !audio.isSyncAuto() && audio.syncOffsetMs() == 40);
+		truth("소리 맞춤: 저장", studio.saveProject(file, error));
+		studio.clear();
+		truth("소리 맞춤: 새 프로젝트는 자동", audio.isSyncAuto() && audio.syncOffsetMs() == 12);
+		truth("소리 맞춤: 다시 열면 그대로", studio.loadProject(file, error) && !audio.isSyncAuto() && audio.syncOffsetMs() == 40);
+		// 예전 파일: 자동 표시가 없고, 송출 크기가 비어 있다
+		const auto old = [&](int sync, const char *preset) {
+			OBSDataAutoRelease root = obs_data_create_from_json_file(file.c_str());
+			OBSDataAutoRelease a = obs_data_get_obj(root, "audio"), o = obs_data_get_obj(root, "outputs");
+			obs_data_erase(a, "sync_auto");
+			obs_data_set_int(a, "sync_offset_ms", sync);
+			OBSDataArrayAutoRelease profiles = obs_data_get_array(o, "stream_profiles");
+			OBSDataAutoRelease p = obs_data_array_item(profiles, 0);
+			obs_data_set_string(p, "quality_preset", preset);
+			obs_data_set_int(p, "width", 0);
+			obs_data_set_int(p, "height", 0);
+			const std::string to = QDir(folder).filePath(QStringLiteral("sync-old.goyo")).toStdString();
+			return obs_data_save_json(root, to.c_str()) && studio.loadProject(to, error);
+		};
+		const auto &q = studio.outputs().streamSettings();
+		truth("예전 파일: 70은 자동 · 720p는 1280x720", old(70, "720p25") && audio.isSyncAuto() && q.width == 1280 && q.height == 720);
+		truth("예전 파일: 바꾼 값 · 출력 크기 그대로는 유지", old(100, "custom") && !audio.isSyncAuto() && audio.syncOffsetMs() == 100 && q.width == 0 && q.height == 0);
+		truth("송출 기본 품질은 이름과 같다", core::Outputs::matchPreset({}) == core::Outputs::StreamSettings().preset);
+		studio.clear();
+		truth("소리 맞춤: 되돌리기", core::ObsCore::applyVideo(first, error));
+		studio.frameRateChanged();
+	}
 	blog(LOG_INFO, "[test] 화면 시험 끝: 실패 %d", failed);
 	QApplication::exit(failed ? 1 : 0);
 }

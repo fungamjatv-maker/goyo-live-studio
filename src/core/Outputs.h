@@ -34,7 +34,7 @@ public:
 		std::string preset = "720p25"; // qualityPresets()의 key, 프리셋과 다르면 "custom" (vMix 기본 = 720p 2.5Mbps)
 		int videoBitrate = 2500;       // kbps
 		int audioBitrate = 128;        // kbps
-		int width = 0, height = 0;     // 인코딩 크기. 0 = 출력 크기 그대로
+		int width = 1280, height = 720; // 인코딩 크기. 0 = 출력 크기 그대로
 		int fps = 0;                   // 0 = 출력 그대로. 30이면 60 출력에서 절반으로 (나누기만 됨)
 		std::string codec = "h264";    // "h264", "hevc", "av1"
 		int keyframeSec = 2;

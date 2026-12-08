@@ -27,7 +27,7 @@ def video_flashes(path):
     fps = float(num) / float(den or 1)
     raw = run(["ffmpeg", "-i", path, "-vf", f"scale={W}:{H},format=gray", "-f", "rawvideo", "-"])
     frame = W * H
-    onsets, prev = [], False
+    onsets, prev = [], True  # 파일이 번쩍이는 도중에 시작하면 그것은 시작이 아니다
     for i in range(len(raw) // frame):
         luma = sum(raw[i * frame:(i + 1) * frame]) / frame
         bright = luma > 128
@@ -43,7 +43,7 @@ def audio_beeps(path):
     samples = array.array("h", raw)
     win = RATE // 200
     quiet_needed = int(0.2 * RATE / win)
-    onsets, quiet = [], quiet_needed
+    onsets, quiet = [], 0
     for w in range(len(samples) // win):
         peak = max(abs(x) for x in samples[w * win:(w + 1) * win])
         if peak > 3000:

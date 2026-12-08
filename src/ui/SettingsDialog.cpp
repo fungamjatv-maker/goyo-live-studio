@@ -326,16 +326,29 @@ void SettingsDialog::buildAudio(QWidget *page)
 	g->setRowMinimumHeight(r++, 8);
 	auto *delay = spin(studio_.audio().syncOffsetMs());
 	g->addWidget(head(QStringLiteral("Audio Delay")), r, 0);
-	g->addWidget(delay, r++, 1, Qt::AlignLeft);
-	g->addWidget(note(QStringLiteral("Delays the audio of every input so it matches the picture. The default is %1 ms. "
-					 "Increase it if audio is earlier than video, decrease it if audio is later.")
-				  .arg(core::AudioMixer::kDefaultSyncOffsetMs),
+	auto *automatic = new QCheckBox(QStringLiteral("Auto"), page);
+	auto *line = new QHBoxLayout;
+	line->setSpacing(12);
+	line->addWidget(delay);
+	line->addWidget(automatic);
+	line->addStretch(1);
+	g->addLayout(line, r++, 1);
+	connect(automatic, &QCheckBox::toggled, delay, [delay](bool on) {
+		delay->setEnabled(!on);
+		if (on)
+			delay->setValue(core::AudioMixer::autoSyncOffsetMs());
+	});
+	automatic->setChecked(studio_.audio().isSyncAuto());
+	g->addWidget(note(QStringLiteral("Delays the audio of every input so it matches the picture. Auto follows the Master Frame Rate. "
+					 "Untick it to set your own: increase if audio is earlier than video, decrease if it is later."),
 			  page),
 		     r++, 1);
 	g->setRowStretch(r, 1);
-	apply_.push_back([this, input, delay]() {
+	apply_.push_back([this, input, delay, automatic]() {
 		prefs::setValue("options/inputDelay", input->value());
-		if (delay->value() != studio_.audio().syncOffsetMs())
+		if (automatic->isChecked())
+			studio_.setAudioSyncAuto();
+		else
 			studio_.setAudioSyncOffsetMs(delay->value());
 	});
 }

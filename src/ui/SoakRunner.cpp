@@ -148,6 +148,7 @@ bool SoakRunner::start(QString &error)
 		error = QString::fromStdString(failure);
 		return false;
 	}
+	studio_.frameRateChanged();
 	if (options_.projectPath.isEmpty()) {
 		buildInputs();
 	} else if (!studio_.loadProject(options_.projectPath.toStdString(), failure)) {

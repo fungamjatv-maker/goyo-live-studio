@@ -585,7 +585,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		m->addSeparator();
 		QMenu *hp = m->addMenu(QStringLiteral("Headphones Device"));
 		mixer_->fillHeadphonesMenu(hp);
-		m->addAction(QStringLiteral("Audio Delay"), this, &MainWindow::editAudioSync);
+		m->addAction(QStringLiteral("Audio Delay"), this, [this]() { showSettings(4); });
 		m->addSeparator();
 		m->addAction(QStringLiteral("Input Categories"), this, [this]() { inputs_->editCategories(0); });
 		m->addAction(QStringLiteral("PlayList"), this, &MainWindow::showPlaylistWindow);
@@ -629,7 +629,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(hpMenu, &QMenu::aboutToShow, this, [this, hpMenu]() { mixer_->fillHeadphonesMenu(hpMenu); });
 	mixer_->fillHeadphonesMenu(hpMenu); // 메뉴 막대는 열기 전에도 항목이 있어야 한다
 	// 싱크 보정: 영상이 늦게 나오는 만큼 소리를 늦춘다 (D-027, 싱크 테스트 입력과 scripts/sync-check.py로 측정)
-	audioMenu->addAction(QStringLiteral("Audio Delay"), this, &MainWindow::editAudioSync);
+	audioMenu->addAction(QStringLiteral("Audio Delay"), this, [this]() { showSettings(4); });
 	// 방송: 녹화·송출 (툴바 버튼과 같음)
 	QMenu *liveMenu = menuBar()->addMenu(QStringLiteral("Output"));
 	connect(liveMenu, &QMenu::aboutToShow, this, [this, liveMenu]() { fillStreamMenu(liveMenu); });
@@ -1791,7 +1791,7 @@ void MainWindow::showForTest(const QString &what)
 	} else if (p[0] == QLatin1String("status")) {
 		openStreamStatus();
 	} else if (p[0] == QLatin1String("delay")) {
-		QTimer::singleShot(0, this, &MainWindow::editAudioSync);
+		showSettings(4);
 	} else if (p[0] == QLatin1String("designer")) { // designer[:템플릿]
 		QTimer::singleShot(0, this, [this, id = p.value(1).toStdString()]() {
 			OBSDataAutoRelease s = core::titles::defaultSettings(id);
@@ -1995,6 +1995,7 @@ void MainWindow::applyVideoSettings()
 		QFile::remove(copy);
 		QFile::remove(copy + QStringLiteral(".bak"));
 	}
+	studio_->frameRateChanged();
 	for (const auto &in : studio_->inputs())
 		in->applyDeinterlace(); // 50 이상이면 필드마다 한 장
 	perf_->reset();
@@ -3561,25 +3562,6 @@ void MainWindow::runMacroForTest(int seconds)
 		});
 		wait->start();
 	});
-}
-
-void MainWindow::editAudioSync()
-{
-	// 싱크 보정: 영상이 늦게 나오는 만큼 소리를 늦춘다 (D-027, 싱크 테스트 입력과 scripts/sync-check.py로 측정)
-	QInputDialog dialog(this);
-	dialog.setWindowTitle(QStringLiteral("Audio Delay"));
-	dialog.setLabelText(QStringLiteral("Delay of all input audio in milliseconds\n"
-					   "Default %1 ms: matches the measured video delay (about 2 frames)\n"
-					   "Increase if audio is earlier than video, decrease if it is later.")
-				    .arg(core::AudioMixer::kDefaultSyncOffsetMs));
-	dialog.setInputMode(QInputDialog::IntInput);
-	dialog.setIntRange(0, 1000);
-	dialog.setIntStep(5);
-	dialog.setIntValue(studio_->audio().syncOffsetMs());
-	dialog.setOkButtonText(QStringLiteral("Apply"));
-	dialog.setCancelButtonText(QStringLiteral("Cancel"));
-	if (dialog.exec() == QDialog::Accepted)
-		studio_->setAudioSyncOffsetMs(dialog.intValue());
 }
 
 // ---- 시험: BUS A 볼륨 (D-037) ----

@@ -309,6 +309,7 @@ void Studio::clear()
 		audio_->forgetInput(in.get());
 	audio_->setMasterVolume(1.0f);
 	audio_->setMasterMuted(false);
+	audio_->setSyncAuto();
 	for (int bus = 0; bus < AudioMixer::kBusCount; ++bus) {
 		if (bus > 0) {
 			audio_->setBusVolume(bus, 1.0f);
@@ -618,10 +619,24 @@ void Studio::setInputSolo(Input *input, bool solo)
 
 void Studio::setAudioSyncOffsetMs(int ms)
 {
-	if (audio_->syncOffsetMs() == ms)
+	if (!audio_->isSyncAuto() && audio_->syncOffsetMs() == ms)
 		return;
 	audio_->setSyncOffsetMs(ms);
 	notifyAudio();
+}
+
+void Studio::setAudioSyncAuto()
+{
+	if (audio_->isSyncAuto())
+		return;
+	audio_->setSyncAuto();
+	notifyAudio();
+}
+
+void Studio::frameRateChanged()
+{
+	if (audio_->isSyncAuto())
+		audio_->setSyncAuto();
 }
 
 void Studio::setMasterVolume(float mul)
@@ -882,6 +897,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	obs_data_set_double(audio, "master_volume", audio_->masterVolume());
 	obs_data_set_bool(audio, "master_muted", audio_->isMasterMuted());
 	obs_data_set_int(audio, "sync_offset_ms", audio_->syncOffsetMs());
+	obs_data_set_bool(audio, "sync_auto", audio_->isSyncAuto());
 	// 버스 오디오 설정 (D-072)
 	for (int bus = 0; bus < AudioMixer::kBusCount; ++bus) {
 		OBSDataAutoRelease d = obs_data_create();
@@ -1173,8 +1189,13 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		obs_data_set_default_double(audio, "master_volume", 1.0);
 		audio_->setMasterVolume(float(obs_data_get_double(audio, "master_volume")));
 		audio_->setMasterMuted(obs_data_get_bool(audio, "master_muted"));
-		obs_data_set_default_int(audio, "sync_offset_ms", AudioMixer::kDefaultSyncOffsetMs);
-		audio_->setSyncOffsetMs(int(obs_data_get_int(audio, "sync_offset_ms")));
+		// 자동이 없던 파일: 예전 기본값 70이면 자동, 직접 바꾼 값이면 그대로 (D-093)
+		const int sync = int(obs_data_get_int(audio, "sync_offset_ms"));
+		obs_data_set_default_bool(audio, "sync_auto", !obs_data_has_user_value(audio, "sync_offset_ms") || sync == 70);
+		if (obs_data_get_bool(audio, "sync_auto"))
+			audio_->setSyncAuto();
+		else
+			audio_->setSyncOffsetMs(sync);
 		for (int bus = 0; bus < AudioMixer::kBusCount; ++bus) {
 			if (bus > 0) {
 				const std::string volume = busKey(bus, "_volume");
@@ -1218,6 +1239,11 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 			obs_data_set_default_string(d, "aspect", "original");
 			q.aspect = obs_data_get_string(d, "aspect");
 			q.sourceInput = int(obs_data_get_int(d, "source_input"));
+			// 예전 기본값은 이름이 720p인데 크기가 비어 출력 크기로 나갔다: 이름대로 고친다 (D-093)
+			if (q.width == 0 && q.height == 0)
+				for (const Outputs::QualityPreset &p : Outputs::qualityPresets())
+					if (p.key == q.preset)
+						q.width = p.width, q.height = p.height;
 			return q;
 		};
 		auto readChannels = [&readQuality](obs_data_array_t *channels) {

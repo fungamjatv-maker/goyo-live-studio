@@ -442,12 +442,37 @@ void AudioMixer::setMasterMuted(bool muted)
 	setMasterVolume(master_);
 }
 
-void AudioMixer::setSyncOffsetMs(int ms)
+// 싱크 테스트 입력으로 25 ~ 60 fps에서 잰 값: 영상은 약 2프레임, 소리는 오디오 한 묶음만큼 늦게 나온다.
+// 입력의 프레임 속도가 달라도 마스터 프레임 속도를 따른다 (D-093)
+int AudioMixer::autoSyncOffsetMs()
+{
+	obs_video_info ovi = {};
+	obs_audio_info oai = {};
+	const bool video = obs_get_video_info(&ovi) && ovi.fps_num;
+	const bool audio = obs_get_audio_info(&oai) && oai.samples_per_sec;
+	const double frame = video ? 1000.0 * ovi.fps_den / ovi.fps_num : 1000.0 / 30.0;
+	const double block = 1000.0 * AUDIO_OUTPUT_FRAMES / (audio ? oai.samples_per_sec : 48000);
+	return std::clamp(int(std::lround(2.0 * frame - block)), 0, 1000);
+}
+
+void AudioMixer::applySyncOffset(int ms)
 {
 	syncOffsetMs_ = std::clamp(ms, 0, 1000);
 	for (auto &[input, delay] : delays_)
 		applyDelay(input);
-	blog(LOG_INFO, "[audio] 싱크 보정: 소리 %+d ms", syncOffsetMs_);
+	blog(LOG_INFO, "[audio] 싱크 보정: 소리 %+d ms%s", syncOffsetMs_, syncAuto_ ? " (자동)" : "");
+}
+
+void AudioMixer::setSyncOffsetMs(int ms)
+{
+	syncAuto_ = false;
+	applySyncOffset(ms);
+}
+
+void AudioMixer::setSyncAuto()
+{
+	syncAuto_ = true;
+	applySyncOffset(autoSyncOffsetMs());
 }
 
 
