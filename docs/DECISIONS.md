@@ -1065,3 +1065,10 @@
 - 서로 물리는 입력(Mix 2 안의 Mix 3 안의 Mix 2)은 vMix처럼 한 프레임 늦춰 보여 주지 않고 거절한다.
 - MultiView의 Preview/Output 칸을 다른 Mix로 바꾸는 항목은 만들지 않았다.
 - 확인: `--picture-test`에 색·모든 효과·오버레이·Stinger·물림·소리·저장·입력 지우기·타일 단추 시험.
+
+## D-084 방송 · 녹화 중에는 컴퓨터가 잠들지 않게 (2026-12-08)
+- 송출(재접속 중 포함), 녹화, MultiCorder, DeckLink, NDI, 전체 화면·MultiView 같은 외부 모니터 창 가운데 하나라도 켜져 있으면 컴퓨터와 화면의 자동 잠자기를 막는다.
+  OBS Studio처럼 libobs의 `os_inhibit_sleep`을 쓴다 (Windows도 같은 함수). 모두 끝나면 원래 설정대로 돌아간다.
+- OBS는 시작·정지마다 수를 세지만 우리는 `Studio::tick()`(50 ms)이 출력 상태를 보고 켜고 끈다. 오류로 끝난 출력 때문에 계속 깨어 있는 일이 없다.
+- 설정 항목은 두지 않았다. 노트북 뚜껑을 닫거나 직접 잠자기를 누르는 것은 막지 못한다.
+- 확인: `--record-for`, `--iso-for`, `--external-test` 중 `pmset -g assertions`에 NoDisplaySleepAssertion이 생기고 끝나면 사라진다. 출력이 없으면 생기지 않는다. 송출은 따로 재지 않았다.

@@ -44,6 +44,7 @@ Studio::Studio(MainThreadPoster post)
 {
 	overlays_->isOnOutput = [this](const Input *in) { return in == switcher_->program() || in == switcher_->incoming(); };
 	switcher_->isOnOverlay = [this](const Input *in) { return overlays_->channelOf(in) >= 0; };
+	inhibit_ = os_inhibit_sleep_create("GOYO LIVE STUDIO");
 	countdown_.onCompleted = [this](Input *in) { triggers_->countdownCompleted(in); };
 	// 송출 품질의 영상 소스 (vMix Source: 프로그램 또는 입력 하나)
 	outputs_->inputSource = [this](int number) -> obs_source_t * {
@@ -64,6 +65,7 @@ Studio::Studio(MainThreadPoster post)
 Studio::~Studio()
 {
 	// 녹화·송출을 먼저 멈추고, 출력 채널에서 오버레이와 전환을 뗀 뒤 입력을 해제한다
+	os_inhibit_sleep_destroy(inhibit_); // 켜져 있으면 끄고 지운다
 	macros_.reset();
 	triggers_.reset();
 	picture::setPreviewSource(nullptr);
@@ -319,8 +321,21 @@ void Studio::unlinkInputs()
 			in->forgetInput(other.get());
 }
 
+void Studio::updateAwake()
+{
+	// 멈추는 중에도 파일을 다 쓸 때까지. 실패로 끝난 녹화는 하지 않는 것과 같다
+	const bool want = outputs_->isStreaming() || outputs_->isRecording() || outputs_->recordingState() == Outputs::State::Stopping ||
+			  outputs_->isIsoRecording() || outputs_->isoState() == Outputs::State::Stopping || external_->deckLinkActive() || external_->ndiActive() || screensShown_;
+	if (want == awake_)
+		return;
+	awake_ = want;
+	os_inhibit_sleep_set_active(inhibit_, want);
+	blog(LOG_INFO, "[studio] 잠자기 막기 %s", want ? "켬" : "끔");
+}
+
 void Studio::tick()
 {
+	updateAwake();
 	countdown_.tick();
 	macros_->tick();
 	triggers_->tick();

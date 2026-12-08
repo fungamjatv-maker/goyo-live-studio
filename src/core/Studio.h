@@ -17,6 +17,8 @@
 #include "core/Switcher.h"
 #include "core/Triggers.h"
 
+#include <util/platform.h>
+
 #include <array>
 #include <functional>
 #include <memory>
@@ -139,6 +141,11 @@ public:
 	void setAudioSyncOffsetMs(int ms);
 	AudioMixer &audio() { return *audio_; }
 
+	// 방송 · 녹화 · 외부 출력 중에는 컴퓨터와 화면이 잠들지 않게 한다 (D-084). tick()이 출력 상태를 보고 켜고 끈다
+	// shown: 전체 화면 · MultiView 같은 외부 모니터 창이 떠 있는지 (UI가 알려 준다)
+	void setScreensShown(bool shown) { screensShown_ = shown; }
+	bool isKeepingAwake() const { return awake_; }
+
 	// 모든 입력 삭제 (새 프로젝트)
 	void clear();
 
@@ -177,11 +184,15 @@ private:
 	void notifyEdited();
 	void unlinkInputs();
 	void prepareMix(Input *input);
+	void updateAwake();
 	void renumber();
 
 	// 선언 순서 주의: overlays_, switcher_, audio_가 inputs_보다 먼저 파괴되어야 한다
 	std::vector<std::unique_ptr<Input>> inputs_;
 	MainThreadPoster post_;
+	os_inhibit_t *inhibit_ = nullptr; // 소유
+	bool awake_ = false;
+	bool screensShown_ = false;
 	std::array<Input *, transitions::kStingerCount> stingerInputs_{};
 	bool direct_ = false;
 	Countdown countdown_;

@@ -628,6 +628,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	playlistTimer_->setInterval(50);
 	connect(playlistTimer_, &QTimer::timeout, this, [this]() {
 		studio_->playlist().tick();
+		studio_->setScreensShown(!projectors_.isEmpty());
 		studio_->tick();
 		studio_->outputs().tick();
 		if (playlistWindow_ && playlistWindow_->isVisible())
