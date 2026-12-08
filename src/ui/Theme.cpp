@@ -327,6 +327,8 @@ QLabel#TileTitle {
 	color: #ffffff;
 }
 QWidget#TileRow, QWidget#TileFooter { background-color: #1e2328; }
+QWidget#MixSide { background-color: #1e2328; }
+QLabel#MixHead { color: #ffffff; padding-left: 4px; }
 QPushButton[role="tileAction"], QPushButton[role="tileAudio"], QPushButton[role="overlay"] {
 	min-height: 17px;
 	max-height: 18px;

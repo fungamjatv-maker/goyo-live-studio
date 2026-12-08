@@ -21,6 +21,11 @@ namespace goyo::ui {
 // 단계 하나의 값을 글자로 (Fade, Overlay 1, 1000 ms, 80%)
 QString stepValueText(const core::Macros::Step &step);
 
+// 동작이 향하는 Mix (vMix: 1 = 본 출력, 2부터 Mix 입력, D-083)
+QString mixText(const core::Macros::Step &step);
+void fillMixes(QComboBox *combo, const core::Studio &studio, const core::Macros::Step &step);
+void readMix(const QComboBox *combo, bool used, core::Macros::Step &step);
+
 class ShortcutDialog : public QDialog {
 	Q_OBJECT
 public:
@@ -32,9 +37,9 @@ private:
 
 	core::Macros::Macro macro_;
 	QKeySequenceEdit *key_;
-	QComboBox *function_, *input_, *choice_;
+	QComboBox *function_, *input_, *choice_, *mix_;
 	QSpinBox *number_;
-	QLabel *inputLabel_, *valueLabel_;
+	QLabel *inputLabel_, *valueLabel_, *mixLabel_;
 	QLineEdit *title_;
 	core::Macros::Value shown_ = core::Macros::Value::None;
 };

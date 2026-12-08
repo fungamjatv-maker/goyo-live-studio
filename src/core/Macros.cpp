@@ -17,14 +17,14 @@ using V = Macros::Value;
 using A = Macros::Action;
 
 const std::vector<Macros::ActionInfo> kActions = {
-	{A::Preview, "preview", "Preview Input", true, V::None, 0},
-	{A::Program, "program", "Active Input", true, V::Effect, int(Switcher::Effect::Fade)},
-	{A::Cut, "cut", "Cut", false, V::None, 0},
-	{A::Auto, "auto", "Transition (last effect)", false, V::Effect, int(Switcher::Effect::Fade)},
+	{A::Preview, "preview", "Preview Input", true, V::None, 0, true},
+	{A::Program, "program", "Active Input", true, V::Effect, int(Switcher::Effect::Fade), true},
+	{A::Cut, "cut", "Cut", false, V::None, 0, true},
+	{A::Auto, "auto", "Transition (last effect)", false, V::Effect, int(Switcher::Effect::Fade), true},
 	{A::FadeToBlack, "ftb", "Fade To Black", false, V::None, 0},
-	{A::OverlayIn, "overlay_in", "Overlay Input In", true, V::Channel, 0},
-	{A::OverlayOut, "overlay_out", "Overlay Input Out", false, V::Channel, 0},
-	{A::OverlayToggle, "overlay_toggle", "Overlay Input", true, V::Channel, 0},
+	{A::OverlayIn, "overlay_in", "Overlay Input In", true, V::Channel, 0, true},
+	{A::OverlayOut, "overlay_out", "Overlay Input Out", false, V::Channel, 0, true},
+	{A::OverlayToggle, "overlay_toggle", "Overlay Input", true, V::Channel, 0, true},
 	{A::RecordStart, "record_start", "Start Recording", false, V::None, 0},
 	{A::RecordStop, "record_stop", "Stop Recording", false, V::None, 0},
 	{A::IsoStart, "iso_start", "Start MultiCorder", false, V::None, 0},
@@ -139,12 +139,10 @@ void Macros::forgetInput(Input *input)
 {
 	for (Macro &m : macros_)
 		for (Step &s : m.steps)
-			if (s.input == input)
-				s.input = nullptr;
+			s.forget(input);
 	for (Run &r : runs_)
 		for (Step &s : r.steps)
-			if (s.input == input)
-				s.input = nullptr;
+			s.forget(input);
 }
 
 bool Macros::isRunning(int id) const
@@ -252,12 +250,18 @@ void Macros::execute(const Run &run, const Step &step)
 		fail("Input not found");
 		return;
 	}
+	const bool onMix = ai.mix && step.onMix;
+	if (onMix && !(step.mix && step.mix->mixer())) {
+		fail("Mix input not found");
+		return;
+	}
+	Switcher &sw = onMix ? *step.mix->mixer() : studio_.switcher();
+	const auto overlays = [&]() -> Overlays & { return onMix ? *studio_.mixOverlays(step.mix) : studio_.overlays(); };
 	const auto effect = [&]() {
 		const auto e = transitions::fromInt(step.value);
-		return studio_.switcher().isEffectAvailable(e) ? e : Switcher::Effect::Fade;
+		return sw.isEffectAvailable(e) ? e : Switcher::Effect::Fade;
 	};
 	const int channel = std::clamp(step.value, 0, Overlays::kCount - 1);
-	Switcher &sw = studio_.switcher();
 	std::string error;
 	switch (step.action) {
 	case Action::Preview:
@@ -277,14 +281,14 @@ void Macros::execute(const Run &run, const Step &step)
 		sw.toggleFadeToBlack();
 		break;
 	case Action::OverlayIn:
-		if (studio_.overlays().input(channel) != in)
-			studio_.overlays().show(channel, in);
+		if (overlays().input(channel) != in)
+			overlays().show(channel, in);
 		break;
 	case Action::OverlayOut:
-		studio_.overlays().hide(channel);
+		overlays().hide(channel);
 		break;
 	case Action::OverlayToggle:
-		studio_.overlays().toggle(channel, in);
+		overlays().toggle(channel, in);
 		break;
 	case Action::RecordStart:
 		if (!studio_.outputs().isRecording() && !studio_.outputs().startRecording(error))

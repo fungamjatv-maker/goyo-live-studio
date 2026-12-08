@@ -397,7 +397,7 @@ void InputPanel::resizeTiles()
 		auto it = tiles_.find(in.get());
 		if (it == tiles_.end() || !matchesFilter(in.get()))
 			continue;
-		const int w = in->isCollapsed() ? kCollapsedWidth : full;
+		const int w = in->isCollapsed() ? kCollapsedWidth : full + it->second->sideWidth();
 		if (x > kGridMargin && x + w > area.width() - kGridMargin) {
 			x = kGridMargin;
 			y += h + kGap;

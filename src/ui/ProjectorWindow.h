@@ -27,15 +27,18 @@ class ProjectorWindow : public QWidget {
 	Q_OBJECT
 
 public:
-	enum class Kind { Program, Preview, MultiView, MultiView2 };
+	enum class Kind { Program, Preview, MultiView, MultiView2, Input }; // Input: 고른 입력 하나 (Mix 입력 등, D-083)
 	static QString kindName(Kind kind);
 
 	// screen이 nullptr이면 일반 창
-	ProjectorWindow(core::Studio &studio, Kind kind, QScreen *screen, QWidget *parent = nullptr);
+	ProjectorWindow(core::Studio &studio, Kind kind, QScreen *screen, core::Input *input = nullptr);
 	~ProjectorWindow() override;
 
 	Kind kind() const { return kind_; }
-	void setKind(Kind kind);
+	void setKind(Kind kind, core::Input *input = nullptr);
+	// Kind::Input이 보여 주는 입력
+	core::Input *input() const { return input_; }
+	void dropInput(const core::Input *input); // 지워지는 입력이면 검은 화면으로
 	// MultiView 창이면 그 화면, 아니면 nullptr
 	core::MultiView *multiView() { return multi_.get(); }
 	// Preview 창이 그릴 입력
@@ -64,6 +67,7 @@ private:
 
 	core::Studio &studio_;
 	Kind kind_;
+	core::Input *input_ = nullptr;
 	std::unique_ptr<core::MultiView> multi_; // display_보다 나중에 없앤다
 	QPointer<QScreen> screen_;
 	DisplayWidget *display_ = nullptr;

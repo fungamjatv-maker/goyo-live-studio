@@ -540,7 +540,16 @@ ExternalOutputDialog::ExternalOutputDialog(core::Studio &studio, QWidget *parent
 	source_->addItem(QStringLiteral("Preview"), int(Source::Preview));
 	source_->addItem(QStringLiteral("MultiView"), int(Source::MultiView));
 	source_->addItem(QStringLiteral("MultiView2"), int(Source::MultiView2));
-	source_->setCurrentIndex(source_->findData(int(s.fullscreenSource)));
+	// 입력 하나만 (본 출력과 다른 화면: Mix 입력 등, D-083)
+	for (const auto &in : studio.inputs())
+		if (in->hasVideo())
+			source_->addItem(QStringLiteral("%1 %2").arg(in->number()).arg(QString::fromStdString(in->name())), quintptr(in.get()));
+	if (s.fullscreenSource == Source::Input && !s.fullscreenInput)
+		source_->addItem(QStringLiteral("Input not found"), int(Source::Input));
+	source_->setMaxVisibleItems(20);
+	source_->setCurrentIndex(std::max(0, s.fullscreenInput && s.fullscreenSource == Source::Input
+						     ? source_->findData(quintptr(s.fullscreenInput))
+						     : source_->findData(int(s.fullscreenSource))));
 	fsForm->addRow(QStringLiteral("Source"), source_);
 	screen_ = new QComboBox(fsBox);
 	screen_->addItem(QStringLiteral("Auto (first display that is not the main one, otherwise a window)"), QString());
@@ -666,7 +675,11 @@ void ExternalOutputDialog::accept()
 {
 	core::ExternalOutputs::Settings s = external_.settings();
 	s.fullscreenEnabled = fullscreen_->isChecked();
-	s.fullscreenSource = core::ExternalOutputs::Source(source_->currentData().toInt());
+	// 작은 수 = 화면 종류, 그 밖에는 입력
+	const quintptr source = source_->currentData().value<quintptr>();
+	const bool input = source > quintptr(core::ExternalOutputs::Source::Input);
+	s.fullscreenSource = input ? core::ExternalOutputs::Source::Input : core::ExternalOutputs::Source(int(source));
+	s.fullscreenInput = input ? reinterpret_cast<core::Input *>(source) : nullptr;
 	s.screenName = screen_->currentData().toString().toStdString();
 	if (!external_.deckLinkActive()) {
 		s.deckLinkEnabled = deckLink_->isChecked();

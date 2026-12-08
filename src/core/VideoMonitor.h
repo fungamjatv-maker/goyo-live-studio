@@ -39,7 +39,8 @@ public:
 	void updateColorSpace();
 
 	// Source 모드에서 그릴 입력 (nullptr이면 검은 화면)
-	void setInput(Input *input);
+	// tile: 타일에 보이는 화면 (Mix 입력은 프리뷰와 출력을 나란히, D-083)
+	void setInput(Input *input, bool tile = false);
 	// Multi 모드: create() 전에 정하고, destroy()할 때까지 살아 있어야 한다
 	void setMultiView(MultiView *view) { multi_ = view; }
 	void setSafeAreasVisible(bool visible) { safeAreas_ = visible; }

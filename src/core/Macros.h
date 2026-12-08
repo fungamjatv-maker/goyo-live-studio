@@ -64,6 +64,7 @@ public:
 		bool needsInput;
 		Value value;
 		int defaultValue;
+		bool mix = false; // 본 출력 대신 Mix 입력을 고를 수 있음 (D-083)
 	};
 	static const std::vector<ActionInfo> &actions();
 	static const ActionInfo &info(Action action);
@@ -73,6 +74,16 @@ public:
 		Action action = Action::Cut;
 		Input *input = nullptr;
 		int value = 0; // Effect: Switcher::Effect, Channel: 0~7, Ms, Percent, Number: 1부터
+		// vMix의 Mix 값. onMix가 꺼져 있으면 본 출력. 켜졌는데 mix가 없으면 지워진 Mix (본 출력을 건드리지 않고 실패)
+		bool onMix = false;
+		Input *mix = nullptr;
+		void forget(const Input *gone)
+		{
+			if (input == gone)
+				input = nullptr;
+			if (mix == gone)
+				mix = nullptr;
+		}
 	};
 	struct Macro {
 		int id = 0; // 실행 상태·단축키 연결용 (저장하지 않음, 불러올 때 새로 매김)

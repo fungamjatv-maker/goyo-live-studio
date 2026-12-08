@@ -974,6 +974,7 @@ void registerView()
 		const std::string mode = obs_data_get_string(settings, "mode");
 		v->mode = mode == "output" ? picture::ViewMode::Output
 			  : mode == "preview" ? picture::ViewMode::Preview
+			  : mode == "silent"  ? picture::ViewMode::Silent
 					      : picture::ViewMode::Source;
 		return v;
 	};
@@ -998,7 +999,8 @@ void registerView()
 	// 보여 주는 입력의 소리도 함께 (다른 곳에서도 나오는 소리는 libobs가 한 번만 섞는다)
 	info.audio_render = [](void *data, uint64_t *ts, obs_source_audio_mix *out, uint32_t mixers, size_t channels,
 			       size_t) -> bool {
-		OBSSource t = static_cast<View *>(data)->current();
+		auto *v = static_cast<View *>(data);
+		OBSSource t = v->mode == picture::ViewMode::Silent ? OBSSource() : v->current();
 		if (!t || obs_source_audio_pending(t))
 			return false;
 		const uint64_t when = obs_source_get_audio_timestamp(t);
@@ -1057,8 +1059,24 @@ obs_source_t *createView(const char *name, ViewMode mode)
 {
 	registerView();
 	OBSDataAutoRelease s = obs_data_create();
-	obs_data_set_string(s, "mode", mode == ViewMode::Output ? "output" : mode == ViewMode::Preview ? "preview" : "");
+	obs_data_set_string(s, "mode", mode == ViewMode::Output ? "output" : mode == ViewMode::Preview ? "preview" : mode == ViewMode::Silent ? "silent" : "");
 	return obs_source_create_private(kViewId, name, s);
+}
+
+bool contains(obs_source_t *tree, obs_source_t *what)
+{
+	if (!tree || !what)
+		return false;
+	std::pair<obs_source_t *, bool> found{what, tree == what};
+	obs_source_enum_full_tree(
+		tree,
+		[](obs_source_t *, obs_source_t *child, void *param) {
+			auto *f = static_cast<std::pair<obs_source_t *, bool> *>(param);
+			if (child == f->first)
+				f->second = true;
+		},
+		&found);
+	return found.second;
 }
 
 bool setViewTarget(obs_source_t *view, obs_source_t *target)

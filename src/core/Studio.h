@@ -91,6 +91,16 @@ public:
 	void copyInputSettings(const Input *from, Input *to, bool triggers, bool layers, bool colour, bool effects);
 	// vMix Create Virtual Input: 같은 화면을 쓰는 새 입력 (설정도 복사)
 	Input *createVirtual(Input *of);
+	// ---- Mix 입력 (vMix Mix, D-083) ----
+	int mixCount() const;
+	// vMix 번호: 본 출력이 1, 첫 Mix 입력이 2. Mix가 아니면 0
+	int mixNumber(const Input *mix) const;
+	void setMixTransition(Input *mix, const Switcher::Slot &slot);
+	void setMixOutputOnly(Input *mix, bool on);
+	// 오버레이 채널 설정은 본 출력과 같은 것을 쓴다
+	Overlays *mixOverlays(Input *mix);
+	// Mix의 프리뷰 · 출력 · 전환이 바뀐 뒤
+	std::function<void()> onMixChanged;
 	// 화면 처리·트리거가 바뀐 뒤 (저장 안 됨 표시용)
 	std::function<void()> onInputEdited;
 	// 메인 스레드 타이머 (50 ms): 매크로·트리거·자동 재생
@@ -166,10 +176,12 @@ private:
 	void notifyAudio();
 	void notifyEdited();
 	void unlinkInputs();
+	void prepareMix(Input *input);
 	void renumber();
 
 	// 선언 순서 주의: overlays_, switcher_, audio_가 inputs_보다 먼저 파괴되어야 한다
 	std::vector<std::unique_ptr<Input>> inputs_;
+	MainThreadPoster post_;
 	std::array<Input *, transitions::kStingerCount> stingerInputs_{};
 	bool direct_ = false;
 	Countdown countdown_;

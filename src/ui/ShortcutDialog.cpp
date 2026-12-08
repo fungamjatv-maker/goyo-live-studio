@@ -18,7 +18,31 @@ namespace goyo::ui {
 
 using Macros = core::Macros;
 
-QString stepValueText(const Macros::Step &s)
+QString mixText(const Macros::Step &s)
+{
+	return !s.onMix ? QStringLiteral("Output") : s.mix ? QString::fromStdString(s.mix->name()) : QStringLiteral("Mix not found");
+}
+
+void fillMixes(QComboBox *combo, const core::Studio &studio, const Macros::Step &s)
+{
+	combo->addItem(QStringLiteral("1 Output"), quintptr(0));
+	for (const auto &in : studio.inputs())
+		if (in->mixer())
+			combo->addItem(QStringLiteral("%1 %2").arg(studio.mixNumber(in.get())).arg(QString::fromStdString(in->name())),
+				       quintptr(in.get()));
+	if (s.onMix && !s.mix)
+		combo->addItem(mixText(s), quintptr(1)); // 지워진 Mix: 고르기 전까지 본 출력으로 바꾸지 않는다
+	combo->setCurrentIndex(std::max(0, combo->findData(s.onMix ? (s.mix ? quintptr(s.mix) : quintptr(1)) : quintptr(0))));
+}
+
+void readMix(const QComboBox *combo, bool used, Macros::Step &s)
+{
+	const quintptr v = used ? combo->currentData().value<quintptr>() : 0;
+	s.onMix = v != 0;
+	s.mix = v > 1 ? reinterpret_cast<core::Input *>(v) : nullptr;
+}
+
+static QString plainValueText(const Macros::Step &s)
 {
 	switch (Macros::info(s.action).value) {
 	case Macros::Value::Effect:
@@ -35,6 +59,14 @@ QString stepValueText(const Macros::Step &s)
 		break;
 	}
 	return {};
+}
+
+QString stepValueText(const Macros::Step &s)
+{
+	const QString value = plainValueText(s);
+	if (!s.onMix)
+		return value;
+	return value.isEmpty() ? mixText(s) : value + QStringLiteral(", ") + mixText(s);
 }
 
 ShortcutDialog::ShortcutDialog(core::Studio &studio, const Macros::Macro &macro, bool adding, QWidget *parent)
@@ -94,11 +126,16 @@ ShortcutDialog::ShortcutDialog(core::Studio &studio, const Macros::Macro &macro,
 	input_->setCurrentIndex(input_->findData(quintptr(step.input ? step.input : adding ? studio.switcher().preview() : nullptr)));
 	g->addWidget(inputLabel_, 5, 0);
 	g->addWidget(input_, 5, 1, 1, 2);
-	g->setRowStretch(6, 1);
+	mixLabel_ = fieldLabel(QStringLiteral("Mix"), page);
+	mix_ = new QComboBox(page);
+	fillMixes(mix_, studio, step);
+	g->addWidget(mixLabel_, 6, 0);
+	g->addWidget(mix_, 6, 1, 1, 2);
+	g->setRowStretch(7, 1);
 
 	title_ = new QLineEdit(QString::fromStdString(macro_.name), page);
-	g->addWidget(fieldLabel(QStringLiteral("Title"), page), 7, 0);
-	g->addWidget(title_, 7, 1, 1, 2);
+	g->addWidget(fieldLabel(QStringLiteral("Title"), page), 8, 0);
+	g->addWidget(title_, 8, 1, 1, 2);
 
 	auto *foot = new QWidget(this);
 	foot->setObjectName(QStringLiteral("AudioFoot"));
@@ -138,6 +175,8 @@ void ShortcutDialog::showFields()
 	const bool number = info.value == Macros::Value::Ms || info.value == Macros::Value::Percent || info.value == Macros::Value::Number;
 	inputLabel_->setVisible(info.needsInput);
 	input_->setVisible(info.needsInput);
+	mixLabel_->setVisible(info.mix && mix_->count() > 1);
+	mix_->setVisible(info.mix && mix_->count() > 1);
 	valueLabel_->setVisible(list || number);
 	choice_->setVisible(list);
 	number_->setVisible(number);
@@ -169,6 +208,7 @@ Macros::Macro ShortcutDialog::macro() const
 	Macros::Step &s = m.steps.front();
 	const Macros::ActionInfo &info = Macros::info(Macros::Action(function_->currentData().toInt()));
 	s.action = info.action;
+	readMix(mix_, info.mix, s);
 	s.input = info.needsInput ? reinterpret_cast<core::Input *>(input_->currentData().value<quintptr>()) : nullptr;
 	if (info.value == Macros::Value::Effect || info.value == Macros::Value::Channel)
 		s.value = choice_->currentData().toInt();

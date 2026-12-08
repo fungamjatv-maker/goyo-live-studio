@@ -1049,3 +1049,19 @@
   스레드 자신의 QoS를 USER_INTERACTIVE로 한 번 올린다. 장치 쪽 여유(40 ms)는 그대로라 듣는 지연은 늘지 않는다.
 - OBS Studio처럼 App Nap을 끈다 (`LSAppNapIsDisabled`). 창이 가려져도 macOS가 앱을 늦추지 않는다.
 - 확인: `--headphone-test 2` 10번 모두 끊김 0. 8코어에 바쁜 일 12개를 함께 돌리면 14번 중 1번 (한 번).
+
+## D-083 Mix 입력: 본 출력과 따로 움직이는 작은 스위처 (2026-12-08)
+- vMix의 Mix 입력을 만들었다 (Add Input 화살표 > Mix, 최대 15개). 입력마다 프리뷰·출력·Cut·전환이 따로 있고, 본 출력이 1번 Mix라 이름은 Mix2부터.
+- `Switcher`를 그대로 쓴다. 출력 채널 0 대신 Mix 입력의 화면(소리를 넘기지 않는 `goyo_view`, Silent)에 전환을 연결한다.
+  소리를 아무도 섞지 않으면 libobs가 전환의 소리 쪽을 끝내지 못하므로 영상이 끝날 때 `obs_transition_set`으로 함께 끝낸다.
+  화면 어디에도 그려지지 않아 끝 신호가 오지 않는 전환은 메인 타이머가 끝낸다.
+- vMix의 제한을 따른다: Mix가 보여 주는 입력의 소리는 나가지 않고(소리가 필요하면 그 입력의 자동 믹스를 끈다), 영상 자동 재생·정지와 자막의 움직임도 시작하지 않으며, T-bar가 없다.
+- 타일: 프리뷰와 출력을 나란히 보이고 오른쪽에 Preview·Output 목록, Cut, 전환(화살표로 효과·시간). 오른쪽 클릭 메뉴의 Show Output Only는 출력만 보인다.
+  MultiView 칸도 타일과 같다. 그 밖의 모든 곳(본 출력·송출·녹화·레이어)에는 섞은 화면만 나간다.
+- 단축키·매크로·트리거의 Preview Input, Active Input, Cut, Transition, Overlay에 Mix 값을 더했다. 가리키던 Mix를 지우면 본 출력으로 바뀌지 않고 실패로 끝난다.
+  Mix의 오버레이는 이 방법으로만 올리고, 채널 설정(PiP·효과·시간)은 본 출력과 같은 것을 쓴다. Stinger도 쓸 수 있다.
+- 내보내기: Fullscreen·External 메뉴에 Mix마다 항목, 외부 출력 설정의 Source에서 입력 하나를 고를 수 있다. 송출 품질의 Source는 전부터 입력을 고를 수 있다.
+  DeckLink·NDI는 계속 Output만 내보낸다.
+- 서로 물리는 입력(Mix 2 안의 Mix 3 안의 Mix 2)은 vMix처럼 한 프레임 늦춰 보여 주지 않고 거절한다.
+- MultiView의 Preview/Output 칸을 다른 Mix로 바꾸는 항목은 만들지 않았다.
+- 확인: `--picture-test`에 색·모든 효과·오버레이·Stinger·물림·소리·저장·입력 지우기·타일 단추 시험.

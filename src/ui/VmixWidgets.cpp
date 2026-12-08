@@ -7,17 +7,21 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QSpinBox>
 #include <QStackedWidget>
 #include <QVBoxLayout>
+#include <QWidgetAction>
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 namespace goyo::ui {
 
@@ -256,6 +260,40 @@ void fillEffects(QComboBox *combo, core::TransitionEffect current, bool stingers
 	for (core::TransitionEffect e : core::transitions::menu(stingers, cut))
 		combo->addItem(QString::fromUtf8(core::transitions::label(e)), int(e));
 	combo->setCurrentIndex(std::max(0, combo->findData(int(current))));
+}
+
+void fillTransitionMenu(QMenu *menu, const core::Switcher::Slot &now, std::function<void(const core::Switcher::Slot &)> edited)
+{
+	menu->clear();
+	auto slot = std::make_shared<core::Switcher::Slot>(now);
+	for (core::TransitionEffect e : core::transitions::menu(true, false)) {
+		QAction *a = menu->addAction(QString::fromUtf8(core::transitions::label(e)));
+		a->setCheckable(true);
+		a->setChecked(e == now.effect);
+		QObject::connect(a, &QAction::triggered, menu, [slot, e, edited]() {
+			slot->effect = e;
+			edited(*slot);
+		});
+	}
+	menu->addSeparator();
+	auto *box = new QWidget(menu);
+	auto *v = new QVBoxLayout(box);
+	v->setContentsMargins(10, 4, 10, 6);
+	v->setSpacing(4);
+	v->addWidget(new QLabel(QStringLiteral("<b>Duration Milliseconds</b>"), box));
+	auto *ms = new QSpinBox(box);
+	ms->setRange(1, 60000);
+	ms->setSingleStep(100);
+	ms->setValue(now.ms);
+	ms->setObjectName(QStringLiteral("SlotDuration"));
+	v->addWidget(ms);
+	QObject::connect(ms, &QSpinBox::valueChanged, menu, [slot, edited](int value) {
+		slot->ms = value;
+		edited(*slot);
+	});
+	auto *wa = new QWidgetAction(menu);
+	wa->setDefaultWidget(box);
+	menu->addAction(wa);
 }
 
 } // namespace goyo::ui

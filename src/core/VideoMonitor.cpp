@@ -87,9 +87,9 @@ void VideoMonitor::updateColorSpace()
 		obs_display_update_color_space(display_);
 }
 
-void VideoMonitor::setInput(Input *input)
+void VideoMonitor::setInput(Input *input, bool tile)
 {
-	OBSSource next = input ? input->source() : nullptr;
+	OBSSource next = !input ? nullptr : tile ? input->monitorSource() : input->source();
 	std::lock_guard lock(sourceMutex_);
 	source_ = next;
 }

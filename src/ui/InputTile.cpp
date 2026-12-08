@@ -10,10 +10,14 @@
 #include "ui/Managers.h"
 #include "ui/Prefs.h"
 #include "ui/Theme.h"
+#include "ui/VmixWidgets.h"
 
+#include <QAbstractItemView>
 #include <QApplication>
+#include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDrag>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QFileInfo>
@@ -106,6 +110,7 @@ QString kindIconName(int kind)
 	switch (core::Input::Kind(kind)) {
 	case core::Input::Kind::List:
 		return QStringLiteral("playlist");
+	case core::Input::Kind::Mix:
 	case core::Input::Kind::Virtual:
 		return QStringLiteral("monitor");
 	case core::Input::Kind::Camera:
@@ -247,7 +252,7 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 	display_ = new DisplayWidget(core::VideoMonitor::Mode::Source, body);
 	display_->setMinimumSize(80, 40);
 	display_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-	display_->monitor().setInput(input);
+	display_->monitor().setInput(input, true);
 	display_->installEventFilter(this);
 	display_->setToolTip(QStringLiteral("Click to Preview. Drag to reorder, to send to Preview or Output, or to a colour tab"));
 	bl->addWidget(display_, 1);
@@ -354,6 +359,8 @@ InputTile::InputTile(core::Studio &studio, core::Input *input, QWidget *parent)
 			input_->setLooping(on);
 	});
 
+	if (input->mixer())
+		buildMix();
 	meter_.attach(input);
 	refresh();
 	if (input->isCollapsed())
@@ -369,6 +376,9 @@ void InputTile::applyCollapsed()
 	row1_->setVisible(!on);
 	row2_->setVisible(!on);
 	mediaBar_->setVisible(!on && input_->isMedia());
+	if (side_)
+		side_->setVisible(sideWidth() > 0);
+	layout()->setContentsMargins(1, 1, 1 + sideWidth(), 1);
 	setCursor(on ? Qt::PointingHandCursor : Qt::ArrowCursor);
 	setToolTip(on ? QStringLiteral("Right click to restore %1").arg(QString::fromStdString(input_->name())) : QString());
 	update();
@@ -467,8 +477,138 @@ void InputTile::refresh()
 	loop_->setChecked(input_->isLive() ? input_->isPaused() : canLoop && input_->isLooping());
 	loop_->blockSignals(false);
 	mediaBar_->setVisible(input_->isMedia() && !input_->isCollapsed());
+	if (side_)
+		refreshMix();
 	if (input_->isCollapsed())
 		update();
+}
+
+// ---------------------------------------------------------------- Mix 입력 (vMix Mix, D-083)
+
+int InputTile::sideWidth() const
+{
+	return side_ && !input_->isCollapsed() && !input_->isOutputOnly() ? 208 : 0;
+}
+
+void InputTile::buildMix()
+{
+	side_ = new QWidget(this);
+	side_->setObjectName(QStringLiteral("MixSide"));
+	side_->setAttribute(Qt::WA_StyledBackground);
+	auto *g = new QGridLayout(side_);
+	g->setContentsMargins(1, 0, 0, 0);
+	g->setSpacing(0);
+	g->setColumnStretch(0, 1);
+	g->setColumnStretch(1, 1);
+	const auto column = [&](int c, const QString &name, QLabel *&head, QComboBox *&combo) {
+		head = new QLabel(name, side_);
+		head->setObjectName(QStringLiteral("MixHead"));
+		head->setFixedHeight(22);
+		g->addWidget(head, 0, c);
+		combo = new QComboBox(side_);
+		combo->setFocusPolicy(Qt::NoFocus); // 단축키가 목록으로 가지 않게
+		combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+		combo->setMinimumContentsLength(4);
+		combo->setMinimumWidth(0);
+		combo->setMaxVisibleItems(20);
+		g->addWidget(combo, 1, c);
+		connect(combo, &QComboBox::activated, this, [this, combo, c]() {
+			chooseMixSource(c == 1, reinterpret_cast<core::Input *>(combo->currentData().value<quintptr>()));
+		});
+	};
+	column(0, QStringLiteral("Preview"), mixPreviewHead_, mixPreview_);
+	column(1, QStringLiteral("Output"), mixOutputHead_, mixOutput_);
+	mixPreview_->setToolTip(QStringLiteral("Input to show next in this Mix"));
+	mixOutput_->setToolTip(QStringLiteral("Input shown in this Mix now"));
+	auto *buttons = new QVBoxLayout();
+	buttons->setContentsMargins(8, 12, 8, 4);
+	buttons->setSpacing(6);
+	mixCut_ = new QPushButton(QStringLiteral("Cut"), side_);
+	mixCut_->setToolTip(QStringLiteral("Cut Preview to Output in this Mix"));
+	mixFade_ = new QToolButton(side_);
+	mixFade_->setPopupMode(QToolButton::MenuButtonPopup);
+	mixFade_->setToolButtonStyle(Qt::ToolButtonTextOnly);
+	mixFade_->setToolTip(QStringLiteral("Transition Preview to Output in this Mix. Click the arrow to change the effect and duration"));
+	for (QWidget *b : {static_cast<QWidget *>(mixCut_), static_cast<QWidget *>(mixFade_)}) {
+		b->setProperty("role", "transition");
+		b->setFocusPolicy(Qt::NoFocus);
+		b->setFixedSize(110, 28);
+		buttons->addWidget(b);
+	}
+	buttons->addStretch(1);
+	g->addLayout(buttons, 2, 0, 1, 2);
+	g->setRowStretch(2, 1);
+	auto *menu = new QMenu(mixFade_);
+	mixFade_->setMenu(menu);
+	connect(menu, &QMenu::aboutToShow, this, [this, menu]() {
+		fillTransitionMenu(menu, input_->mixer()->slot(0),
+				   [this](const core::Switcher::Slot &s) { studio_.setMixTransition(input_, s); });
+	});
+	connect(mixCut_, &QPushButton::clicked, this, [this]() { input_->mixer()->cut(); });
+	connect(mixFade_, &QToolButton::clicked, this, [this]() { input_->mixer()->runSlot(0); });
+}
+
+// 이 Mix에 쓸 수 있는 입력 (자기 자신을 다시 보여 주게 되는 입력은 뺀다)
+std::vector<core::Input *> InputTile::mixSources() const
+{
+	std::vector<core::Input *> list;
+	for (const auto &in : studio_.inputs())
+		if (in.get() != input_ && in->hasVideo() && !input_->mixer()->wouldLoop(in.get()))
+			list.push_back(in.get());
+	return list;
+}
+
+void InputTile::chooseMixSource(bool output, core::Input *source)
+{
+	if (!source)
+		return;
+	if (output)
+		input_->mixer()->sendToProgram(source, core::Switcher::Effect::Cut);
+	else
+		input_->mixer()->setPreview(source);
+	if (studio_.onInputEdited)
+		studio_.onInputEdited();
+	refreshMix(); // 바꾸지 못했으면 원래 값으로
+}
+
+void InputTile::refreshMix()
+{
+	const core::Switcher &m = *input_->mixer();
+	const int width = sideWidth();
+	if (side_->isHidden() == (width > 0))
+		side_->setVisible(width > 0);
+	layout()->setContentsMargins(1, 1, 1 + width, 1);
+	display_->monitor().setInput(input_, true);
+	const std::vector<core::Input *> sources = mixSources();
+	const auto fill = [&](QComboBox *combo, core::Input *now) {
+		if (combo->view()->isVisible())
+			return; // 고르는 중에는 목록을 바꾸지 않는다
+		const QSignalBlocker block(combo);
+		combo->clear();
+		for (core::Input *in : sources)
+			combo->addItem(QStringLiteral("%1 %2").arg(in->number()).arg(QString::fromStdString(in->name())), quintptr(in));
+		combo->setCurrentIndex(now ? combo->findData(quintptr(now)) : -1);
+	};
+	fill(mixPreview_, m.preview());
+	fill(mixOutput_, m.incoming() ? m.incoming() : m.program());
+	const auto paint = [](QLabel *l, const QColor &c) {
+		const QString style = QStringLiteral("background-color: %1;").arg(c.name());
+		if (l->styleSheet() != style)
+			l->setStyleSheet(style);
+	};
+	paint(mixPreviewHead_, prefs::previewColour());
+	paint(mixOutputHead_, prefs::outputColour());
+	mixFade_->setText(QString::fromUtf8(core::transitions::label(m.slot(0).effect)));
+	const bool ready = m.preview() && !m.isTransitioning() && m.preview() != m.program() && !m.wouldLoop(m.preview());
+	mixCut_->setEnabled(ready);
+	mixFade_->setEnabled(true); // 화살표 메뉴는 언제나 (준비가 안 됐으면 눌러도 아무 일이 없다)
+}
+
+void InputTile::resizeEvent(QResizeEvent *event)
+{
+	QFrame::resizeEvent(event);
+	if (side_ && sideWidth() > 0)
+		side_->setGeometry(width() - 1 - sideWidth(), 1, sideWidth(), height() - 2);
 }
 
 void InputTile::tick()
@@ -670,6 +810,29 @@ void InputTile::showMenu(const QPoint &globalPos)
 				       [this]() { emit reloadSlidesRequested(input_); });
 		else
 			menu.addAction(QStringLiteral("Refresh Photos"), this, [this]() { input_->refreshSlides(); });
+	}
+	if (core::Switcher *mix = input_->mixer()) {
+		menu.addSeparator();
+		QAction *only = menu.addAction(QStringLiteral("Show Output Only"));
+		only->setCheckable(true);
+		only->setChecked(input_->isOutputOnly());
+		connect(only, &QAction::triggered, this, [this](bool on) {
+			studio_.setMixOutputOnly(input_, on);
+			emit collapseChanged();
+		});
+		for (const bool output : {false, true}) {
+			QMenu *list = menu.addMenu(output ? QStringLiteral("Mix Output") : QStringLiteral("Mix Preview"));
+			const core::Input *now = output ? mix->program() : mix->preview();
+			for (core::Input *in : mixSources()) {
+				QString name = QString::fromStdString(in->name());
+				name.replace(QLatin1Char('&'), QLatin1String("&&"));
+				QAction *a = list->addAction(QStringLiteral("%1 %2").arg(in->number()).arg(name));
+				a->setCheckable(true);
+				a->setChecked(in == now);
+				connect(a, &QAction::triggered, this, [this, output, in]() { chooseMixSource(output, in); });
+			}
+			list->setEnabled(!list->isEmpty());
+		}
 	}
 	if (input_->isList()) {
 		menu.addSeparator();

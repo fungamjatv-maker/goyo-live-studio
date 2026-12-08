@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // 프리뷰/프로그램 스위처. vMix처럼 전환이 끝나면 프리뷰와 프로그램 입력을 서로 바꾼다.
 // 프로그램 = libobs 출력 채널 0에 연결된 전환(transition) 소스.
+// Mix 입력(D-083)도 이 스위처를 하나씩 쓴다. 이때는 채널 0 대신 Mix 입력의 화면(view)에 연결하고,
+// vMix처럼 자막 움직임 시작 같은 자동 동작은 하지 않는다
 // 모든 공개 함수는 UI(메인) 스레드에서 호출해야 한다.
 #pragma once
 
@@ -34,7 +36,7 @@ public:
 		bool operator==(const Stinger &) const = default;
 	};
 
-	explicit Switcher(MainThreadPoster post);
+	explicit Switcher(MainThreadPoster post, obs_source_t *mixView = nullptr);
 	~Switcher();
 
 	Switcher(const Switcher &) = delete;
@@ -75,6 +77,11 @@ public:
 	Input *incoming() const { return isTransitioning() ? pending_ : nullptr; }
 	bool isTransitioning() const { return transitioning_ || manualActive_; }
 
+	// Mix: 이 입력을 보여 주면 자기 자신을 다시 그리게 되는지
+	bool wouldLoop(const Input *input) const;
+	// Mix: 화면에 그려지지 않아 끝나지 못한 전환을 끝낸다 (메인 스레드 타이머)
+	void tick();
+
 	void setDurationMs(int ms) { durationMs_ = ms; }
 	int durationMs() const { return durationMs_; }
 
@@ -96,6 +103,7 @@ private:
 	obs_source_t *prepare(Effect effect, Input *to);
 	bool activate(obs_source_t *transition);
 	bool startTransition(obs_source_t *transition, obs_source_t *target, int ms);
+	void setRoot(obs_source_t *transition);
 	void listen(obs_source_t *transition, bool on);
 	static void videoStopSignal(void *param, calldata_t *data);
 	void onTransitionVideoStopped();
@@ -104,6 +112,8 @@ private:
 	void enter(Input *input, bool animate = true);
 
 	MainThreadPoster post_;
+	obs_source_t *view_ = nullptr; // Mix 입력의 화면 (빌린 포인터). nullptr = 본 출력
+	uint64_t deadlineNs_ = 0;
 	std::shared_ptr<int> alive_; // 비동기 콜백이 파괴된 Switcher를 건드리지 않게 하는 토큰
 
 	OBSSourceAutoRelease main_; // goyo_transition: Stinger가 아닌 모든 효과

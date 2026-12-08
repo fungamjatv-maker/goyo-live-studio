@@ -11,13 +11,21 @@
 
 namespace goyo::core {
 
-Overlays::Overlays()
+Overlays::Overlays(obs_scene_t *mixScene) : mixScene_(mixScene)
 {
 	for (int i = 0; i < kCount; ++i) {
 		const std::string name = "goyo-overlay-" + std::to_string(i + 1);
 		transitions_[i] = transitions::create(name.c_str());
-		if (transitions_[i])
+		if (!transitions_[i])
+			continue;
+		if (!mixScene_) {
 			obs_set_output_source(uint32_t(kFirstChannel + i), transitions_[i]);
+			continue;
+		}
+		MixView &v = mixViews_[size_t(i)];
+		v.view = picture::createView(name.c_str(), picture::ViewMode::Silent);
+		picture::setViewTarget(v.view, transitions_[i]);
+		v.item = obs_scene_add(mixScene_, v.view);
 	}
 }
 
@@ -26,7 +34,12 @@ Overlays::~Overlays()
 	// 출력 채널에서 먼저 떼고 전환 참조를 해제한다 (transitions_ 소멸)
 	for (int i = 0; i < kCount; ++i) {
 		if (transitions_[i]) {
-			obs_set_output_source(uint32_t(kFirstChannel + i), nullptr);
+			if (mixScene_) {
+				obs_sceneitem_remove(mixViews_[size_t(i)].item);
+				picture::setViewTarget(mixViews_[size_t(i)].view, nullptr);
+			} else {
+				obs_set_output_source(uint32_t(kFirstChannel + i), nullptr);
+			}
 			obs_transition_clear(transitions_[i]);
 		}
 	}
@@ -140,7 +153,8 @@ bool Overlays::shownElsewhere(int channel, const Input *input) const
 	for (int i = 0; i < kCount; ++i)
 		if (i != channel && (inputs_[size_t(i)] == input))
 			return true;
-	return isOnOutput && isOnOutput(input);
+	// Mix에서는 자막의 움직임을 건드리지 않는다 (본 출력과 함께 쓰는 자막이 다시 움직이지 않게)
+	return mixScene_ || (isOnOutput && isOnOutput(input));
 }
 
 void Overlays::tick()
@@ -168,6 +182,8 @@ void Overlays::show(int channel, Input *input, bool animate)
 {
 	if (channel < 0 || channel >= kCount || !transitions_[channel] || !input)
 		return;
+	if (mixScene_ && picture::contains(input->source(), obs_scene_get_source(mixScene_)))
+		return; // 자기 자신을 다시 그리게 된다
 	obs_source_t *tr = transitions_[channel];
 	const Settings &st = settings_[size_t(channel)];
 	// 사라지던 자막이 남아 있으면 먼저 뗀다 (같은 자막이면 바로 다시 나타난다)

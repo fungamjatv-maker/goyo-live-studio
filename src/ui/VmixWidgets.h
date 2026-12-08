@@ -3,7 +3,7 @@
 // 모양은 Theme.cpp의 VTabs · light="true" 규칙
 #pragma once
 
-#include "core/Transitions.h"
+#include "core/Switcher.h"
 
 #include <QColor>
 #include <QImage>
@@ -18,6 +18,7 @@ class QDoubleSpinBox;
 class QHBoxLayout;
 class QLabel;
 class QListWidget;
+class QMenu;
 class QPushButton;
 class QSlider;
 class QStackedWidget;
@@ -110,6 +111,9 @@ private:
 
 // 전환 효과 목록을 채운다 (값 = TransitionEffect 번호)
 void fillEffects(QComboBox *combo, core::TransitionEffect current, bool stingers, bool cut);
+
+// 전환 단추의 화살표 메뉴: 효과 목록과 시간. 바뀔 때마다 edited
+void fillTransitionMenu(QMenu *menu, const core::Switcher::Slot &now, std::function<void(const core::Switcher::Slot &)> edited);
 
 // 오른쪽에 맞춘 "이름:" 글자
 QLabel *fieldLabel(const QString &text, QWidget *parent, const QColor &colour = {});

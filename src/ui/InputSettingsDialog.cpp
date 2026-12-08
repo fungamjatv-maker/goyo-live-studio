@@ -7,6 +7,7 @@
 #include "ui/DisplayWidget.h"
 #include "ui/InputTile.h"
 #include "ui/Theme.h"
+#include "ui/ShortcutDialog.h"
 #include "ui/VmixWidgets.h"
 
 #include <QCheckBox>
@@ -383,7 +384,7 @@ void InputSettingsDialog::buildGeneral(QWidget *page)
 	change->setToolTip(QStringLiteral("Change the source of this input and keep all settings"));
 	hl->addWidget(change);
 	connect(change, &QPushButton::clicked, this, [this]() { emit changeRequested(input_); });
-	change->setEnabled(input_->kind() != Input::Kind::Virtual);
+	change->setEnabled(input_->kind() != Input::Kind::Virtual && input_->kind() != Input::Kind::Mix);
 	outer->addWidget(headRow);
 	auto *body = new QHBoxLayout();
 	body->setContentsMargins(16, 12, 16, 12);
@@ -1526,6 +1527,8 @@ void InputSettingsDialog::buildTriggers(QWidget *page)
 				value = QString::number(t.step.value + 1);
 			else if (info.value != core::Macros::Value::None)
 				value = QString::number(t.step.value);
+			if (t.step.onMix)
+				value += (value.isEmpty() ? QString() : QStringLiteral(", ")) + mixText(t.step);
 			const QString cells[] = {event, QString::fromUtf8(info.label), t.step.input ? inputText(t.step.input) : QString(),
 						 QString::number(t.delayMs), value};
 			for (int c = 0; c < 5; ++c)
@@ -1569,6 +1572,8 @@ void InputSettingsDialog::editTrigger(int row)
 	auto *effect = new QComboBox(&dlg);
 	fillEffects(effect, core::transitions::fromInt(t.step.value), true, true);
 	auto *number = new QSpinBox(&dlg);
+	auto *mix = new QComboBox(&dlg);
+	fillMixes(mix, studio_, t.step);
 	auto *delay = new QSpinBox(&dlg);
 	delay->setRange(0, Triggers::kMaxDelayMs);
 	delay->setSingleStep(100);
@@ -1577,7 +1582,7 @@ void InputSettingsDialog::editTrigger(int row)
 	const std::pair<QString, QWidget *> rows[] = {{QStringLiteral("Trigger"), event},   {QStringLiteral("Time"), time},
 						      {QStringLiteral("Function"), action}, {QStringLiteral("Input"), target},
 						      {QStringLiteral("Effect"), effect},   {QStringLiteral("Value"), number},
-						      {QStringLiteral("Delay"), delay}};
+						      {QStringLiteral("Mix"), mix},	    {QStringLiteral("Delay"), delay}};
 	std::vector<QLabel *> labels;
 	int r = 0;
 	for (const auto &[name, w] : rows) {
@@ -1598,6 +1603,7 @@ void InputSettingsDialog::editTrigger(int row)
 		show(1, time, Triggers::needsTime(Triggers::Event(event->currentData().toInt())));
 		show(3, target, info.needsInput);
 		show(4, effect, info.value == Macros::Value::Effect);
+		show(6, mix, info.mix && mix->count() > 1);
 		const bool channel = info.value == Macros::Value::Channel, percent = info.value == Macros::Value::Percent,
 			   plain = info.value == Macros::Value::Number;
 		show(5, number, channel || percent || plain);
@@ -1615,6 +1621,7 @@ void InputSettingsDialog::editTrigger(int row)
 	t.timeMs = int(time->value() * 1000.0);
 	t.delayMs = delay->value();
 	t.step.action = info.action;
+	readMix(mix, info.mix, t.step);
 	t.step.input = info.needsInput ? reinterpret_cast<Input *>(target->currentData().value<quintptr>()) : nullptr;
 	t.step.value = info.value == Macros::Value::Effect    ? effect->currentData().toInt()
 		       : info.value == Macros::Value::Channel ? number->value() - 1

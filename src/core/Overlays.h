@@ -36,7 +36,8 @@ public:
 		static Settings load(obs_data_t *data);
 	};
 
-	Overlays();
+	// mixScene: Mix 입력의 오버레이 (D-083). 출력 채널 대신 이 장면 위에 소리 없이 얹는다
+	explicit Overlays(obs_scene_t *mixScene = nullptr);
 	~Overlays();
 
 	Overlays(const Overlays &) = delete;
@@ -73,6 +74,12 @@ private:
 	bool shownElsewhere(int channel, const Input *input) const;
 
 	std::array<OBSSourceAutoRelease, kCount> transitions_;
+	obs_scene_t *mixScene_ = nullptr; // 빌린 포인터
+	struct MixView {
+		OBSSourceAutoRelease view;
+		obs_sceneitem_t *item = nullptr; // mixScene_이 소유
+	};
+	std::array<MixView, kCount> mixViews_;
 	std::array<Input *, kCount> inputs_{};
 	std::array<Settings, kCount> settings_;
 	std::array<uint64_t, kCount> startedNs_{};

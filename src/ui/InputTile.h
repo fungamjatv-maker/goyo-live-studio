@@ -16,7 +16,9 @@
 #include <QString>
 
 #include <array>
+#include <vector>
 
+class QComboBox;
 class QLabel;
 class QPushButton;
 class QToolButton;
@@ -55,6 +57,8 @@ public:
 	void refresh();
 	// 미터·미디어 위치 갱신 (메인 스레드 타이머)
 	void tick();
+	// Mix 입력: 썸네일 오른쪽 조작 칸의 폭 (없으면 0, D-083)
+	int sideWidth() const;
 	// 끌어다 놓기 대상 표시
 	void setDropHighlight(bool on);
 
@@ -70,6 +74,7 @@ signals:
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
 	void moveEvent(QMoveEvent *event) override;
+	void resizeEvent(QResizeEvent *event) override;
 	void contextMenuEvent(QContextMenuEvent *event) override;
 	void paintEvent(QPaintEvent *event) override;
 	void mousePressEvent(QMouseEvent *event) override;
@@ -80,11 +85,20 @@ private:
 	void applyCollapsed();
 	void showMenu(const QPoint &globalPos);
 	void startDrag();
+	void buildMix();
+	void refreshMix();
+	void chooseMixSource(bool output, core::Input *source);
+	std::vector<core::Input *> mixSources() const;
 
 	core::Studio &studio_;
 	core::Input *input_;
 	core::AudioMeter meter_;
 
+	QWidget *side_ = nullptr; // Mix: Preview · Output · Cut · Fade
+	QLabel *mixPreviewHead_ = nullptr, *mixOutputHead_ = nullptr;
+	QComboBox *mixPreview_ = nullptr, *mixOutput_ = nullptr;
+	QPushButton *mixCut_ = nullptr;
+	QToolButton *mixFade_ = nullptr;
 	QWidget *header_ = nullptr;
 	QWidget *body_ = nullptr;
 	QWidget *row1_ = nullptr;

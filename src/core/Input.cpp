@@ -5,8 +5,10 @@
 #include "core/Devices.h"
 #include "core/InputAudio.h"
 #include "core/LiveInput.h"
+#include "core/Overlays.h"
 #include "core/Slides.h"
 #include "core/SlideshowSource.h"
+#include "core/Switcher.h"
 #include "core/SyncTestSource.h"
 #include "core/TitleTemplate.h"
 
@@ -47,6 +49,7 @@ constexpr KindInfo kKinds[] = {
 	{Input::Kind::Photos, "photos", slideshow::kSourceId},
 	{Input::Kind::Virtual, "virtual", picture::kViewId},
 	{Input::Kind::List, "list", "ffmpeg_source"},
+	{Input::Kind::Mix, "mix", picture::kViewId},
 };
 
 const KindInfo &infoOf(Input::Kind kind)
@@ -202,6 +205,7 @@ obs_data_t *Input::defaultSettings(Kind kind)
 	case Kind::Audio:
 	case Kind::SyncTest:
 	case Kind::Virtual:
+	case Kind::Mix:
 		break;
 	}
 	return s;
@@ -218,7 +222,9 @@ std::unique_ptr<Input> Input::create(int number, const std::string &name, Kind k
 	const bool deckLink = kind == Kind::Camera &&
 			      std::strcmp(obs_data_get_string(settings, kCameraEngine), "decklink") == 0;
 	obs_source_t *content;
-	if (kind == Kind::Virtual) {
+	if (kind == Kind::Mix) {
+		content = picture::createView(name.c_str(), picture::ViewMode::Silent);
+	} else if (kind == Kind::Virtual) {
 		const std::string mode = obs_data_get_string(settings, "mode");
 		content = picture::createView(name.c_str(), mode == "output"    ? picture::ViewMode::Output
 							    : mode == "preview" ? picture::ViewMode::Preview
@@ -283,6 +289,14 @@ Input::Input(int number, std::string name, Kind kind, obs_source_t *content)
 Input::~Input()
 {
 	audioFeed_.reset(); // 내용 소스에 소리를 넣는 일을 먼저 멈춘다
+	if (monitorScene_) {
+		picture::setViewTarget(monitorPreview_, nullptr);
+		picture::setViewTarget(monitorOutput_, nullptr);
+		obs_source_dec_showing(obs_scene_get_source(monitorScene_));
+		obs_scene_release(monitorScene_);
+	}
+	mixOverlays_.reset();
+	mixer_.reset();
 	if (PluginChain *p = plugins())
 		p->clear(); // 필터는 libobs가 다른 스레드에서 지울 수 있으므로 플러그인은 여기서 닫는다
 	if (pictureScene_)
@@ -496,7 +510,7 @@ bool Input::setLayer(int i, const Layer &layer)
 	LayerView &v = layerViews_[size_t(i)];
 	const bool sourceChanged = cur.input != layer.input;
 	cur = layer;
-	bool ok = layer.input != this;
+	bool ok = layer.input != this && !(sourceChanged && layer.input && picture::contains(layer.input->source(), source()));
 	if (!ok)
 		cur.input = nullptr;
 	if (!cur.input) {
@@ -539,9 +553,58 @@ bool Input::setVirtualOf(Input *input)
 	return false;
 }
 
+void Input::createMixer(const MainThreadPoster &post)
+{
+	if (kind_ != Kind::Mix || mixer_)
+		return;
+	mixer_ = std::make_unique<Switcher>(post, content_);
+	monitorScene_ = obs_scene_create_private((name_ + " (monitor)").c_str());
+	monitorPreview_ = picture::createView("goyo-mix-preview", picture::ViewMode::Silent);
+	monitorOutput_ = picture::createView("goyo-mix-output", picture::ViewMode::Silent);
+	uint32_t cx, cy;
+	canvasSize(cx, cy);
+	vec2 pos, scale;
+	vec2_set(&scale, 0.5f, 0.5f);
+	for (obs_source_t *view : {monitorPreview_.Get(), monitorOutput_.Get()}) {
+		obs_sceneitem_t *item = obs_scene_add(monitorScene_, view);
+		vec2_set(&pos, view == monitorPreview_ ? 0.0f : float(cx) / 2, float(cy) / 4);
+		obs_sceneitem_set_pos(item, &pos);
+		obs_sceneitem_set_scale(item, &scale);
+	}
+	picture::setViewTarget(monitorOutput_, source());
+	obs_source_inc_showing(obs_scene_get_source(monitorScene_));
+}
+
+Overlays *Input::mixOverlays(bool create)
+{
+	if (!mixOverlays_ && create && mixer_)
+		mixOverlays_ = std::make_unique<Overlays>(rawScene_);
+	return mixOverlays_.get();
+}
+
+obs_source_t *Input::monitorSource() const
+{
+	return monitorScene_ && !outputOnly_ ? obs_scene_get_source(monitorScene_) : source();
+}
+
+void Input::updateMonitor()
+{
+	if (monitorScene_)
+		picture::setViewTarget(monitorPreview_, mixer_->preview() ? mixer_->preview()->source() : nullptr);
+}
+
 bool Input::forgetInput(const Input *other)
 {
 	bool changed = false;
+	if (mixer_) {
+		auto *in = const_cast<Input *>(other);
+		changed = mixer_->preview() == in || mixer_->program() == in || mixer_->incoming() == in;
+		if (changed)
+			mixer_->forgetInput(in);
+		if (mixOverlays_)
+			mixOverlays_->forgetInput(in);
+		updateMonitor();
+	}
 	for (int i = 0; i < picture::kLayerCount; ++i) {
 		if (layers_[size_t(i)].input != other)
 			continue;

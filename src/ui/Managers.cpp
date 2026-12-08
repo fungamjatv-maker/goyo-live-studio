@@ -106,6 +106,7 @@ QString kindName(core::Input::Kind kind)
 	case K::Photos: return QStringLiteral("Photos");
 	case K::Virtual: return QStringLiteral("Virtual");
 	case K::List: return QStringLiteral("List");
+	case K::Mix: return QStringLiteral("Mix");
 	default: return QString::fromUtf8(core::Input::kindKey(kind));
 	}
 }

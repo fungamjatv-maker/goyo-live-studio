@@ -192,9 +192,11 @@ private:
 	QScreen *externalScreen() const;
 	ProjectorWindow::Kind externalKind() const;
 	void tickMultiViews();
-	ProjectorWindow *openProjector(ProjectorWindow::Kind kind, QScreen *screen);
+	ProjectorWindow *openProjector(ProjectorWindow::Kind kind, QScreen *screen, core::Input *input = nullptr);
+	core::Input *externalInput() const;
+	void addMixProjectors(QMenu *menu, const QString &prefix); // Mix 입력마다 하위 메뉴
 	// 화면 목록 + 창으로 (모니터 패널 버튼, 메뉴)
-	void fillProjectorMenu(QMenu *menu, ProjectorWindow::Kind kind);
+	void fillProjectorMenu(QMenu *menu, ProjectorWindow::Kind kind, core::Input *input = nullptr);
 	void closeAllProjectors();
 
 	// ---- 프로젝트 파일 ----

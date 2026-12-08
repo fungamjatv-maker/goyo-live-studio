@@ -4,6 +4,7 @@
 #include "core/Input.h"
 #include "core/Studio.h"
 #include "ui/Prefs.h"
+#include "ui/VmixWidgets.h"
 
 
 #include <algorithm>
@@ -14,11 +15,9 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QSlider>
-#include <QSpinBox>
 #include <QStyle>
 #include <QTimer>
 #include <QToolButton>
-#include <QWidgetAction>
 #include <QVBoxLayout>
 
 #include <util/platform.h>
@@ -221,38 +220,10 @@ QToolButton *TransitionPanel::splitButton(const QString &text)
 
 void TransitionPanel::showSlotMenu(int slot)
 {
-	QMenu *menu = slots_[size_t(slot)]->menu();
-	menu->clear();
-	const Switcher::Slot now = studio_.switcher().slot(slot);
-	for (core::TransitionEffect e : core::transitions::menu(true, false)) {
-		QAction *a = menu->addAction(QString::fromUtf8(core::transitions::label(e)));
-		a->setCheckable(true);
-		a->setChecked(e == now.effect);
-		connect(a, &QAction::triggered, this, [this, slot, e]() {
-			studio_.switcher().setSlot(slot, {e, studio_.switcher().slot(slot).ms});
-			emit edited();
-		});
-	}
-	menu->addSeparator();
-	auto *box = new QWidget(menu);
-	auto *v = new QVBoxLayout(box);
-	v->setContentsMargins(10, 4, 10, 6);
-	v->setSpacing(4);
-	auto *label = new QLabel(QStringLiteral("<b>Duration Milliseconds</b>"), box);
-	v->addWidget(label);
-	auto *ms = new QSpinBox(box);
-	ms->setRange(1, 60000);
-	ms->setSingleStep(100);
-	ms->setValue(now.ms);
-	ms->setObjectName(QStringLiteral("SlotDuration"));
-	v->addWidget(ms);
-	connect(ms, &QSpinBox::valueChanged, this, [this, slot](int value) {
-		studio_.switcher().setSlot(slot, {studio_.switcher().slot(slot).effect, value});
+	fillTransitionMenu(slots_[size_t(slot)]->menu(), studio_.switcher().slot(slot), [this, slot](const Switcher::Slot &s) {
+		studio_.switcher().setSlot(slot, s);
 		emit edited();
 	});
-	auto *wa = new QWidgetAction(menu);
-	wa->setDefaultWidget(box);
-	menu->addAction(wa);
 }
 
 void TransitionPanel::refresh()

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "core/InputAudio.h"
+#include "core/MainThread.h"
 #include "core/Picture.h"
 
 #include <obs.hpp>
@@ -26,6 +27,8 @@ class AudioFeed;
 }
 
 class Input;
+class Overlays;
+class Switcher;
 
 // vMix Layers / Multi View: 이 입력 위에 겹쳐 보여 줄 다른 입력 (D-064)
 struct Layer {
@@ -57,9 +60,10 @@ public:
 	// Template = 자막 템플릿 (8단계, core/TitleTemplate). Title = 글자 하나만 있는 간단한 텍스트
 	// PowerPoint · Photos: 슬라이드쇼 (D-061). 설정 "folder" = 그림 폴더, PowerPoint는 "presentation" = 발표 파일
 	enum class Kind { Camera, Screen, Media, Image, Title, Srt, Color, Audio, SyncTest, Template, Browser, PowerPoint, Photos,
-			  Virtual, List };
+			  Virtual, List, Mix };
 	// Virtual: 다른 입력 · Output · Preview를 그대로 보여 주는 입력 (설정 "mode" = "" · "output" · "preview")
 	// List: 영상 · 소리 파일 여러 개를 차례로 (vMix List, D-066). 설정 "goyo_list" = 파일 목록, "goyo_index" = 지금 파일, "goyo_loop"
+	// Mix: 프리뷰 · 출력 · 전환이 따로 있는 작은 스위처 (vMix Mix, D-083). 소리는 없다
 	// vMix식 입력 분류 색 (입력 창 왼쪽 위 색 탭). None = 분류 없음 (회색 "전체" 탭에서만 보임)
 	// 7번부터는 사용자가 켜고 색을 정하는 분류 (vMix Custom Categories 16개). 색·이름은 Studio::categories()
 	enum class ColorTag { None, Red, Green, Orange, Purple, Aqua, Blue, Custom1 };
@@ -141,6 +145,18 @@ public:
 	// 가상 입력의 원본 (Kind::Virtual)
 	Input *virtualOf() const { return virtualOf_; }
 	bool setVirtualOf(Input *input);
+	// ---- Mix 입력 (D-083). Mix가 아니면 nullptr ----
+	static constexpr int kMaxMixes = 15;
+	Switcher *mixer() const { return mixer_.get(); }
+	void createMixer(const MainThreadPoster &post);
+	// 이 Mix에만 얹는 오버레이. 처음 쓸 때 만든다 (create가 false면 없을 때 nullptr)
+	Overlays *mixOverlays(bool create = true);
+	// vMix Show Output Only: 타일에 출력만 보이고 조작 단추를 감춘다
+	bool isOutputOnly() const { return outputOnly_; }
+	void setOutputOnly(bool on) { outputOnly_ = on; }
+	// 타일 · MultiView에 보이는 화면. Mix는 프리뷰와 출력을 나란히, 나머지는 source()
+	obs_source_t *monitorSource() const;
+	void updateMonitor(); // Mix의 프리뷰가 바뀐 뒤
 	// 다른 입력이 지워질 때: 레이어 · 키 · 원본에서 뗀다. 바뀌었으면 true
 	bool forgetInput(const Input *other);
 
@@ -315,6 +331,11 @@ private:
 	InputOptions options_;
 	Input *keyInput_ = nullptr;
 	Input *virtualOf_ = nullptr;
+	std::unique_ptr<Switcher> mixer_;
+	std::unique_ptr<Overlays> mixOverlays_;
+	bool outputOnly_ = false;
+	obs_scene_t *monitorScene_ = nullptr; // Mix: 프리뷰 | 출력 (소유)
+	OBSSourceAutoRelease monitorPreview_, monitorOutput_;
 	std::unique_ptr<live::AudioFeed> audioFeed_; // 카메라 소리를 다른 장치에서 받을 때
 };
 

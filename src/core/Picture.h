@@ -97,11 +97,14 @@ void setLook(obs_source_t *filter, const Look &look);
 void setKeySource(obs_source_t *filter, obs_source_t *key);
 
 // 다른 장면을 보여 주는 소스 (호출자가 소유)
-enum class ViewMode { Source, Output, Preview };
+// Silent: Source와 같지만 소리는 넘기지 않는다 (Mix 입력, D-083)
+enum class ViewMode { Source, Output, Preview, Silent };
 obs_source_t *createView(const char *name, ViewMode mode);
 constexpr const char *kViewId = "goyo_view";
 // 보여 줄 소스. 서로 물리면(자기 자신을 품으면) false이고 아무것도 보여 주지 않는다
 bool setViewTarget(obs_source_t *view, obs_source_t *target);
+// tree를 그릴 때 what도 그리게 되는지 (서로 물리는 입력 막기)
+bool contains(obs_source_t *tree, obs_source_t *what);
 void setViewStyle(obs_source_t *view, const float crop[4], const Border &border);
 // Preview 입력이 그릴 소스 (프리뷰가 바뀔 때마다)
 void setPreviewSource(obs_source_t *source);

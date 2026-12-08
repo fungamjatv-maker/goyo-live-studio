@@ -22,10 +22,18 @@ int numberOf(const Input *input)
 	return input ? input->number() : 0;
 }
 
+// 동작이 향하는 Mix: 없음 = 본 출력, 입력 번호 = Mix 입력, -1 = 지워진 Mix
+void saveMix(obs_data_t *d, const Macros::Step &s)
+{
+	if (s.onMix)
+		obs_data_set_int(d, "mix", s.mix ? s.mix->number() : -1);
+}
+
 } // namespace
 
 Studio::Studio(MainThreadPoster post)
-	: switcher_(std::make_unique<Switcher>(post)),
+	: post_(post),
+	  switcher_(std::make_unique<Switcher>(post)),
 	  overlays_(std::make_unique<Overlays>()),
 	  playlist_(std::make_unique<Playlist>(*switcher_, *overlays_)),
 	  audio_(std::make_unique<AudioMixer>()),
@@ -71,8 +79,11 @@ Studio::~Studio()
 
 Input *Studio::createInput(Input::Kind kind, const std::string &name, obs_data_t *settings)
 {
+	if (kind == Input::Kind::Mix && mixCount() >= Input::kMaxMixes)
+		return nullptr;
 	std::unique_ptr<Input> in = Input::create(nextInputNumber(), name, kind, settings);
 	if (in) {
+		prepareMix(in.get());
 		in->setBuses(defaults_.buses);
 		if (!defaults_.autoMix)
 			in->setAfv(false);
@@ -82,6 +93,61 @@ Input *Studio::createInput(Input::Kind kind, const std::string &name, obs_data_t
 		in->setAudioOptions(a);
 	}
 	return addInput(std::move(in));
+}
+
+// Mix 입력에 스위처를 붙인다 (다른 종류면 아무 일도 없음)
+void Studio::prepareMix(Input *input)
+{
+	input->createMixer(post_);
+	Switcher *m = input->mixer();
+	if (!m)
+		return;
+	for (int i = 0; i < transitions::kStingerCount; ++i)
+		m->setStinger(i, switcher_->stinger(i));
+	m->onChanged = [this, input]() {
+		input->updateMonitor();
+		if (onMixChanged)
+			onMixChanged();
+	};
+}
+
+int Studio::mixCount() const
+{
+	return int(std::count_if(inputs_.begin(), inputs_.end(), [](const auto &in) { return in->mixer() != nullptr; }));
+}
+
+int Studio::mixNumber(const Input *mix) const
+{
+	int n = 1;
+	for (const auto &in : inputs_)
+		if (in->mixer() && (++n, in.get() == mix))
+			return n;
+	return 0;
+}
+
+void Studio::setMixTransition(Input *mix, const Switcher::Slot &slot)
+{
+	if (!mix || !mix->mixer())
+		return;
+	mix->mixer()->setDurationMs(slot.ms);
+	mix->mixer()->setSlot(0, slot);
+	notifyEdited();
+}
+
+void Studio::setMixOutputOnly(Input *mix, bool on)
+{
+	if (!mix || !mix->mixer() || mix->isOutputOnly() == on)
+		return;
+	mix->setOutputOnly(on);
+	notifyInputs();
+}
+
+Overlays *Studio::mixOverlays(Input *mix)
+{
+	Overlays *o = mix ? mix->mixOverlays() : nullptr;
+	for (int i = 0; o && i < Overlays::kCount; ++i)
+		o->setSettings(i, overlays_->settings(i));
+	return o;
 }
 
 Input *Studio::addInput(std::unique_ptr<Input> input)
@@ -116,6 +182,10 @@ void Studio::removeInput(Input *input)
 	for (int i = 0; i < transitions::kStingerCount; ++i)
 		if (stingerInputs_[size_t(i)] == input)
 			setStinger(i, nullptr, 0);
+	if (ExternalOutputs::Settings es = external_->settings(); es.fullscreenInput == input) {
+		es.fullscreenInput = nullptr;
+		external_->setSettings(es);
+	}
 	overlays_->forgetInput(input);
 	switcher_->forgetInput(input);
 	audio_->forgetInput(input);
@@ -220,6 +290,9 @@ void Studio::clear()
 	triggers_->clear();
 	countdown_.clear();
 	switcher_->restore(nullptr, nullptr);
+	ExternalOutputs::Settings es = external_->settings();
+	es.fullscreenInput = nullptr;
+	external_->setSettings(es);
 	for (const auto &in : inputs_)
 		audio_->forgetInput(in.get());
 	audio_->setMasterVolume(1.0f);
@@ -252,6 +325,12 @@ void Studio::tick()
 	macros_->tick();
 	triggers_->tick();
 	overlays_->tick();
+	for (const auto &in : inputs_)
+		if (Switcher *m = in->mixer()) {
+			m->tick();
+			if (Overlays *o = in->mixOverlays(false))
+				o->tick();
+		}
 	picture::setPreviewSource(switcher_->preview() ? switcher_->preview()->source() : nullptr);
 }
 
@@ -279,6 +358,9 @@ void Studio::setStinger(int i, Input *input, int cutPointMs)
 		s.file = obs_data_get_string(settings, "local_file");
 	}
 	switcher_->setStinger(i, s);
+	for (const auto &in : inputs_)
+		if (in->mixer())
+			in->mixer()->setStinger(i, s);
 	notifyEdited();
 }
 
@@ -597,6 +679,23 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 			obs_data_set_obj(item, "look", look);
 			obs_data_set_int(item, "key_input", numberOf(in->keyInput()));
 			obs_data_set_int(item, "virtual_of", numberOf(in->virtualOf()));
+			if (const Switcher *m = in->mixer()) {
+				OBSDataAutoRelease d = obs_data_create();
+				obs_data_set_int(d, "preview", numberOf(m->preview()));
+				obs_data_set_int(d, "output", numberOf(m->incoming() ? m->incoming() : m->program()));
+				obs_data_set_int(d, "effect", int(m->slot(0).effect));
+				obs_data_set_int(d, "ms", m->slot(0).ms);
+				obs_data_set_bool(d, "output_only", in->isOutputOnly());
+				OBSDataArrayAutoRelease overlays = obs_data_array_create();
+				const Overlays *o = in->mixOverlays(false);
+				for (int i = 0; o && i < Overlays::kCount; ++i) {
+					OBSDataAutoRelease v = obs_data_create();
+					obs_data_set_int(v, "input", numberOf(o->input(i)));
+					obs_data_array_push_back(overlays, v);
+				}
+				obs_data_set_array(d, "overlays", overlays);
+				obs_data_set_obj(item, "mix", d);
+			}
 			OBSDataAutoRelease pos = obs_data_create();
 			in->position().save(pos);
 			obs_data_set_obj(item, "position", pos);
@@ -630,6 +729,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 				obs_data_set_string(d, "action", Macros::info(t.step.action).id);
 				obs_data_set_int(d, "input", numberOf(t.step.input));
 				obs_data_set_int(d, "value", t.step.value);
+				saveMix(d, t.step);
 				obs_data_array_push_back(triggers, d);
 			}
 			obs_data_set_array(item, "triggers", triggers);
@@ -715,6 +815,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 				obs_data_set_int(step, "input", numberOf(s.input));
 			if (Macros::info(s.action).value != Macros::Value::None)
 				obs_data_set_int(step, "value", s.value);
+			saveMix(step, s);
 			obs_data_array_push_back(steps, step);
 		}
 		obs_data_set_array(item, "steps", steps);
@@ -847,6 +948,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	obs_data_set_bool(external, "ndi_enabled", es.ndiEnabled);
 	obs_data_set_string(external, "ndi_name", es.ndiName.c_str());
 	obs_data_set_string(external, "fullscreen_source", ExternalOutputs::sourceKey(es.fullscreenSource));
+	obs_data_set_int(external, "fullscreen_input", numberOf(es.fullscreenInput));
 	obs_data_set_obj(root, "external", external);
 
 	OBSDataArrayAutoRelease multiViews = obs_data_array_create();
@@ -882,6 +984,14 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 
 	clear();
 
+	const auto loadMix = [this](obs_data_t *d, const Macros::ActionInfo &info, Macros::Step &s) {
+		const int number = int(obs_data_get_int(d, "mix"));
+		s.onMix = info.mix && number != 0;
+		s.mix = s.onMix ? inputByNumber(number) : nullptr;
+		if (s.mix && !s.mix->mixer())
+			s.mix = nullptr;
+	};
+
 	OBSDataArrayAutoRelease inputs = obs_data_get_array(root, "inputs");
 	const size_t count = inputs ? obs_data_array_count(inputs) : 0;
 	size_t failed = 0;
@@ -900,6 +1010,7 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 			++failed;
 			continue;
 		}
+		prepareMix(input.get());
 		input->setFavorite(obs_data_get_bool(item, "favorite"));
 		// 개별 녹화 대상 (D-048). 예전 프로젝트에는 없으므로 종류별 기본값
 		obs_data_set_default_bool(item, "iso", Input::defaultIso(kind));
@@ -977,9 +1088,27 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 			t.step.action = info->action;
 			t.step.input = inputByNumber(int(obs_data_get_int(d, "input")));
 			t.step.value = int(obs_data_get_int(d, "value"));
+			loadMix(d, *info, t.step);
 			list.push_back(t);
 		}
 		triggers_->set(in, std::move(list));
+	}
+
+	// Mix의 화면은 레이어 · 가상 입력을 모두 이은 뒤에 (서로 물리는지 볼 수 있게)
+	for (size_t i = 0; i < count; ++i) {
+		OBSDataAutoRelease item = obs_data_array_item(inputs, i);
+		Input *in = inputByNumber(int(obs_data_get_int(item, "number")));
+		OBSDataAutoRelease d = obs_data_get_obj(item, "mix");
+		if (!in || !in->mixer() || !d)
+			continue;
+		const Switcher::Slot slot{transitions::fromInt(obs_data_get_int(d, "effect")),
+					  std::clamp(int(obs_data_get_int(d, "ms")), 1, 60000)};
+		in->mixer()->setDurationMs(slot.ms);
+		in->mixer()->setSlot(0, slot);
+		in->setOutputOnly(obs_data_get_bool(d, "output_only"));
+		Input *output = inputByNumber(int(obs_data_get_int(d, "output")));
+		in->mixer()->restore(output != in && !in->mixer()->wouldLoop(output) ? output : nullptr,
+				     inputByNumber(int(obs_data_get_int(d, "preview"))));
 	}
 
 	OBSDataArrayAutoRelease categories = obs_data_get_array(root, "categories");
@@ -1153,6 +1282,7 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		es.ndiEnabled = obs_data_get_bool(external, "ndi_enabled");
 		es.ndiName = obs_data_get_string(external, "ndi_name");
 		es.fullscreenSource = ExternalOutputs::sourceFromKey(obs_data_get_string(external, "fullscreen_source"));
+		es.fullscreenInput = inputByNumber(int(obs_data_get_int(external, "fullscreen_input")));
 		external_->setSettings(es);
 	}
 	// 없으면(예전 프로젝트) 기본 배치
@@ -1264,11 +1394,25 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 			s.action = info->action;
 			s.input = info->needsInput ? inputByNumber(int(obs_data_get_int(step, "input"))) : nullptr;
 			s.value = int(obs_data_get_int(step, "value"));
+			loadMix(step, *info, s);
 			m.steps.push_back(s);
 		}
 		macroList.push_back(std::move(m));
 	}
 	macros_->setMacros(std::move(macroList));
+
+	// Mix의 오버레이 (채널 설정과 Mix의 출력을 모두 읽은 뒤)
+	for (size_t i = 0; i < count; ++i) {
+		OBSDataAutoRelease item = obs_data_array_item(inputs, i);
+		Input *in = inputByNumber(int(obs_data_get_int(item, "number")));
+		OBSDataAutoRelease d = obs_data_get_obj(item, "mix");
+		OBSDataArrayAutoRelease list = d ? obs_data_get_array(d, "overlays") : nullptr;
+		for (size_t k = 0; in && in->mixer() && list && k < obs_data_array_count(list) && k < size_t(Overlays::kCount); ++k) {
+			OBSDataAutoRelease v = obs_data_array_item(list, k);
+			if (Input *shown = inputByNumber(int(obs_data_get_int(v, "input"))))
+				mixOverlays(in)->show(int(k), shown, false);
+		}
+	}
 
 	renumber();
 	blog(LOG_INFO, "[studio] 프로젝트 열기: %s (입력 %zu개, 실패 %zu개)", path.c_str(), inputs_.size(), failed);

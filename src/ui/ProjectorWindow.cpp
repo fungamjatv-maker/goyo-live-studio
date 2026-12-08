@@ -16,8 +16,8 @@
 
 namespace goyo::ui {
 
-ProjectorWindow::ProjectorWindow(core::Studio &studio, Kind kind, QScreen *screen, QWidget *parent)
-	: QWidget(parent, Qt::Window), studio_(studio), kind_(kind)
+ProjectorWindow::ProjectorWindow(core::Studio &studio, Kind kind, QScreen *screen, core::Input *input)
+	: QWidget(nullptr, Qt::Window), studio_(studio), kind_(kind)
 {
 	setAttribute(Qt::WA_DeleteOnClose, true);
 	setAttribute(Qt::WA_QuitOnClose, false); // 마지막 창이어도 앱 종료 안 함 (OBSProjector와 같음)
@@ -25,7 +25,7 @@ ProjectorWindow::ProjectorWindow(core::Studio &studio, Kind kind, QScreen *scree
 
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
-	setKind(kind);
+	setKind(kind, input);
 	if (screen)
 		showOnScreen(screen);
 	else
@@ -37,9 +37,13 @@ ProjectorWindow::~ProjectorWindow()
 	delete display_; // 렌더 스레드가 multi_를 더 쓰지 않게 먼저
 }
 
-void ProjectorWindow::setKind(Kind kind)
+void ProjectorWindow::setKind(Kind kind, core::Input *input)
 {
+	input_ = kind == Kind::Input ? input : nullptr;
 	if (display_ && kind == kind_) {
+		if (kind == Kind::Input)
+			display_->monitor().setInput(input_);
+		updateTitle();
 		updateCursor(); // 누르기 설정이 바뀌었을 수 있다
 		return;
 	}
@@ -54,6 +58,8 @@ void ProjectorWindow::setKind(Kind kind)
 	layout()->addWidget(display_);
 	if (kind == Kind::Preview)
 		setInput(studio_.switcher().preview());
+	else if (kind == Kind::Input)
+		display_->monitor().setInput(input_);
 	updateTitle();
 	updateCursor();
 }
@@ -82,6 +88,8 @@ QString ProjectorWindow::kindName(Kind kind)
 		return QStringLiteral("MultiView");
 	case Kind::MultiView2:
 		return QStringLiteral("MultiView2");
+	case Kind::Input:
+		return QStringLiteral("Input");
 	}
 	return {};
 }
@@ -96,13 +104,22 @@ QString ProjectorWindow::screenLabel(QScreen *screen)
 
 void ProjectorWindow::updateTitle()
 {
-	setWindowTitle(QStringLiteral("External - %1").arg(kindName(kind_)));
+	setWindowTitle(QStringLiteral("External - %1").arg(input_ ? QString::fromStdString(input_->name()) : kindName(kind_)));
 }
 
 void ProjectorWindow::setInput(core::Input *input)
 {
 	if (kind_ == Kind::Preview)
 		display_->monitor().setInput(input);
+}
+
+void ProjectorWindow::dropInput(const core::Input *input)
+{
+	if (!input_ || input_ != input)
+		return;
+	input_ = nullptr;
+	display_->monitor().setInput(nullptr);
+	updateTitle();
 }
 
 void ProjectorWindow::showOnScreen(QScreen *screen)

@@ -8,6 +8,7 @@
 #include "core/TitleDesign.h"
 #include "core/TitlePresets.h"
 #include "core/Transitions.h"
+#include "ui/InputTile.h"
 #include "ui/MultiViewEdit.h"
 #include "ui/OutputDialogs.h"
 #include "ui/ProjectorWindow.h"
@@ -16,6 +17,7 @@
 #include <util/platform.h>
 
 #include <QApplication>
+#include <QComboBox>
 #include <QDir>
 #include <QEventLoop>
 #include <QImage>
@@ -867,6 +869,269 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 		truth("버스: 다시 열면 그대로", studio.loadProject(file, error) && audio.busToMaster(D) && !audio.busToMaster(C) && audio.busVolume(D) == 0.5f &&
 						   studio.inputs()[0]->buses() == (Input::BusC | Input::BusD) &&
 						   studio.inputs()[0]->audioOptions().busGain[size_t(D)] == 0.25f);
+		studio.clear();
+	}
+	// ---- Mix 입력 (D-083) ----
+	{
+		using core::Macros;
+		using Effect = core::Switcher::Effect;
+		studio.clear();
+		const QColor red(200, 40, 40), green(40, 170, 60), blue(40, 60, 200), black(0, 0, 0);
+		const auto solid = [&](const char *name, const QColor &c) {
+			QImage im(1920, 1080, QImage::Format_ARGB32);
+			im.fill(c);
+			return image(name, im);
+		};
+		Input *a = solid("mix-red", red), *b = solid("mix-green", green), *c = solid("mix-blue", blue);
+		Input *m = studio.createInput(Input::Kind::Mix, "Mix2"), *m3 = studio.createInput(Input::Kind::Mix, "Mix3");
+		truth("Mix: 번호는 2부터", studio.mixNumber(m) == 2 && studio.mixNumber(m3) == 3 && studio.mixNumber(a) == 0);
+		core::Switcher &mix = *m->mixer();
+		studio.switcher().restore(c, nullptr);
+		wait(500);
+		const auto now = [&](Input *in) { return shot(in->source()).pixelColor(160, 90); };
+		const auto finish = [&](Input *in) {
+			for (int i = 0; i < 60 && in->mixer()->isTransitioning(); ++i) {
+				studio.tick();
+				wait(50);
+			}
+			wait(60);
+		};
+		mix.sendToProgram(a, Effect::Cut);
+		mix.setPreview(b);
+		wait(100);
+		check("Mix: 출력 고르기", now(m), red);
+		check("Mix: 본 출력은 그대로", output().pixelColor(160, 90), blue);
+		{
+			const QImage im = shot(m->monitorSource());
+			im.save(QDir(folder).filePath(QStringLiteral("out-mix-tile.png")));
+			check("Mix: 타일 왼쪽 = 프리뷰", im.pixelColor(80, 90), green);
+			check("Mix: 타일 오른쪽 = 출력", im.pixelColor(240, 90), red);
+			m->setOutputOnly(true);
+			check("Mix: Show Output Only", shot(m->monitorSource()).pixelColor(80, 90), red);
+			m->setOutputOnly(false);
+		}
+		mix.cut();
+		wait(100);
+		check("Mix: Cut", now(m), green);
+		truth("Mix: 프리뷰와 출력이 서로 바뀜", mix.program() == b && mix.preview() == a);
+		studio.setMixTransition(m, {Effect::Fade, 600});
+		mix.runSlot(0);
+		wait(300);
+		{
+			const QColor half = now(m);
+			truth("Mix: Fade 가운데는 섞인 색", half.red() > 70 && half.red() < 190 && half.green() > 60 && half.green() < 160);
+		}
+		finish(m);
+		check("Mix: Fade 끝", now(m), red);
+		truth("Mix: Fade 뒤 상태", mix.program() == a && mix.preview() == b && !mix.isTransitioning());
+		mix.runSlot(0);
+		finish(m);
+		mix.runSlot(0);
+		finish(m);
+		check("Mix: 되풀이해도 같음", now(m), red);
+		for (Effect e : core::transitions::menu(false, false)) {
+			studio.setMixTransition(m, {e, 120});
+			mix.runSlot(0);
+			finish(m);
+			const bool ok = !mix.isTransitioning() && std::abs(now(m).red() - (mix.program() == a ? red : green).red()) < 8;
+			if (!ok)
+				truth(core::transitions::label(e), false);
+		}
+		mix.restore(a, b);
+		// 타일 단추 · 목록
+		{
+			InputTile tile(studio, m);
+			const int wide = tile.sideWidth();
+			const auto combos = tile.findChildren<QComboBox *>();
+			QPushButton *cut = nullptr;
+			for (QPushButton *button : tile.findChildren<QPushButton *>())
+				if (button->text() == QLatin1String("Cut") && button->property("role").toString() == QLatin1String("transition"))
+					cut = button;
+			truth("Mix 타일: 목록과 단추", wide > 0 && combos.size() == 2 && cut && combos[0]->count() == 4 &&
+							     combos[0]->currentText() == QLatin1String("2 mix-green") &&
+							     combos[1]->currentText() == QLatin1String("1 mix-red"));
+			cut->click();
+			tile.refresh();
+			truth("Mix 타일: Cut 단추", mix.program() == b && combos[1]->currentText() == QLatin1String("2 mix-green"));
+			combos[0]->setCurrentIndex(2);
+			emit combos[0]->activated(2);
+			combos[1]->setCurrentIndex(0);
+			emit combos[1]->activated(0);
+			truth("Mix 타일: 목록에서 고르기", mix.preview() == c && mix.program() == a);
+			studio.setMixOutputOnly(m, true);
+			tile.refresh();
+			truth("Mix 타일: Show Output Only", tile.sideWidth() == 0);
+			studio.setMixOutputOnly(m, false);
+			mix.restore(a, b);
+		}
+		// 본 출력 · 다른 Mix · 레이어에서 쓰기
+		studio.switcher().sendToProgram(m, Effect::Cut);
+		wait(100);
+		check("Mix: 본 출력에는 섞은 화면만", output().pixelColor(80, 90), red);
+		m3->mixer()->sendToProgram(m, Effect::Cut);
+		wait(100);
+		check("Mix: 다른 Mix 안에", now(m3), red);
+		truth("Mix: 서로 물리면 거절", mix.wouldLoop(m3) && !m3->mixer()->wouldLoop(b));
+		mix.sendToProgram(m3, Effect::Cut);
+		mix.setPreview(m3);
+		mix.cut();
+		mix.runSlot(0);
+		truth("Mix: 물리는 입력은 내보내지 않음", mix.program() == a && !mix.isTransitioning());
+		check("Mix: 물리는 입력을 프리뷰에 둬도 그려짐", shot(m->monitorSource()).pixelColor(80, 90), red);
+		mix.setPreview(b);
+		core::Layer l;
+		l.input = m;
+		truth("Mix: 보여 주는 입력의 레이어로는 거절", !studio.setInputLayer(a, 0, l));
+		truth("Mix: 다른 입력의 레이어로는 가능", studio.setInputLayer(c, 0, l));
+		truth("Mix: 그 입력은 이제 물림", mix.wouldLoop(c));
+		l.input = nullptr;
+		studio.setInputLayer(c, 0, l);
+		// 매크로의 Mix 값
+		const auto step = [&](Macros::Action action, Input *in, int value, Input *on) {
+			Macros::Step s;
+			s.action = action;
+			s.input = in;
+			s.value = value;
+			s.onMix = true;
+			s.mix = on;
+			return s;
+		};
+		studio.switcher().restore(c, a);
+		studio.macros().runSteps("mix", {step(Macros::Action::Preview, c, 0, m), step(Macros::Action::Cut, nullptr, 0, m)});
+		wait(100);
+		check("Mix: 매크로 Preview + Cut", now(m), blue);
+		truth("Mix: 매크로가 본 출력은 건드리지 않음", studio.switcher().program() == c && studio.switcher().preview() == a);
+		studio.macros().runSteps("mix", {step(Macros::Action::Program, b, int(Effect::Wipe), m)});
+		finish(m);
+		check("Mix: 매크로 Active Input", now(m), green);
+		studio.overlays().setDurationMs(100);
+		studio.macros().runSteps("mix", {step(Macros::Action::OverlayIn, a, 2, m)});
+		wait(300);
+		check("Mix: 오버레이", now(m), red);
+		truth("Mix: 본 출력에는 오버레이가 없음", !studio.overlays().input(2) && m->mixOverlays(false)->input(2) == a);
+		check("Mix: 본 출력 화면도 그대로", output().pixelColor(160, 90), blue);
+		// 저장
+		{
+			Macros::Macro macro;
+			macro.id = studio.macros().add("Mix");
+			macro.name = "Mix";
+			macro.steps = {step(Macros::Action::Cut, nullptr, 0, m), step(Macros::Action::Cut, nullptr, 0, nullptr)};
+			studio.macros().update(macro);
+			core::ExternalOutputs::Settings es = studio.external().settings();
+			const auto before = es;
+			es.fullscreenSource = core::ExternalOutputs::Source::Input;
+			es.fullscreenInput = m;
+			studio.external().setSettings(es);
+			studio.setMixTransition(m, {Effect::CubeZoom, 700});
+			m3->setOutputOnly(true);
+			const std::string file = QDir(folder).filePath(QStringLiteral("mix.goyo")).toStdString();
+			std::string error;
+			truth("Mix: 저장", studio.saveProject(file, error) && studio.loadProject(file, error));
+			const auto at = [&](int i) { return studio.inputs()[size_t(i)].get(); };
+			a = at(0), b = at(1), c = at(2), m = at(3), m3 = at(4);
+			wait(700);
+			truth("Mix: 다시 열면 그대로", m->mixer() && m->mixer()->program() == b && m->mixer()->slot(0).effect == Effect::CubeZoom &&
+							     m->mixer()->slot(0).ms == 700 && m3->mixer()->program() == m && m3->isOutputOnly() &&
+							     !m->isOutputOnly() && m->mixOverlays(false) && m->mixOverlays(false)->input(2) == a);
+			check("Mix: 다시 연 화면", now(m3), red);
+			const auto &steps = studio.macros().macros().front().steps;
+			truth("Mix: 매크로의 Mix", steps[0].onMix && steps[0].mix == m && steps[1].onMix && !steps[1].mix);
+			truth("Mix: 전체 화면 입력", studio.external().settings().fullscreenInput == m);
+			{
+				ProjectorWindow window(studio, ProjectorWindow::Kind::Input, nullptr, m);
+				window.setAttribute(Qt::WA_DeleteOnClose, false);
+				wait(200);
+				truth("Mix: 따로 띄운 창", window.input() == m && window.windowTitle().endsWith(QStringLiteral("Mix2")));
+				window.dropInput(m);
+				truth("Mix: 지운 입력의 창은 비움", !window.input());
+				wait(100);
+				window.close();
+			}
+			// 입력 지우기
+			m->mixOverlays()->hide(2, false);
+			m->mixer()->setPreview(c);
+			m->mixer()->autoTransition(Effect::Fade, 2000);
+			wait(200);
+			studio.removeInput(c);
+			wait(100);
+			truth("Mix: 들어오던 입력을 지우면 취소", !m->mixer()->isTransitioning() && m->mixer()->program() == b && !m->mixer()->preview());
+			check("Mix: 화면은 원래대로", now(m), green);
+			studio.removeInput(b);
+			wait(100);
+			truth("Mix: 출력 입력을 지우면 빔", !m->mixer()->program());
+			m->mixer()->sendToProgram(a, Effect::Cut);
+			studio.removeInput(m);
+			truth("Mix: 지운 Mix를 가리키던 것", studio.macros().macros().front().steps[0].onMix &&
+								   !studio.macros().macros().front().steps[0].mix && !m3->mixer()->program() &&
+								   !studio.external().settings().fullscreenInput);
+			studio.switcher().restore(a, m3);
+			studio.macros().run(studio.macros().macros().front().id);
+			truth("Mix: 지운 Mix의 매크로는 본 출력을 바꾸지 않음", studio.switcher().program() == a);
+			studio.external().setSettings(before);
+		}
+		// Stinger
+		studio.clear();
+		a = solid("mix-red", red), b = solid("mix-green", green);
+		{
+			OBSDataAutoRelease s = core::Input::defaultSettings(Input::Kind::Media);
+			obs_data_set_string(s, "local_file", QDir(folder).filePath(QStringLiteral("seq/wipe_%04d.png")).toUtf8().constData());
+			Input *file = studio.createInput(Input::Kind::Media, "stinger", s);
+			studio.setStinger(0, file, 500);
+			m = studio.createInput(Input::Kind::Mix, "Mix2");
+			studio.switcher().restore(a, nullptr);
+			m->mixer()->restore(a, b);
+			wait(700);
+			truth("Mix: Stinger 사용 가능", m->mixer()->isEffectAvailable(Effect::Stinger1));
+			m->mixer()->autoTransition(Effect::Stinger1);
+			wait(100);
+			truth("Mix: Stinger 시작", m->mixer()->isTransitioning());
+			for (int i = 0; i < 80 && m->mixer()->isTransitioning(); ++i) {
+				now(m);
+				wait(50);
+			}
+			truth("Mix: Stinger 끝", !m->mixer()->isTransitioning() && m->mixer()->program() == b);
+			check("Mix: Stinger 뒤 화면", now(m), green);
+			m->mixer()->autoTransition(Effect::Fade, 200);
+			finish(m);
+			check("Mix: Stinger 다음 Fade", now(m), red);
+		}
+		// 소리: Mix로 보여 주는 입력의 소리는 나가지 않는다
+		studio.clear();
+		{
+			Input *beep = studio.createInput(Input::Kind::SyncTest, "beep");
+			studio.setInputVolume(beep, 0.02f);
+			m = studio.createInput(Input::Kind::Mix, "Mix2");
+			truth("Mix: 소리 없는 입력", !m->hasAudio());
+			m->mixer()->sendToProgram(beep, Effect::Cut);
+			const auto level = [&]() {
+				std::atomic<float> peak{0.0f};
+				const audio_output_callback_t tap = [](void *param, size_t, audio_data *data) {
+					auto &p = *static_cast<std::atomic<float> *>(param);
+					const auto *s = reinterpret_cast<const float *>(data->data[0]);
+					for (uint32_t i = 0; i < data->frames; ++i)
+						p = std::max(p.load(), std::fabs(s[i]));
+				};
+				audio_output_connect(core::BusAudio::audio(), 0, nullptr, tap, &peak);
+				wait(1500);
+				audio_output_disconnect(core::BusAudio::audio(), 0, tap, &peak);
+				return peak.load();
+			};
+			studio.switcher().restore(beep, nullptr);
+			wait(1500);
+			truth("Mix: 직접 내보내면 소리", level() > 0.001f);
+			studio.switcher().restore(m, nullptr);
+			wait(500);
+			truth("Mix: Mix로 내보내면 무음", level() < 0.0001f);
+			studio.setInputAfv(beep, false);
+			wait(500);
+			truth("Mix: 자동 믹스를 끈 입력은 들림", level() > 0.001f);
+		}
+		studio.clear();
+		int made = 0;
+		while (studio.createInput(Input::Kind::Mix, "Mix") && made < 30)
+			++made;
+		truth("Mix: 15개까지", made == Input::kMaxMixes);
+		wait(200);
 		studio.clear();
 	}
 	blog(LOG_INFO, "[test] 화면 시험 끝: 실패 %d", failed);

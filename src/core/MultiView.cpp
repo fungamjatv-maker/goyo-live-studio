@@ -152,6 +152,7 @@ const std::vector<std::pair<const char *, const char *>> &slotTypes()
 		{Input::kindKey(K::Color), "Colour"},
 		{Input::kindKey(K::Audio), "Audio"},
 		{Input::kindKey(K::Virtual), "Virtual"},
+		{Input::kindKey(K::Mix), "Mix"},
 	};
 	return types;
 }
@@ -279,7 +280,7 @@ void MultiView::update(const Buses &buses, uint32_t previewColour, uint32_t outp
 							   : multiview::inputFor(s.places[size_t(c.slot)], studio_.inputs());
 		item.output = c.role == Cell::Role::Output;
 		if (in && !item.output)
-			item.source = in->source();
+			item.source = c.role == Cell::Role::Preview ? in->source() : in->monitorSource();
 
 		// 소리: 출력 칸은 버스, 나머지는 입력
 		Levels now;
@@ -359,7 +360,7 @@ void MultiView::dropInput(Input *input)
 	if (old && input) {
 		*frame = *old;
 		for (Item &i : *frame)
-			if (i.source == input->source())
+			if (i.source == input->source() || i.source == input->monitorSource())
 				i.source = nullptr;
 	}
 	std::shared_ptr<const Frame> next = std::move(frame);

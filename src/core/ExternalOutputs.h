@@ -20,18 +20,20 @@
 
 namespace goyo::core {
 
+class Input;
+
 class ExternalOutputs {
 public:
 	// 전체화면 출력에 보여 줄 화면 (vMix Fullscreen)
-	enum class Source { Output, Preview, MultiView, MultiView2 };
+	enum class Source { Output, Preview, MultiView, MultiView2, Input };
 	static const char *sourceKey(Source source)
 	{
-		static constexpr const char *keys[] = {"output", "preview", "multiview", "multiview2"};
+		static constexpr const char *keys[] = {"output", "preview", "multiview", "multiview2", "input"};
 		return keys[int(source)];
 	}
 	static Source sourceFromKey(const std::string &key)
 	{
-		for (Source s : {Source::Preview, Source::MultiView, Source::MultiView2})
+		for (Source s : {Source::Preview, Source::MultiView, Source::MultiView2, Source::Input})
 			if (key == sourceKey(s))
 				return s;
 		return Source::Output;
@@ -39,6 +41,7 @@ public:
 	struct Settings {
 		// 전체화면 출력
 		Source fullscreenSource = Source::Output;
+		core::Input *fullscreenInput = nullptr; // Source::Input (Mix 입력 등)
 		bool fullscreenEnabled = true;
 		std::string screenName; // QScreen::name(). 비면 주 화면이 아닌 첫 화면
 		// DeckLink

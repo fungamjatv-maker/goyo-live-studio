@@ -56,8 +56,7 @@ void Triggers::forgetInput(const Input *input)
 	states_.erase(input);
 	for (auto &[in, list] : triggers_)
 		for (Trigger &t : list)
-			if (t.step.input == input)
-				t.step.input = nullptr;
+			t.step.forget(input);
 	if (active_ == input)
 		active_ = nullptr;
 	if (started_ == input)

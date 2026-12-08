@@ -5,6 +5,7 @@
 
 #include "core/Input.h"
 #include "core/Studio.h"
+#include "ui/ShortcutDialog.h"
 #include "ui/Theme.h"
 
 #include <QComboBox>
@@ -32,7 +33,7 @@ namespace {
 using Macros = core::Macros;
 using Effect = core::Switcher::Effect;
 
-enum Column { ColNumber, ColAction, ColInput, ColValue, ColCount };
+enum Column { ColNumber, ColAction, ColInput, ColValue, ColMix, ColCount };
 
 QString macroSignature(const Macros::Macro &m)
 {
@@ -172,7 +173,7 @@ MacroWindow::MacroWindow(core::Studio &studio, QWidget *parent) : QDialog(parent
 	steps_ = new QTableWidget(0, ColCount, editor_);
 	steps_->setObjectName(QStringLiteral("PlaylistTable")); // 플레이리스트 표와 같은 모양
 	steps_->setHorizontalHeaderLabels(
-		{QStringLiteral("#"), QStringLiteral("Function"), QStringLiteral("Input"), QStringLiteral("Value")});
+		{QStringLiteral("#"), QStringLiteral("Function"), QStringLiteral("Input"), QStringLiteral("Value"), QStringLiteral("Mix")});
 	steps_->verticalHeader()->hide();
 	steps_->verticalHeader()->setDefaultSectionSize(32);
 	steps_->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -182,6 +183,7 @@ MacroWindow::MacroWindow(core::Studio &studio, QWidget *parent) : QDialog(parent
 	steps_->setColumnWidth(ColAction, 220);
 	steps_->horizontalHeader()->setSectionResizeMode(ColInput, QHeaderView::Stretch);
 	steps_->setColumnWidth(ColValue, 120);
+	steps_->setColumnWidth(ColMix, 100);
 	right->addWidget(steps_, 1);
 
 	// 단계 편집 버튼
@@ -406,6 +408,10 @@ void MacroWindow::rebuildSteps()
 					if (Macros::info(st.action).value != ni.value)
 						st.value = ni.defaultValue;
 					st.action = a;
+					if (!ni.mix) {
+						st.onMix = false;
+						st.mix = nullptr;
+					}
 				},
 				true);
 		});
@@ -426,6 +432,15 @@ void MacroWindow::rebuildSteps()
 			auto *dash = new QTableWidgetItem(QStringLiteral("—"));
 			dash->setForeground(QColor(0x5c, 0x60, 0x6c));
 			steps_->setItem(r, ColInput, dash);
+		}
+
+		if (info.mix) {
+			auto *mix = new QComboBox(steps_);
+			fillMixes(mix, studio_, s);
+			connect(mix, &QComboBox::currentIndexChanged, this, [edit, r, mix](int) {
+				edit(r, [mix](Macros::Step &st) { readMix(mix, true, st); }, false);
+			});
+			steps_->setCellWidget(r, ColMix, mix);
 		}
 
 		switch (info.value) {

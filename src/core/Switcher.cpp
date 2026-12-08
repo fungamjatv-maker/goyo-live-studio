@@ -7,6 +7,8 @@
 #include "core/Input.h"
 #include "core/TitleDesign.h"
 
+#include <util/platform.h>
+
 #include <algorithm>
 
 namespace goyo::core {
@@ -17,12 +19,34 @@ constexpr const char *kVideoStopSignal = "transition_video_stop";
 
 } // namespace
 
-Switcher::Switcher(MainThreadPoster post) : post_(std::move(post)), alive_(std::make_shared<int>(0))
+Switcher::Switcher(MainThreadPoster post, obs_source_t *mixView)
+	: post_(std::move(post)),
+	  view_(mixView),
+	  alive_(std::make_shared<int>(0))
 {
-	main_ = transitions::create("goyo-main");
+	main_ = transitions::create(view_ ? "goyo-mix" : "goyo-main");
 	listen(main_, true);
 	current_ = main_;
-	obs_set_output_source(0, current_);
+	setRoot(current_);
+}
+
+void Switcher::setRoot(obs_source_t *transition)
+{
+	if (view_)
+		picture::setViewTarget(view_, transition);
+	else
+		obs_set_output_source(0, transition);
+}
+
+bool Switcher::wouldLoop(const Input *input) const
+{
+	return view_ && input && picture::contains(input->source(), view_);
+}
+
+void Switcher::tick()
+{
+	if (view_ && transitioning_ && os_gettime_ns() > deadlineNs_)
+		onTransitionVideoStopped();
 }
 
 Switcher::~Switcher()
@@ -31,7 +55,7 @@ Switcher::~Switcher()
 	for (auto &s : stingerSources_)
 		listen(s, false);
 	alive_.reset();
-	obs_set_output_source(0, nullptr);
+	setRoot(nullptr);
 	if (current_)
 		obs_transition_clear(current_);
 	transitions::setEffect(main_, Effect::Fade); // Merge가 잡고 있던 소스를 놓는다
@@ -79,7 +103,7 @@ void Switcher::setStinger(int i, const Stinger &stinger)
 	obs_data_set_string(s, "path", stinger.file.c_str());
 	obs_data_set_int(s, "tp_type", 0); // 밀리초
 	obs_data_set_int(s, "transition_point", stinger.cutPointMs);
-	obs_data_set_bool(s, "preload", true);
+	obs_data_set_bool(s, "preload", !view_); // Mix마다 영상을 통째로 올려 두지 않는다
 	src = obs_source_create_private("obs_stinger_transition", ("goyo-stinger-" + std::to_string(i + 1)).c_str(), s);
 	if (!src)
 		blog(LOG_WARNING, "[switcher] Stinger %d을 만들지 못함: %s", i + 1, stinger.file.c_str());
@@ -167,7 +191,7 @@ bool Switcher::activate(obs_source_t *transition)
 
 	// OBSBasic::SetTransition 과 같은 방식: 현재 화면을 새 전환으로 넘긴다
 	obs_transition_swap_begin(transition, current_);
-	obs_set_output_source(0, transition);
+	setRoot(transition);
 	obs_transition_swap_end(transition, current_);
 	current_ = transition;
 	return true;
@@ -177,13 +201,15 @@ bool Switcher::startTransition(obs_source_t *transition, obs_source_t *target, i
 {
 	if (!activate(transition))
 		return false;
-	return obs_transition_start(transition, OBS_TRANSITION_MODE_AUTO, uint32_t(std::max(1, ms < 0 ? durationMs_ : ms)), target);
+	ms = std::max(1, ms < 0 ? durationMs_ : ms);
+	deadlineNs_ = os_gettime_ns() + uint64_t(transition == main_ ? ms + 300 : 60000) * 1000000; // Stinger는 영상 길이만큼
+	return obs_transition_start(transition, OBS_TRANSITION_MODE_AUTO, uint32_t(ms), target);
 }
 
 // 출력에 올라가는 자막은 나타나는 움직임부터 (D-077). 이미 보이고 있으면 그대로
 void Switcher::enter(Input *input, bool animate)
 {
-	if (input != program_ && !(isOnOverlay && isOnOverlay(input)))
+	if (!view_ && input != program_ && !(isOnOverlay && isOnOverlay(input)))
 		titles::enter(input->content(), animate);
 }
 
@@ -199,6 +225,11 @@ void Switcher::forgetInput(Input *input)
 {
 	if (!input)
 		return;
+	if (view_ && input == pending_) { // Mix: 들어오던 입력이 지워지면 전환을 취소한다
+		transitions::setEffect(main_, Effect::Fade);
+		restore(program_ == input ? nullptr : program_, preview_ == input ? nullptr : preview_);
+		return;
+	}
 	if (input == program_ || input == pending_)
 		transitions::setEffect(main_, Effect::Fade);
 	if (preview_ == input)
@@ -234,7 +265,7 @@ void Switcher::restore(Input *program, Input *preview)
 
 void Switcher::cut()
 {
-	if (isTransitioning() || !preview_ || !current_)
+	if (isTransitioning() || !preview_ || !current_ || wouldLoop(preview_))
 		return;
 
 	// 애니메이션 없이 즉시 교체 (OBS의 force 전환과 동일)
@@ -251,7 +282,7 @@ void Switcher::autoTransition(Effect effect, int ms)
 		cut();
 		return;
 	}
-	if (!isEffectAvailable(effect) || isTransitioning() || !preview_)
+	if (!isEffectAvailable(effect) || isTransitioning() || !preview_ || wouldLoop(preview_))
 		return;
 
 	if (!startTransition(prepare(effect, preview_), preview_->source(), ms)) {
@@ -358,6 +389,9 @@ void Switcher::onTransitionVideoStopped()
 	transitioning_ = false;
 	manualActive_ = false;
 	manualPos_ = 0.0f;
+	// Mix의 소리는 아무도 섞지 않아 libobs가 전환의 소리 쪽을 끝내지 못한다. 여기서 함께 끝낸다
+	if (view_)
+		obs_transition_set(current_, pending_ ? pending_->source() : nullptr);
 	finishSwitch();
 }
 
@@ -371,7 +405,7 @@ void Switcher::quickPlay(Input *input)
 
 void Switcher::sendToProgram(Input *input, Effect effect, int ms)
 {
-	if (!input || input == program_ || isTransitioning() || !current_)
+	if (!input || input == program_ || isTransitioning() || !current_ || wouldLoop(input))
 		return;
 	if (input == preview_) {
 		autoTransition(effect, ms);
