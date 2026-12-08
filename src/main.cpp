@@ -80,7 +80,7 @@ int main(int argc, char *argv[])
 		// 자동 시험(--…-test, --…-for)은 사용자의 자동 저장·시작 설정을 건드리지 않는다
 		for (const QString &arg : args)
 			options.test = options.test || arg.endsWith(QLatin1String("-test")) || arg.endsWith(QLatin1String("-for")) ||
-				       arg == QLatin1String("--show");
+				       arg == QLatin1String("--show") || arg == QLatin1String("--soak");
 		goyo::ui::MainWindow window(options);
 		// --window-rect x,y,w,h: 창 위치·크기 고정 (화면 비교용 캡처)
 		if (const int idx = args.indexOf(QStringLiteral("--window-rect")); idx > 0 && idx + 1 < args.size()) {

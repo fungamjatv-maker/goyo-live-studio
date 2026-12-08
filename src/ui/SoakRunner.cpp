@@ -64,14 +64,26 @@ SoakOptions SoakOptions::fromArguments(const QStringList &args, QString &error)
 			o.mediaPath = value();
 		} else if (a == QLatin1String("--soak-rtmp")) {
 			o.servers = value().split(QLatin1Char(','), Qt::SkipEmptyParts);
+			ok = !o.servers.isEmpty();
+		} else if (a == QLatin1String("--soak-no-stream")) {
+			o.servers.clear();
+		} else if (a == QLatin1String("--soak-project")) {
+			o.projectPath = value();
+			ok = QFileInfo::exists(o.projectPath);
+		} else if (a == QLatin1String("--soak-format")) {
+			const QStringList p = value().split(QLatin1Char(':'));
+			uint32_t n[4] = {};
+			ok = p.size() == 4;
+			for (int k = 0; ok && k < 4; ++k)
+				n[k] = p[k].toUInt(&ok), ok = ok && n[k] > 0;
+			if (ok)
+				o.format = core::VideoSettings{n[0], n[1], n[0], n[1], n[2], n[3], false};
 		} else {
 			continue;
 		}
 		if (!ok)
 			error = QStringLiteral("잘못된 값: %1").arg(a);
 	}
-	if (o.enabled && o.servers.size() < 1)
-		error = QStringLiteral("--soak-rtmp 주소가 없습니다");
 	return o;
 }
 
@@ -130,7 +142,19 @@ bool SoakRunner::start(QString &error)
 		error = QStringLiteral("이미 송출·녹화 중입니다");
 		return false;
 	}
-	buildInputs();
+	std::string failure;
+	studio_.clear(); // 크기를 바꾸기 전에 비워, 입력이 새 크기로 만들어지게
+	if (options_.format && !core::ObsCore::applyVideo(*options_.format, failure)) {
+		error = QString::fromStdString(failure);
+		return false;
+	}
+	if (options_.projectPath.isEmpty()) {
+		buildInputs();
+	} else if (!studio_.loadProject(options_.projectPath.toStdString(), failure)) {
+		error = QString::fromStdString(failure);
+		return false;
+	}
+	studio_.audio().setHeadphoneVolume(0.0f);
 
 	// ---- 송출 채널 (테스트 키는 키체인에 넣고 소멸자에서 지움) ----
 	out.setChannels({});
@@ -180,7 +204,7 @@ bool SoakRunner::start(QString &error)
 
 	// ---- 시작 ----
 	std::string e;
-	if (!out.startStreaming(e))
+	if (!options_.servers.isEmpty() && !out.startStreaming(e))
 		blog(LOG_WARNING, "[soak] 송출 시작 실패: %s", e.c_str());
 	if (!out.startRecording(e)) {
 		error = QStringLiteral("녹화를 시작할 수 없습니다: %1").arg(QString::fromStdString(e));

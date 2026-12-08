@@ -7,8 +7,12 @@
 // - 송출: --soak-rtmp 주소 2개(기본 rtmp://127.0.0.1:1935/live, :1936/live), 테스트 키는 키체인에 넣고 끝나면 지움
 // - 녹화: <설정 폴더>/soak/rec 에 MP4, 디스크를 채우지 않도록 --soak-segment-min(기본 10분)마다 끊고
 //   테스트가 만든 이전 조각은 지운다 (마지막 조각만 남음)
+// - --soak-format 폭:높이:분자:분모 : 이 크기·프레임 속도로 (저장된 설정은 그대로), --soak-project 파일 : 위 입력 대신 이 프로젝트,
+//   --soak-no-stream : 녹화만. 스피커로는 소리를 내지 않는다 (녹화에는 들어간다)
 // - 결과: <설정 폴더>/soak/soak-yyyy-MM-dd HH-mm-ss.csv (또는 --soak-csv)
 #pragma once
+
+#include "core/ObsCore.h"
 
 #include <QDateTime>
 #include <QFile>
@@ -17,6 +21,7 @@
 #include <QStringList>
 
 #include <memory>
+#include <optional>
 
 class QTimer;
 
@@ -35,6 +40,8 @@ struct SoakOptions {
 	QString csvPath;
 	QString mediaPath;
 	QStringList servers;
+	QString projectPath;
+	std::optional<core::VideoSettings> format;
 	// 실행 인자에서 읽기. 오류가 있으면 error에 설명
 	static SoakOptions fromArguments(const QStringList &args, QString &error);
 };
