@@ -5,12 +5,30 @@
 #include <cmath>
 #include <cstring>
 
+#ifdef __APPLE__
+#include <pthread/qos.h>
+#endif
+
 namespace goyo::core {
 
 namespace {
 
 std::atomic<audio_t *> current{nullptr};
 constexpr size_t kMaxQueue = 47; // 약 1초. 우리 스레드가 이만큼 밀리면 오래된 것부터 버린다
+
+// 소리를 섞는 스레드의 우선순위를 올린다 (D-082). Windows에서는 libobs가 "Audio"로 올리지만 macOS에서는 보통 우선순위라
+// 다른 일이 많으면 50 ms 넘게 늦게 깨어나 장치로 듣는 소리가 끊겼다. 스레드 자신만 바꿀 수 있어 콜백에서 한 번 부른다
+void raisePriority()
+{
+#ifdef __APPLE__
+	thread_local bool done = false;
+	if (done)
+		return;
+	done = true;
+	if (pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) != 0)
+		blog(LOG_WARNING, "[bus-audio] 오디오 스레드 우선순위를 올리지 못함");
+#endif
+}
 
 } // namespace
 
@@ -169,6 +187,7 @@ void BusAudio::process(int mix)
 
 void BusAudio::captured(void *param, size_t mix, struct audio_data *data)
 {
+	raisePriority(); // libobs 오디오 스레드
 	auto *self = static_cast<BusAudio *>(param);
 	if (mix == 0) {
 		self->filled_ = 0;
@@ -204,6 +223,7 @@ void BusAudio::captured(void *param, size_t mix, struct audio_data *data)
 
 bool BusAudio::deliver(void *param, uint64_t, uint64_t, uint64_t *timestamp, uint32_t, struct audio_output_data *mixes)
 {
+	raisePriority(); // 우리 출력의 스레드
 	auto *self = static_cast<BusAudio *>(param);
 	std::lock_guard lock(self->mutex_);
 	if (self->queue_.empty())
