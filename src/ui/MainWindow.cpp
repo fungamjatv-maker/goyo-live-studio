@@ -1338,6 +1338,14 @@ void MainWindow::createFromDialog(const AddInputDialog::Request &r)
 		for (core::Input *in : addFiles(r.files)) {
 			studio_->moveInput(in, index++);
 			if (r.interlaced) {
+				// vMix처럼 MOV · MXF는 필드를 제대로 나누고 나머지는 섞는다 (Blend)
+				OBSDataAutoRelease s = in->settings();
+				const QString file = QString::fromUtf8(obs_data_get_string(s, "local_file"));
+				if (file.endsWith(QLatin1String(".mov"), Qt::CaseInsensitive) || file.endsWith(QLatin1String(".mxf"), Qt::CaseInsensitive)) {
+					obs_data_set_bool(s, core::Input::kCameraInterlaced, true);
+					in->updateSettings(s);
+					continue;
+				}
 				core::Look look = in->look();
 				look.deinterlaceBlend = true;
 				studio_->setInputLook(in, look);
@@ -1622,6 +1630,7 @@ void MainWindow::showForTest(const QString &what)
 		v.baseHeight = v.outputHeight = uint32_t(number(2));
 		v.fpsNum = uint32_t(number(3));
 		v.fpsDen = uint32_t(number(4));
+		v.interlaced = p.value(5) == QLatin1String("i");
 		v.save();
 		applyVideoSettings();
 		before.save();
@@ -1634,6 +1643,8 @@ void MainWindow::showForTest(const QString &what)
 	} else if (p[0] == QLatin1String("formats")) {
 		QMenu *menu = statusBar_->formatMenu();
 		fillFormatMenu();
+		if (p.size() > 1) // formats:번째 → 그 크기의 프레임 속도 메뉴
+			menu = menu->actions().value(number(1))->menu();
 		menu->popup(statusBar_->mapToGlobal(QPoint(20, -menu->sizeHint().height())));
 	} else if (p[0] == QLatin1String("stats")) {
 		showStatistics();
@@ -1822,12 +1833,13 @@ void MainWindow::fillFormatMenu()
 		sub->setEnabled(!busy);
 		sub->menuAction()->setCheckable(true);
 		sub->menuAction()->setChecked(same);
+		bool split = false;
 		for (const formats::Rate &f : formats::kRates) {
 			core::VideoSettings v;
-			v.baseWidth = v.outputWidth = w;
-			v.baseHeight = v.outputHeight = h;
-			v.fpsNum = f.num;
-			v.fpsDen = f.den;
+			if (!formats::make(w, h, f, v))
+				continue;
+			if (f.interlaced && !std::exchange(split, true))
+				sub->addSeparator();
 			QAction *a = sub->addAction(QString::fromLatin1(f.label), this, [this, v]() {
 				v.save();
 				applyVideoSettings();
@@ -1883,9 +1895,11 @@ void MainWindow::applyVideoSettings()
 		QFile::remove(copy);
 		QFile::remove(copy + QStringLiteral(".bak"));
 	}
+	for (const auto &in : studio_->inputs())
+		in->applyDeinterlace(); // 50 이상이면 필드마다 한 장
 	perf_->reset();
 	statusBar_->update(perf_->sample());
-	blog(LOG_INFO, "[display] %ux%u %u/%u 로 바꿈", want.baseWidth, want.baseHeight, want.fpsNum, want.fpsDen);
+	blog(LOG_INFO, "[display] %ux%u %s 로 바꿈", want.baseWidth, want.baseHeight, want.label().c_str());
 }
 
 // 웹 컨트롤러를 설정대로 켜거나 끈다 (자동 시험 중에는 켜지 않음)

@@ -177,16 +177,36 @@ void SettingsDialog::buildDisplay(QWidget *page)
 	auto *rate = new QComboBox(page);
 	auto *size = new QComboBox(page);
 	const core::VideoSettings now = core::VideoSettings::load();
-	for (const formats::Rate &f : formats::kRates) {
-		rate->addItem(QString::fromLatin1(f.label), QPoint(int(f.num), int(f.den)));
-		if (f.num == now.fpsNum && f.den == now.fpsDen)
-			rate->setCurrentIndex(rate->count() - 1);
-	}
 	for (const auto &[w, h] : formats::kSizes) {
 		size->addItem(formats::sizeText(w, h), QSize(int(w), int(h)));
 		if (w == now.baseWidth && h == now.baseHeight)
 			size->setCurrentIndex(size->count() - 1);
 	}
+	// 인터레이스(i)는 1920x1080에만 있다. 목록 값 = formats::kRates의 번호
+	const auto fillRates = [rate, size, now]() {
+		const QVariant keep = rate->currentData();
+		const QSize s = size->currentData().toSize();
+		rate->clear();
+		int want = -1;
+		for (int i = 0; i < int(std::size(formats::kRates)); ++i) {
+			const formats::Rate &f = formats::kRates[i];
+			core::VideoSettings v;
+			if (!formats::make(uint32_t(s.width()), uint32_t(s.height()), f, v))
+				continue;
+			rate->addItem(QString::fromLatin1(f.label), i);
+			if (keep.isValid() ? keep.toInt() == i : f.num == now.fpsNum && f.den == now.fpsDen && f.interlaced == now.interlaced)
+				want = rate->count() - 1;
+		}
+		if (want < 0 && keep.isValid()) { // 59.94i에서 4K로 바꾸면 59.94p
+			const formats::Rate &old = formats::kRates[keep.toInt()];
+			for (int i = 0; i < rate->count(); ++i)
+				if (formats::kRates[rate->itemData(i).toInt()].num == old.num && formats::kRates[rate->itemData(i).toInt()].den == old.den)
+					want = i;
+		}
+		rate->setCurrentIndex(std::max(0, want));
+	};
+	fillRates();
+	connect(size, &QComboBox::currentIndexChanged, rate, fillRates);
 	add(QStringLiteral("Master Frame Rate"), rate);
 	add(QStringLiteral("Output Size"), size);
 	const bool busy = studio_.videoInUse();
@@ -194,18 +214,15 @@ void SettingsDialog::buildDisplay(QWidget *page)
 	size->setEnabled(!busy);
 	g->addWidget(note(busy ? QStringLiteral("Stop Recording, Streaming, MultiCorder, DeckLink and NDI to change the Master Frame Rate and Output Size.")
 			       : QStringLiteral("All inputs are converted to this frame rate and size. Match the frame rate to your cameras. "
-						"Changing the Output Size reloads the inputs."),
+						"Changing the Output Size reloads the inputs. 50i, 59.94i and 60i send NDI as interlaced; "
+						"recordings and streams are progressive."),
 			  page),
 		     r++, 1);
 	// 저장만 한다. 적용은 창이 닫힌 뒤 MainWindow::applyVideoSettings
 	apply_.push_back([rate, size, now]() {
 		core::VideoSettings v = now;
-		const QPoint f = rate->currentData().toPoint();
 		const QSize s = size->currentData().toSize();
-		v.fpsNum = uint32_t(f.x());
-		v.fpsDen = uint32_t(f.y());
-		v.baseWidth = v.outputWidth = uint32_t(s.width());
-		v.baseHeight = v.outputHeight = uint32_t(s.height());
+		formats::make(uint32_t(s.width()), uint32_t(s.height()), formats::kRates[rate->currentData().toInt()], v);
 		if (!(v == now))
 			v.save();
 	});

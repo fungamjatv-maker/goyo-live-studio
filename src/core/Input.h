@@ -124,6 +124,7 @@ public:
 	// 내용 소스 설정 (호출자가 해제)
 	obs_data_t *settings() const;
 	void updateSettings(obs_data_t *settings);
+	void applyDeinterlace(); // 설정 · 방송 화면의 프레임 속도가 바뀌면
 	// 설정을 통째로 되돌린다 (속성 창 취소)
 	void resetSettings(obs_data_t *settings);
 	// 내용 소스의 속성 목록 (호출자가 obs_properties_destroy). 속성 창이 사용
@@ -285,7 +286,6 @@ public:
 private:
 	Input(int number, std::string name, Kind kind, obs_source_t *content);
 	void placeContent();
-	void applyDeinterlace();
 	void applyCamera(); // 우리 카메라 설정(인터레이스·오디오 장치)을 적용
 	slideshow::Show *show() const; // 슬라이드쇼가 아니면 nullptr
 	// 사용자 설정 ↔ 엔진(obs-browser) 설정. 유튜브 주소는 엔진 쪽에서 재생 페이지 주소로 바뀐다 (D-052).

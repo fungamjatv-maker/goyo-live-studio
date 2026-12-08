@@ -16,10 +16,14 @@ struct VideoSettings {
 	uint32_t outputHeight = 1080;
 	uint32_t fpsNum = 30;
 	uint32_t fpsDen = 1;
+	// vMix의 50i · 59.94i · 60i (D-087). fps는 1초의 필드 수이고 화면은 그 속도로 그린다. NDI가 두 장을 한 프레임으로 엮어 보낸다
+	bool interlaced = false;
 	bool operator==(const VideoSettings &) const = default;
 	// 앱 설정에 저장 (Settings > Display, D-068). 다음에 켤 때 쓴다
 	static VideoSettings load();
 	void save() const;
+	bool canInterlace() const; // 1920x1080, 50 이상
+	std::string label() const; // "1080p30", "1080i59.94"
 	static VideoSettings current(); // 지금 libobs가 쓰는 값
 };
 

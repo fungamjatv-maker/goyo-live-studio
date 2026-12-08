@@ -630,7 +630,7 @@ ExternalOutputDialog::ExternalOutputDialog(core::Studio &studio, QWidget *parent
 	} else if (devices_.empty()) {
 		dlForm->addRow(helpLabel(QStringLiteral("No DeckLink devices connected."), dlBox));
 	} else {
-		dlForm->addRow(helpLabel(QStringLiteral("Only modes with the Master Frame Rate are listed."), dlBox));
+		dlForm->addRow(helpLabel(QStringLiteral("Only modes with the Master Frame Rate are listed. For 1080i59.94 set the Master Frame Rate to 29.97p, for 1080i50 to 25p."), dlBox));
 	}
 	if (external_.deckLinkActive()) {
 		dlForm->addRow(helpLabel(QStringLiteral("Cannot be changed while the DeckLink output is active."), dlBox));

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/Outputs.h"
+#include "core/ObsCore.h"
 #include "core/AudioMixer.h"
 #include "core/BusAudio.h"
 #include "core/IsoAudio.h"
@@ -743,16 +744,7 @@ std::string Outputs::videoEncoderName() const
 
 std::string Outputs::videoSummary()
 {
-	obs_video_info ovi = {};
-	if (!obs_get_video_info(&ovi) || !ovi.fps_den)
-		return {};
-	const double fps = double(ovi.fps_num) / ovi.fps_den;
-	char text[32];
-	if (fps == double(int(fps)))
-		std::snprintf(text, sizeof(text), "%up%d", ovi.output_height, int(fps));
-	else
-		std::snprintf(text, sizeof(text), "%up%.2f", ovi.output_height, fps);
-	return text;
+	return VideoSettings::current().label();
 }
 
 // ---------------------------------------------------------------- 채널

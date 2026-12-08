@@ -447,8 +447,11 @@ void Input::applyDeinterlace()
 	if (!(obs_source_get_output_flags(content_) & OBS_SOURCE_ASYNC))
 		return;
 	OBSDataAutoRelease s = obs_source_get_settings(content_);
+	// vMix처럼 50 이상이면 필드 하나를 화면 한 장으로 (움직임이 부드럽다), 그보다 낮으면 한 장으로 합친다
+	obs_video_info ovi = {};
+	const bool twice = obs_get_video_info(&ovi) && ovi.fps_den && double(ovi.fps_num) / ovi.fps_den > 49.0;
 	const obs_deinterlace_mode mode = look_.deinterlaceBlend ? OBS_DEINTERLACE_MODE_BLEND
-					  : obs_data_get_bool(s, kCameraInterlaced) ? OBS_DEINTERLACE_MODE_YADIF
+					  : obs_data_get_bool(s, kCameraInterlaced) ? (twice ? OBS_DEINTERLACE_MODE_YADIF_2X : OBS_DEINTERLACE_MODE_YADIF)
 										    : OBS_DEINTERLACE_MODE_DISABLE;
 	if (obs_source_get_deinterlace_mode(content_) != mode) {
 		obs_source_set_deinterlace_field_order(content_, OBS_DEINTERLACE_FIELD_ORDER_TOP);

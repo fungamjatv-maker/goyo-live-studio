@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ui/StatusBar.h"
 
+#include "core/ObsCore.h"
 #include "core/Performance.h"
 
 #include <QHBoxLayout>
@@ -102,9 +103,7 @@ void StatusBar::update(const core::PerfSample &s)
 {
 	// ---- 해상도·fps: 실제 fps가 목표의 95%/80% 아래면 주황/빨강 (OBSBasicStats) ----
 	const double target = s.targetFps > 0 ? s.targetFps : 30.0;
-	const QString fpsText = target == double(int(target)) ? QString::number(int(target))
-							     : QString::number(target, 'f', 2);
-	format_->setText(QStringLiteral("%1p%2 ▾").arg(s.outputHeight).arg(fpsText));
+	format_->setText(QString::fromStdString(core::VideoSettings::current().label()) + QStringLiteral(" ▾"));
 	format_->setToolTip(QStringLiteral("Output %1x%2, actual %3 / %4 fps\nClick to change the Output Size and Master Frame Rate")
 				    .arg(s.outputWidth)
 				    .arg(s.outputHeight)

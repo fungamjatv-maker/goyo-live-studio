@@ -5,6 +5,7 @@
 #include "core/BusAudio.h"
 #include "core/Input.h"
 #include "core/NdiOutput.h"
+#include "core/ObsCore.h"
 
 #include <obs.hpp>
 #include <media-io/video-frame.h>
@@ -322,6 +323,7 @@ struct ExternalOutputs::Ndi {
 		}
 		OBSDataAutoRelease settings = obs_data_create();
 		obs_data_set_string(settings, "ndi_name", name.c_str());
+		obs_data_set_bool(settings, "interlaced", VideoSettings::current().interlaced);
 		output = obs_output_create(ndi::kOutputId, "goyo_ndi", settings, nullptr);
 		if (!output) {
 			error = "Unable to create the NDI output";

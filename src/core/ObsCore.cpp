@@ -7,6 +7,8 @@
 #include "core/SyncTestSource.h"
 #include "core/TitleTemplate.h"
 
+#include <atomic>
+#include <cstdio>
 #include <QSettings>
 #include <obs.h>
 #include <util/base.h>
@@ -71,6 +73,8 @@ const char *videoErrorText(int code)
 	}
 }
 
+std::atomic<bool> g_interlaced{false}; // libobs에는 없는 값
+
 int resetVideo(const VideoSettings &video)
 {
 	struct obs_video_info ovi = {};
@@ -87,7 +91,10 @@ int resetVideo(const VideoSettings &video)
 	ovi.adapter = 0;
 	ovi.gpu_conversion = true;
 	ovi.scale_type = OBS_SCALE_BICUBIC;
-	return obs_reset_video(&ovi);
+	const int result = obs_reset_video(&ovi);
+	if (result == OBS_VIDEO_SUCCESS)
+		g_interlaced = video.interlaced && video.canInterlace();
+	return result;
 }
 
 } // namespace
@@ -109,6 +116,7 @@ VideoSettings VideoSettings::load()
 		v.fpsNum = num;
 		v.fpsDen = den;
 	}
+	v.interlaced = s.value(QStringLiteral("display/interlaced"), false).toBool() && v.canInterlace();
 	return v;
 }
 
@@ -119,6 +127,20 @@ void VideoSettings::save() const
 	s.setValue(QStringLiteral("display/height"), baseHeight);
 	s.setValue(QStringLiteral("display/fpsNum"), fpsNum);
 	s.setValue(QStringLiteral("display/fpsDen"), fpsDen);
+	s.setValue(QStringLiteral("display/interlaced"), interlaced);
+}
+
+bool VideoSettings::canInterlace() const
+{
+	return baseWidth == 1920 && baseHeight == 1080 && fpsDen && double(fpsNum) / fpsDen > 49.0;
+}
+
+std::string VideoSettings::label() const
+{
+	const double fps = fpsDen ? double(fpsNum) / fpsDen : 0.0;
+	char text[32];
+	std::snprintf(text, sizeof(text), fps == double(int(fps)) ? "%u%c%.0f" : "%u%c%.2f", outputHeight, interlaced ? 'i' : 'p', fps);
+	return text;
 }
 
 VideoSettings VideoSettings::current()
@@ -126,7 +148,7 @@ VideoSettings VideoSettings::current()
 	VideoSettings v;
 	obs_video_info ovi = {};
 	if (obs_get_video_info(&ovi))
-		v = {ovi.base_width, ovi.base_height, ovi.output_width, ovi.output_height, ovi.fps_num, ovi.fps_den};
+		v = {ovi.base_width, ovi.base_height, ovi.output_width, ovi.output_height, ovi.fps_num, ovi.fps_den, g_interlaced};
 	return v;
 }
 
@@ -135,9 +157,12 @@ bool ObsCore::applyVideo(const VideoSettings &video, std::string &error)
 	const VideoSettings before = VideoSettings::current();
 	if (video == before)
 		return true;
-	// 녹화가 끝났다고 알린 뒤에도 libobs가 인코더를 놓을 때까지 조금 걸린다
-	for (int i = 0; i < 100 && obs_video_active(); ++i)
+	// 녹화가 끝났다고 알린 뒤에도 libobs가 인코더를 놓을 때까지 걸린다 (4K에서 밀렸으면 몇 초)
+	const uint64_t began = os_gettime_ns();
+	while (obs_video_active() && os_gettime_ns() - began < 10000000000ULL)
 		os_sleep_ms(20);
+	if (const uint64_t ms = (os_gettime_ns() - began) / 1000000; ms > 100)
+		blog(LOG_INFO, "[display] 인코더가 끝나기를 %llu ms 기다림", (unsigned long long)ms);
 	const int result = resetVideo(video);
 	if (result == OBS_VIDEO_SUCCESS)
 		return true;

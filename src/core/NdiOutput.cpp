@@ -47,6 +47,8 @@ struct Sender {
 	NDIlib_send_instance_t instance = nullptr;
 	uint32_t width = 0, height = 0;
 	uint32_t fpsNum = 30, fpsDen = 1;
+	bool interlaced = false; // 두 장에서 한 줄씩 번갈아 한 프레임으로 (위 필드 먼저)
+	bool second = false;     // 다음에 받을 것이 아래 필드
 	// 비동기 전송은 다음 전송까지 버퍼가 살아 있어야 하므로 2개를 번갈아 쓴다
 	std::array<std::vector<uint8_t>, 2> video;
 	size_t videoIndex = 0;
@@ -92,6 +94,14 @@ bool outputStart(void *data)
 	s->height = voi->height;
 	s->fpsNum = voi->fps_num;
 	s->fpsDen = voi->fps_den;
+	s->interlaced = obs_data_get_bool(settings, "interlaced");
+	s->second = false;
+	if (s->interlaced) { // 한 프레임 = 필드 둘
+		if (s->fpsNum % 2 == 0)
+			s->fpsNum /= 2;
+		else
+			s->fpsDen *= 2;
+	}
 	s->sampleRate = audio_output_get_sample_rate(audio);
 	s->channels = audio_output_get_channels(audio);
 
@@ -126,7 +136,7 @@ bool outputStart(void *data)
 	const size_t frameBytes = size_t(s->width) * s->height * 3 / 2;
 	for (auto &b : s->video)
 		b.resize(frameBytes);
-	blog(LOG_INFO, "[ndi] 출력 시작: '%s' %ux%u %u/%u fps", name.c_str(), s->width, s->height, s->fpsNum, s->fpsDen);
+	blog(LOG_INFO, "[ndi] 출력 시작: '%s' %ux%u%s %u/%u fps", name.c_str(), s->width, s->height, s->interlaced ? "i" : "p", s->fpsNum, s->fpsDen);
 	return obs_output_begin_data_capture(s->output, 0);
 }
 
@@ -149,14 +159,21 @@ void outputRawVideo(void *data, video_data *frame)
 	if (!s->instance)
 		return;
 	auto &buf = s->video[s->videoIndex];
-	s->videoIndex ^= 1;
+	// 인터레이스: 첫 장에서 0, 2, 4…줄, 다음 장에서 1, 3, 5…줄을 같은 버퍼에 채우고 나서 보낸다
+	const uint32_t first = s->interlaced && s->second ? 1 : 0, step = s->interlaced ? 2 : 1;
 	const uint32_t stride = s->width;
 	uint8_t *dst = buf.data();
-	for (uint32_t y = 0; y < s->height; ++y)
+	for (uint32_t y = first; y < s->height; y += step)
 		std::memcpy(dst + size_t(y) * stride, frame->data[0] + size_t(y) * frame->linesize[0], stride);
 	uint8_t *uv = dst + size_t(stride) * s->height;
-	for (uint32_t y = 0; y < s->height / 2; ++y)
+	for (uint32_t y = first; y < s->height / 2; y += step)
 		std::memcpy(uv + size_t(y) * stride, frame->data[1] + size_t(y) * frame->linesize[1], stride);
+	if (s->interlaced) {
+		s->second = !s->second;
+		if (s->second)
+			return;
+	}
+	s->videoIndex ^= 1;
 
 	NDIlib_video_frame_v2_t v;
 	v.xres = int(s->width);
@@ -165,7 +182,7 @@ void outputRawVideo(void *data, video_data *frame)
 	v.frame_rate_N = int(s->fpsNum);
 	v.frame_rate_D = int(s->fpsDen);
 	v.picture_aspect_ratio = 0.0f; // 정사각 픽셀 (xres/yres)
-	v.frame_format_type = NDIlib_frame_format_type_progressive;
+	v.frame_format_type = s->interlaced ? NDIlib_frame_format_type_interleaved : NDIlib_frame_format_type_progressive;
 	v.timecode = NDIlib_send_timecode_synthesize;
 	v.p_data = dst;
 	v.line_stride_in_bytes = int(stride);

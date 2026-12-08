@@ -68,6 +68,9 @@ int main(int argc, char **argv)
 	int sampleRate = 0, channels = 0;
 	std::vector<double> flashes, beeps; // 보낸 시각(초)
 	bool bright = false;
+	bool interlaced = false;
+	double shift = 0; // 움직이는 막대: 홀수 줄에서의 자리 - 짝수 줄에서의 자리 (픽셀)
+	int shifts = 0;
 	int lastY = -99, lastU = -99, lastV = -99;
 	const auto began = std::chrono::steady_clock::now();
 	double quietSince = -1, lastAudioEnd = 0;
@@ -92,6 +95,19 @@ int main(int argc, char **argv)
 					sum += row[x];
 					++n;
 				}
+			}
+			interlaced = v.frame_format_type == NDIlib_frame_format_type_interleaved;
+			const auto bar = [&v](int y) { // 밝은 부분의 가운데 (없으면 -1)
+				const uint8_t *row = v.p_data + size_t(y) * v.line_stride_in_bytes;
+				double s = 0, w = 0;
+				for (int x = 0; x < v.xres; ++x)
+					if (row[x * 2 + 1] > 128)
+						s += x, w += 1;
+				return w > 0 ? s / w : -1.0;
+			};
+			if (const double a = bar(v.yres / 2 & ~1), b = bar((v.yres / 2 & ~1) + 1); a >= 0 && b >= 0 && std::fabs(b - a) < 100) {
+				shift += b - a;
+				++shifts;
 			}
 			// 가운데 점의 색이 크게 바뀔 때마다 알린다
 			const uint8_t *mid = v.p_data + size_t(v.yres / 2) * v.line_stride_in_bytes + size_t(v.xres / 4) * 4;
@@ -136,6 +152,7 @@ int main(int argc, char **argv)
 	(void)lastAudioEnd;
 	ndi->recv_destroy(recv);
 
+	std::printf("방식: %s, 홀수 줄이 짝수 줄보다 %.1f픽셀 앞섬 (움직이는 세로 막대일 때)\n", interlaced ? "인터레이스" : "프로그레시브", shifts ? shift / shifts : 0.0);
 	std::printf("영상: %dx%d, %.2f fps, 받은 프레임 %d개 (%d초)\n", xres, yres, fpsD ? double(fpsN) / fpsD : 0.0,
 		    videoFrames, seconds);
 	std::printf("소리: %d Hz, %d채널, 받은 샘플 %lld개 (%.2f초 분량)\n", sampleRate, channels, audioSamples,

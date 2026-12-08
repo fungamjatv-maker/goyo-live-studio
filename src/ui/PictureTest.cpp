@@ -1293,7 +1293,7 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 			truth("출력 크기: 녹화 끝", !studio.videoInUse());
 		};
 		const auto change = [&](uint32_t w, uint32_t h, uint32_t num, uint32_t den) {
-			VideoSettings v{w, h, w, h, num, den};
+			VideoSettings v{w, h, w, h, num, den, false};
 			std::string error;
 			const std::string file = QDir(folder).filePath(QStringLiteral("fmt.goyo")).toStdString();
 			const bool size = w != VideoSettings::current().baseWidth || h != VideoSettings::current().baseHeight;
@@ -1322,6 +1322,69 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 		film("d-720p50");
 		out.setRecordSettings(record);
 		change(first.baseWidth, first.baseHeight, first.fpsNum, first.fpsDen);
+		studio.clear();
+	}
+	// ---- 인터레이스 (D-087) ----
+	{
+		using core::VideoSettings;
+		studio.clear();
+		const VideoSettings first = VideoSettings::current();
+		std::string error;
+		const VideoSettings i{1920, 1080, 1920, 1080, 60000, 1001, true}, p{1920, 1080, 1920, 1080, 60000, 1001, false},
+			low{1920, 1080, 1920, 1080, 30000, 1001, false}, big{3840, 2160, 3840, 2160, 60000, 1001, true};
+		truth("인터레이스: 이름", i.label() == "1080i59.94" && p.label() == "1080p59.94" && VideoSettings().label() == "1080p30");
+		truth("인터레이스: 1080만", i.canInterlace() && !big.canInterlace() && !low.canInterlace());
+		truth("인터레이스: 켜기", core::ObsCore::applyVideo(i, error) && VideoSettings::current() == i);
+		OBSDataAutoRelease s = core::Input::defaultSettings(Input::Kind::Media);
+		// 움직이는 세로 막대 (bar/p5994.mp4, bar/i5994.mov). 없으면 NDI · 녹화는 건너뛴다
+		const QString bar = QDir(folder).filePath(QStringLiteral("../bar/"));
+		const auto media = [&](const char *name, const char *file, bool interlaced) {
+			obs_data_set_string(s, "local_file", (bar + QLatin1String(file)).toUtf8().constData());
+			obs_data_set_bool(s, "looping", true);
+			obs_data_set_bool(s, Input::kCameraInterlaced, interlaced);
+			return studio.createInput(Input::Kind::Media, name, s);
+		};
+		Input *moving = media("bar-p", "p5994.mp4", false), *fields = media("bar-i", "i5994.mov", true);
+		truth("인터레이스: 50 이상이면 필드마다 한 장", obs_source_get_deinterlace_mode(fields->content()) == OBS_DEINTERLACE_MODE_YADIF_2X &&
+								       obs_source_get_deinterlace_mode(moving->content()) == OBS_DEINTERLACE_MODE_DISABLE);
+		const bool clips = QFile::exists(bar + QLatin1String("p5994.mp4"));
+		core::ExternalOutputs &ext = studio.external();
+		const auto before = ext.settings();
+		if (clips && core::ExternalOutputs::ndiAvailable()) {
+			auto es = before;
+			es.ndiName = "GOYO-FIELD";
+			es.ndiFrom = {};
+			ext.setSettings(es);
+			studio.switcher().restore(moving, nullptr);
+			truth("인터레이스: NDI 시작", ext.startNdi(error));
+			wait(9000);
+			ext.stopNdi();
+			ext.setSettings(before);
+		}
+		core::Outputs &out = studio.outputs();
+		const auto record = out.recordSettings();
+		const auto film = [&](const char *name) {
+			auto rs = record;
+			rs.folder = QDir(folder).filePath(QStringLiteral("fmt")).toStdString();
+			rs.name = name;
+			out.setRecordSettings(rs);
+			studio.switcher().restore(fields, nullptr);
+			wait(1000);
+			truth("인터레이스: 녹화", out.startRecording(error));
+			wait(3000);
+			out.stopRecording();
+			for (int n = 0; n < 100 && studio.videoInUse(); ++n)
+				wait(50);
+		};
+		if (clips)
+			film("e-fields-5994");
+		truth("인터레이스: 29.97로", core::ObsCore::applyVideo(low, error) && !VideoSettings::current().interlaced);
+		fields->applyDeinterlace();
+		truth("인터레이스: 낮으면 한 장으로", obs_source_get_deinterlace_mode(fields->content()) == OBS_DEINTERLACE_MODE_YADIF);
+		if (clips)
+			film("f-fields-2997");
+		out.setRecordSettings(record);
+		truth("인터레이스: 되돌리기", core::ObsCore::applyVideo(first, error));
 		studio.clear();
 	}
 	blog(LOG_INFO, "[test] 화면 시험 끝: 실패 %d", failed);
