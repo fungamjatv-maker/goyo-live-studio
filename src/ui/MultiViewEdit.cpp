@@ -148,6 +148,7 @@ MultiViewDialog::MultiViewDialog(core::Studio &studio, const mv::Settings &setti
 			names << QString(QLatin1Char(core::AudioMixer::busLetter(bus)));
 		return names;
 	}());
+	mix_ = combo("Preview/Output Mix", {});
 	inputsOnly_ = new QCheckBox(QStringLiteral("Show Inputs Only"), head);
 	g->addWidget(inputsOnly_, g->rowCount(), 1, 1, 2);
 	click_ = new QCheckBox(QStringLiteral("Enable Click to select Input"), head);
@@ -158,6 +159,7 @@ MultiViewDialog::MultiViewDialog(core::Studio &studio, const mv::Settings &setti
 	title_->setEnabled(!legacy);
 	headings_->setEnabled(!legacy && !single);
 	meters_->setEnabled(!legacy && !single);
+	mix_->setEnabled(!single);
 	inputsOnly_->setEnabled(!single);
 
 	auto *body = new QWidget(this);
@@ -217,6 +219,7 @@ void MultiViewDialog::load(const mv::Settings &s)
 	title_->setCurrentIndex(s.titleTop ? 0 : 1);
 	headings_->setCurrentIndex(s.inputTitles ? 1 : 0);
 	meters_->setCurrentIndex(s.meterBus);
+	fillMixes(s.mix);
 	inputsOnly_->setChecked(s.inputsOnly);
 	click_->setChecked(s.clickSelect);
 	for (int i = 0; i < mv::kMaxSlots; ++i) {
@@ -226,6 +229,20 @@ void MultiViewDialog::load(const mv::Settings &s)
 		fillInputs(r, slot.number);
 	}
 	showRows();
+}
+
+// 본 출력과 지금 있는 Mix 입력. 고른 Mix가 지워졌으면 그 번호를 남겨 둔다
+void MultiViewDialog::fillMixes(int number)
+{
+	mix_->clear();
+	mix_->addItem(QStringLiteral("1 Output"), 1);
+	for (const auto &in : studio_.inputs())
+		if (in->mixer())
+			mix_->addItem(QStringLiteral("%1 %2").arg(studio_.mixNumber(in.get())).arg(QString::fromStdString(in->name())),
+				      studio_.mixNumber(in.get()));
+	if (mix_->findData(number) < 0)
+		mix_->addItem(QStringLiteral("%1 (not found)").arg(number), number);
+	mix_->setCurrentIndex(mix_->findData(number));
 }
 
 // 번호와 지금 그 자리에 있는 입력 이름. 아직 없는 번호도 고를 수 있다
@@ -261,6 +278,7 @@ mv::Settings MultiViewDialog::settings() const
 	s.titleTop = title_->currentIndex() == 0;
 	s.inputTitles = headings_->currentIndex() == 1;
 	s.meterBus = meters_->currentIndex();
+	s.mix = mix_->currentData().toInt();
 	s.inputsOnly = inputsOnly_->isChecked();
 	s.clickSelect = click_->isChecked();
 	for (int i = 0; i < mv::kMaxSlots; ++i) {

@@ -52,12 +52,14 @@ private:
 	void load(const core::multiview::Settings &settings);
 	void fillInputs(Row &row, int number);
 	void showRows();
+	void fillMixes(int number);
 
 	core::Studio &studio_;
 	core::multiview::Settings base_;
 	QComboBox *title_;
 	QComboBox *headings_;
 	QComboBox *meters_;
+	QComboBox *mix_;
 	QCheckBox *inputsOnly_;
 	QCheckBox *click_;
 	std::array<Row, core::multiview::kMaxSlots> rows_{};

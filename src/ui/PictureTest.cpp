@@ -1134,6 +1134,119 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 		wait(200);
 		studio.clear();
 	}
+	// ---- Mix를 NDI · DeckLink · MultiView로 (D-085) ----
+	{
+		using Effect = core::Switcher::Effect;
+		using From = core::ExternalOutputs::From;
+		studio.clear();
+		const QColor red(200, 40, 40), green(40, 170, 60), blue(40, 60, 200);
+		const auto solid = [&](const char *name, const QColor &c) {
+			QImage im(1920, 1080, QImage::Format_ARGB32);
+			im.fill(c);
+			return image(name, im);
+		};
+		Input *a = solid("out-red", red), *b = solid("out-green", green), *c = solid("out-blue", blue);
+		Input *m = studio.createInput(Input::Kind::Mix, "Mix2");
+		studio.switcher().restore(c, a);
+		m->mixer()->restore(a, b);
+		core::ExternalOutputs &ext = studio.external();
+		const auto before = ext.settings();
+		const auto use = [&](const From &from) {
+			auto es = ext.settings();
+			es.deckLinkFrom = es.ndiFrom = from;
+			ext.setSettings(es);
+		};
+		use({true, m});
+		// MultiView
+		core::multiview::Settings ms;
+		ms.mix = 2;
+		ms.clickSelect = true;
+		studio.setMultiView(0, ms);
+		wait(700);
+		const core::MultiView::Buses buses{};
+		const uint32_t orange = 0xff8c00, dark = 0x006400;
+		{
+			core::MultiView view(studio, 0);
+			const auto grab = [&]() {
+				view.update(buses, orange, dark);
+				view.grab(1280, 720);
+				view.update(buses, orange, dark);
+				return view.grab(1280, 720);
+			};
+			QImage im = grab();
+			im.save(QDir(folder).filePath(QStringLiteral("out-multiview-mix.png")));
+			check("MultiView Mix: 프리뷰 칸", im.pixelColor(320, 200), green);
+			check("MultiView Mix: 출력 칸", im.pixelColor(960, 200), red);
+			m->mixer()->cut();
+			wait(100);
+			im = grab();
+			check("MultiView Mix: Cut 뒤 프리뷰", im.pixelColor(320, 200), red);
+			check("MultiView Mix: Cut 뒤 출력", im.pixelColor(960, 200), green);
+			ms.mix = 1;
+			studio.setMultiView(0, ms);
+			check("MultiView Mix: 1은 본 출력", grab().pixelColor(960, 200), blue);
+			ms.mix = 9;
+			studio.setMultiView(0, ms);
+			im = grab();
+			check("MultiView Mix: 없는 Mix는 빈 칸", im.pixelColor(960, 200), Qt::black);
+			check("MultiView Mix: 없는 Mix의 프리뷰도 빈 칸", im.pixelColor(320, 200), Qt::black);
+			truth("MultiView Mix: 설정 창에 없는 Mix", MultiViewDialog(studio, ms).settings() == ms);
+			ms.mix = 2;
+			studio.setMultiView(0, ms);
+			truth("MultiView Mix: 설정 창", MultiViewDialog(studio, ms).settings() == ms);
+		}
+		{
+			ProjectorWindow window(studio, ProjectorWindow::Kind::MultiView, nullptr);
+			window.setAttribute(Qt::WA_DeleteOnClose, false);
+			window.multiView()->update(buses, orange, dark);
+			wait(200);
+			const auto press = [&](double x, double y) {
+				const QPointF at(window.width() * x, window.height() * y);
+				QMouseEvent e(QEvent::MouseButtonPress, at, window.mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+				QApplication::sendEvent(&window, &e);
+			};
+			press(0.6, 0.65); // 셋째 입력
+			truth("MultiView Mix: 누르면 그 Mix의 프리뷰로", m->mixer()->preview() == c && studio.switcher().preview() == a);
+			press(0.9, 0.65); // 넷째 = 그 Mix 자신
+			truth("MultiView Mix: 자기 자신은 거절", m->mixer()->preview() == c && studio.switcher().preview() == a);
+			window.close();
+		}
+		// 저장
+		const std::string file = QDir(folder).filePath(QStringLiteral("mix-out.goyo")).toStdString();
+		std::string error;
+		truth("Mix 내보내기: 저장", studio.saveProject(file, error) && studio.loadProject(file, error));
+		const auto at = [&](int i) { return studio.inputs()[size_t(i)].get(); };
+		a = at(0), b = at(1), c = at(2), m = at(3);
+		truth("Mix 내보내기: 다시 열면 그대로", ext.settings().ndiFrom == From{true, m} && ext.settings().deckLinkFrom == From{true, m} &&
+							       studio.multiView(0).mix == 2);
+		// NDI로 실제로 보낸다. 받는 쪽 색은 build/ndi-check GOYO-TEST 로 본다: 초록 → 빨강 → 파랑(본 출력) → 빨강 → 검정
+		if (core::ExternalOutputs::ndiAvailable()) {
+			auto es = ext.settings();
+			es.ndiName = "GOYO-TEST";
+			ext.setSettings(es);
+			truth("Mix 내보내기: NDI 시작", ext.startNdi(error));
+			wait(5000);
+			m->mixer()->sendToProgram(a, Effect::Cut);
+			wait(1500);
+			use({});
+			truth("Mix 내보내기: 본 출력으로 바꿔도 계속", ext.ndiActive());
+			wait(3000);
+			use({true, m});
+			truth("Mix 내보내기: 다시 Mix로", ext.ndiActive());
+			wait(3000);
+		}
+		studio.removeInput(m);
+		truth("Mix 내보내기: 지운 Mix는 본 출력이 되지 않음", ext.settings().ndiFrom == From{true, nullptr} && ext.settings().deckLinkFrom == From{true, nullptr});
+		if (ext.ndiActive()) {
+			wait(1500);
+			ext.stopNdi();
+		}
+		truth("Mix 내보내기: 지운 것도 저장", studio.saveProject(file, error) && studio.loadProject(file, error) &&
+							    ext.settings().ndiFrom == From{true, nullptr});
+		ext.setSettings(before);
+		studio.setMultiView(0, {});
+		studio.clear();
+	}
 	blog(LOG_INFO, "[test] 화면 시험 끝: 실패 %d", failed);
 	QApplication::exit(failed ? 1 : 0);
 }

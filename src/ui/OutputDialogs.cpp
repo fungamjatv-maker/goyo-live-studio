@@ -513,6 +513,31 @@ void IsoDialog::reject()
 }
 
 // ---- 외부 출력 설정 ----
+namespace {
+
+// DeckLink · NDI의 화면: 본 출력 또는 입력 하나 (0 = 본 출력, 1 = 지워진 입력, 그 밖에는 입력)
+QComboBox *fromCombo(const core::Studio &studio, const core::ExternalOutputs::From &from, QWidget *parent)
+{
+	auto *c = new QComboBox(parent);
+	c->addItem(QStringLiteral("Output"), quintptr(0));
+	for (const auto &in : studio.inputs())
+		if (in->hasVideo())
+			c->addItem(QStringLiteral("%1 %2").arg(in->number()).arg(QString::fromStdString(in->name())), quintptr(in.get()));
+	if (from.onInput && !from.input)
+		c->addItem(QStringLiteral("Input not found"), quintptr(1));
+	c->setMaxVisibleItems(20);
+	c->setCurrentIndex(std::max(0, c->findData(from.onInput ? (from.input ? quintptr(from.input) : quintptr(1)) : quintptr(0))));
+	return c;
+}
+
+core::ExternalOutputs::From fromOf(const QComboBox *c)
+{
+	const quintptr v = c->currentData().value<quintptr>();
+	return {v != 0, v > 1 ? reinterpret_cast<core::Input *>(v) : nullptr};
+}
+
+} // namespace
+
 ExternalOutputDialog::ExternalOutputDialog(core::Studio &studio, QWidget *parent)
 	: QDialog(parent), external_(studio.external())
 {
@@ -524,7 +549,7 @@ ExternalOutputDialog::ExternalOutputDialog(core::Studio &studio, QWidget *parent
 	root->setContentsMargins(16, 14, 16, 12);
 	root->setSpacing(10);
 	root->addWidget(helpLabel(QStringLiteral("The External button turns on the outputs enabled below. "
-						 "DeckLink and NDI show the Output including overlays."),
+						 "Select an input such as a Mix as the source to send a different picture from the Output. The audio is always Master."),
 				  this));
 
 	// 전체화면 출력
@@ -580,6 +605,8 @@ ExternalOutputDialog::ExternalOutputDialog(core::Studio &studio, QWidget *parent
 	deckLink_ = new QCheckBox(QStringLiteral("Enabled"), dlBox);
 	deckLink_->setChecked(s.deckLinkEnabled);
 	dlForm->addRow(deckLink_);
+	deckLinkSource_ = fromCombo(studio, s.deckLinkFrom, dlBox);
+	dlForm->addRow(QStringLiteral("Source"), deckLinkSource_);
 	device_ = new QComboBox(dlBox);
 	mode_ = new QComboBox(dlBox);
 	keyer_ = new QComboBox(dlBox);
@@ -623,6 +650,8 @@ ExternalOutputDialog::ExternalOutputDialog(core::Studio &studio, QWidget *parent
 	ndi_ = new QCheckBox(QStringLiteral("Enabled"), ndiBox);
 	ndi_->setChecked(s.ndiEnabled);
 	ndiForm->addRow(ndi_);
+	ndiSource_ = fromCombo(studio, s.ndiFrom, ndiBox);
+	ndiForm->addRow(QStringLiteral("Source"), ndiSource_);
 	ndiName_ = new QLineEdit(QString::fromStdString(s.ndiName), ndiBox);
 	ndiName_->setPlaceholderText(QStringLiteral("GOYO LIVE STUDIO"));
 	ndiForm->addRow(QStringLiteral("Name"), ndiName_);
@@ -683,6 +712,7 @@ void ExternalOutputDialog::accept()
 	s.screenName = screen_->currentData().toString().toStdString();
 	if (!external_.deckLinkActive()) {
 		s.deckLinkEnabled = deckLink_->isChecked();
+		s.deckLinkFrom = fromOf(deckLinkSource_);
 		if (device_->count() > 0) {
 			s.deviceHash = device_->currentData().toString().toStdString();
 			auto it = std::find_if(devices_.begin(), devices_.end(),
@@ -700,6 +730,7 @@ void ExternalOutputDialog::accept()
 	}
 	if (!external_.ndiActive()) {
 		s.ndiEnabled = ndi_->isChecked();
+		s.ndiFrom = fromOf(ndiSource_);
 		const QString name = ndiName_->text().trimmed();
 		s.ndiName = (name.isEmpty() ? ndiName_->placeholderText() : name).toStdString();
 	}

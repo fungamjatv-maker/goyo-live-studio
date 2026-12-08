@@ -38,6 +38,13 @@ public:
 				return s;
 		return Source::Output;
 	}
+	// DeckLink · NDI로 내보낼 화면 (D-085). onInput이 꺼져 있으면 본 출력.
+	// 켜졌는데 입력이 없으면 지워진 입력: 본 출력으로 바꾸지 않고 검은 화면을 보낸다
+	struct From {
+		bool onInput = false;
+		core::Input *input = nullptr;
+		bool operator==(const From &) const = default;
+	};
 	struct Settings {
 		// 전체화면 출력
 		Source fullscreenSource = Source::Output;
@@ -46,12 +53,14 @@ public:
 		std::string screenName; // QScreen::name(). 비면 주 화면이 아닌 첫 화면
 		// DeckLink
 		bool deckLinkEnabled = false;
+		From deckLinkFrom;
 		std::string deviceHash, deviceName;
 		int64_t modeId = -1;
 		std::string modeName;
 		int keyer = 0; // 0 끔, 1 외부, 2 내부 (decklink 플러그인 값)
 		// NDI
 		bool ndiEnabled = false;
+		From ndiFrom;
 		std::string ndiName = "GOYO LIVE STUDIO"; // 받는 쪽에는 "컴퓨터 이름 (ndiName)"으로 보임
 	};
 
@@ -71,7 +80,9 @@ public:
 	ExternalOutputs &operator=(const ExternalOutputs &) = delete;
 
 	const Settings &settings() const { return settings_; }
+	// 내보내는 중이면 화면(From)은 바로 바뀐다. 나머지는 다시 시작할 때
 	void setSettings(const Settings &settings);
+	void forgetInput(const core::Input *input); // 지워지기 직전. nullptr = 모두
 
 	// DeckLink 플러그인이 로드됐는지 (드라이버 설치 여부)
 	static bool deckLinkAvailable();

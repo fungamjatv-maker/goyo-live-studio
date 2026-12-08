@@ -97,6 +97,8 @@ public:
 	int mixCount() const;
 	// vMix 번호: 본 출력이 1, 첫 Mix 입력이 2. Mix가 아니면 0
 	int mixNumber(const Input *mix) const;
+	// 1 = 본 출력(mix는 nullptr). 없는 번호면 nullptr
+	Switcher *mixByNumber(int number, Input **mix = nullptr) const;
 	void setMixTransition(Input *mix, const Switcher::Slot &slot);
 	void setMixOutputOnly(Input *mix, bool on);
 	// 오버레이 채널 설정은 본 출력과 같은 것을 쓴다

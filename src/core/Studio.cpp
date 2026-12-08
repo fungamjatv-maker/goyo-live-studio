@@ -127,6 +127,21 @@ int Studio::mixNumber(const Input *mix) const
 	return 0;
 }
 
+Switcher *Studio::mixByNumber(int number, Input **mix) const
+{
+	if (mix)
+		*mix = nullptr;
+	if (number <= 1)
+		return switcher_.get();
+	for (const auto &in : inputs_)
+		if (in->mixer() && mixNumber(in.get()) == number) {
+			if (mix)
+				*mix = in.get();
+			return in->mixer();
+		}
+	return nullptr;
+}
+
 void Studio::setMixTransition(Input *mix, const Switcher::Slot &slot)
 {
 	if (!mix || !mix->mixer())
@@ -184,10 +199,7 @@ void Studio::removeInput(Input *input)
 	for (int i = 0; i < transitions::kStingerCount; ++i)
 		if (stingerInputs_[size_t(i)] == input)
 			setStinger(i, nullptr, 0);
-	if (ExternalOutputs::Settings es = external_->settings(); es.fullscreenInput == input) {
-		es.fullscreenInput = nullptr;
-		external_->setSettings(es);
-	}
+	external_->forgetInput(input);
 	overlays_->forgetInput(input);
 	switcher_->forgetInput(input);
 	audio_->forgetInput(input);
@@ -292,9 +304,7 @@ void Studio::clear()
 	triggers_->clear();
 	countdown_.clear();
 	switcher_->restore(nullptr, nullptr);
-	ExternalOutputs::Settings es = external_->settings();
-	es.fullscreenInput = nullptr;
-	external_->setSettings(es);
+	external_->forgetInput(nullptr);
 	for (const auto &in : inputs_)
 		audio_->forgetInput(in.get());
 	audio_->setMasterVolume(1.0f);
@@ -964,6 +974,13 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	obs_data_set_string(external, "ndi_name", es.ndiName.c_str());
 	obs_data_set_string(external, "fullscreen_source", ExternalOutputs::sourceKey(es.fullscreenSource));
 	obs_data_set_int(external, "fullscreen_input", numberOf(es.fullscreenInput));
+	// 없음 = 본 출력, 입력 번호, -1 = 지워진 입력
+	const auto saveFrom = [&](const char *key, const ExternalOutputs::From &from) {
+		if (from.onInput)
+			obs_data_set_int(external, key, from.input ? from.input->number() : -1);
+	};
+	saveFrom("decklink_input", es.deckLinkFrom);
+	saveFrom("ndi_input", es.ndiFrom);
 	obs_data_set_obj(root, "external", external);
 
 	OBSDataArrayAutoRelease multiViews = obs_data_array_create();
@@ -1298,6 +1315,12 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		es.ndiName = obs_data_get_string(external, "ndi_name");
 		es.fullscreenSource = ExternalOutputs::sourceFromKey(obs_data_get_string(external, "fullscreen_source"));
 		es.fullscreenInput = inputByNumber(int(obs_data_get_int(external, "fullscreen_input")));
+		const auto loadFrom = [&](const char *key) {
+			const int number = int(obs_data_get_int(external, key));
+			return ExternalOutputs::From{number != 0, inputByNumber(number)};
+		};
+		es.deckLinkFrom = loadFrom("decklink_input");
+		es.ndiFrom = loadFrom("ndi_input");
 		external_->setSettings(es);
 	}
 	// 없으면(예전 프로젝트) 기본 배치

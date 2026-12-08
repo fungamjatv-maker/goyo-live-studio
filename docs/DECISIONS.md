@@ -1061,9 +1061,9 @@
 - 단축키·매크로·트리거의 Preview Input, Active Input, Cut, Transition, Overlay에 Mix 값을 더했다. 가리키던 Mix를 지우면 본 출력으로 바뀌지 않고 실패로 끝난다.
   Mix의 오버레이는 이 방법으로만 올리고, 채널 설정(PiP·효과·시간)은 본 출력과 같은 것을 쓴다. Stinger도 쓸 수 있다.
 - 내보내기: Fullscreen·External 메뉴에 Mix마다 항목, 외부 출력 설정의 Source에서 입력 하나를 고를 수 있다. 송출 품질의 Source는 전부터 입력을 고를 수 있다.
-  DeckLink·NDI는 계속 Output만 내보낸다.
+  DeckLink·NDI는 계속 Output만 내보낸다. (D-085에서 바뀜)
 - 서로 물리는 입력(Mix 2 안의 Mix 3 안의 Mix 2)은 vMix처럼 한 프레임 늦춰 보여 주지 않고 거절한다.
-- MultiView의 Preview/Output 칸을 다른 Mix로 바꾸는 항목은 만들지 않았다.
+- MultiView의 Preview/Output 칸을 다른 Mix로 바꾸는 항목은 만들지 않았다. (D-085에서 만듦)
 - 확인: `--picture-test`에 색·모든 효과·오버레이·Stinger·물림·소리·저장·입력 지우기·타일 단추 시험.
 
 ## D-084 방송 · 녹화 중에는 컴퓨터가 잠들지 않게 (2026-12-08)
@@ -1072,3 +1072,13 @@
 - OBS는 시작·정지마다 수를 세지만 우리는 `Studio::tick()`(50 ms)이 출력 상태를 보고 켜고 끈다. 오류로 끝난 출력 때문에 계속 깨어 있는 일이 없다.
 - 설정 항목은 두지 않았다. 노트북 뚜껑을 닫거나 직접 잠자기를 누르는 것은 막지 못한다.
 - 확인: `--record-for`, `--iso-for`, `--external-test` 중 `pmset -g assertions`에 NoDisplaySleepAssertion이 생기고 끝나면 사라진다. 출력이 없으면 생기지 않는다. 송출은 따로 재지 않았다.
+
+## D-085 Mix를 NDI · DeckLink로 내보내기, MultiView에서 크게 보기 (2026-12-08)
+- 외부 출력 설정의 DeckLink·NDI에 Source를 더했다. Output(기본) 또는 영상이 있는 입력 하나. 내보내는 중에는 다른 항목처럼 바꿀 수 없다.
+- NDI는 개별 녹화처럼 입력 하나짜리 `obs_view`의 영상을 보낸다. DeckLink는 OBS decklink-ui의 프리뷰 출력처럼 입력을 따로 그려 보낸다.
+- 소리는 고른 화면과 상관없이 Master다 (Mix에는 소리가 없다).
+- 고른 입력을 지우면 Output으로 바뀌지 않고 검은 화면을 보낸다. 설정에는 "Input not found"로 남고 저장된다.
+- MultiView의 Customise Layout에 Preview/Output Mix를 더했다 (1 Output, 2부터 Mix 입력). 큰 칸의 화면·이름, 작은 칸의 색, 눌러서 고르기가 그 Mix를 따른다.
+  Mix 번호로 저장하며, 없는 번호면 큰 칸을 비운다. 눌러도 서로 물리는 입력은 고르지 않는다.
+- 확인: `--picture-test`에 색·저장·지우기·누르기 시험. NDI는 `build/ndi-check GOYO-TEST`로 받아 Mix → Cut → Output → Mix → 지움의 색을 확인했다.
+  DeckLink는 장비가 없어 실제 신호를 확인하지 못했다.

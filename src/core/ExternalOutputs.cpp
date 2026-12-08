@@ -3,6 +3,7 @@
 // (output_start / output_stop / decklink_ui_render / decklink_ui_tick)의 프로그램 출력 경로와 같다.
 #include "core/ExternalOutputs.h"
 #include "core/BusAudio.h"
+#include "core/Input.h"
 #include "core/NdiOutput.h"
 
 #include <obs.hpp>
@@ -12,6 +13,7 @@
 
 #include <array>
 #include <cstring>
+#include <mutex>
 
 namespace goyo::core {
 
@@ -39,6 +41,11 @@ const char *keyerText(int value)
 	}
 }
 
+obs_source_t *sourceOf(const ExternalOutputs::From &from)
+{
+	return from.onInput && from.input ? from.input->source() : nullptr;
+}
+
 } // namespace
 
 // ---- DeckLink 출력 하나 (decklink-ui-main.cpp 의 decklink_ui_output 과 같은 구성) ----
@@ -49,6 +56,10 @@ struct ExternalOutputs::DeckLink {
 
 	video_t *videoQueue = nullptr;
 	gs_texrender_t *texrender = nullptr;
+	gs_texrender_t *inputRender = nullptr; // 본 출력 대신 입력 하나를 내보낼 때 (texrender_premultiplied)
+	std::mutex fromMutex;
+	bool onInput = false; // fromMutex
+	OBSSource source;     // fromMutex
 	std::array<gs_stagesurf_t *, kStageCount> stages{};
 	std::array<bool, kStageCount> written{};
 	size_t stageIndex = 0;
@@ -57,6 +68,15 @@ struct ExternalOutputs::DeckLink {
 	bool running = false;
 
 	~DeckLink() { stop(); }
+
+	void setFrom(const From &from)
+	{
+		OBSSource next = sourceOf(from), old;
+		std::lock_guard lock(fromMutex);
+		old = source; // 잠금을 푼 뒤에 놓는다
+		onInput = from.onInput;
+		source = next;
+	}
 
 	bool start(obs_data_t *settings, std::string &error)
 	{
@@ -82,6 +102,7 @@ struct ExternalOutputs::DeckLink {
 
 		obs_enter_graphics();
 		texrender = gs_texrender_create(GS_BGRA, GS_ZS_NONE);
+		inputRender = gs_texrender_create(GS_BGRA, GS_ZS_NONE);
 		for (auto &s : stages)
 			s = gs_stagesurface_create(width, height, GS_BGRA);
 		obs_leave_graphics();
@@ -133,6 +154,8 @@ struct ExternalOutputs::DeckLink {
 		}
 		gs_texrender_destroy(texrender);
 		texrender = nullptr;
+		gs_texrender_destroy(inputRender);
+		inputRender = nullptr;
 		obs_leave_graphics();
 		if (videoQueue) {
 			video_output_close(videoQueue);
@@ -148,6 +171,26 @@ struct ExternalOutputs::DeckLink {
 		auto *self = static_cast<DeckLink *>(p);
 		if (self->texrender)
 			gs_texrender_reset(self->texrender);
+		if (self->inputRender)
+			gs_texrender_reset(self->inputRender);
+	}
+
+	// 입력 하나를 캔버스 크기로 (decklink-ui-main.cpp의 프리뷰 출력과 같다). 입력이 없으면 검은 화면
+	gs_texture_t *drawInput(obs_source_t *input)
+	{
+		if (!gs_texrender_begin(inputRender, ovi.base_width, ovi.base_height))
+			return nullptr;
+		vec4 background;
+		vec4_zero(&background);
+		gs_clear(GS_CLEAR_COLOR, &background, 0.0f, 0);
+		gs_ortho(0.0f, float(ovi.base_width), 0.0f, float(ovi.base_height), -100.0f, 100.0f);
+		gs_blend_state_push();
+		gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
+		if (input)
+			obs_source_video_render(input);
+		gs_blend_state_pop();
+		gs_texrender_end(inputRender);
+		return gs_texrender_get_texture(inputRender);
 	}
 
 	// 그래픽 스레드: 메인 텍스처(프로그램 화면)를 모드 크기로 그려 스테이지 표면으로 읽는다
@@ -156,7 +199,14 @@ struct ExternalOutputs::DeckLink {
 		auto *self = static_cast<DeckLink *>(p);
 		if (!self->running)
 			return;
-		gs_texture_t *tex = obs_get_main_texture();
+		OBSSource input;
+		bool fromInput;
+		{
+			std::lock_guard lock(self->fromMutex);
+			input = self->source;
+			fromInput = self->onInput;
+		}
+		gs_texture_t *tex = fromInput ? self->drawInput(input) : obs_get_main_texture();
 		if (!tex)
 			return;
 
@@ -234,16 +284,42 @@ struct ExternalOutputs::Ndi {
 	ExternalOutputs *owner = nullptr;
 	OBSOutputAutoRelease output;
 	OBSSignal sigStop;
+	obs_view_t *view = nullptr; // 본 출력 대신 입력 하나를 내보낼 때
 
 	~Ndi()
 	{
 		sigStop.Disconnect();
 		if (output)
 			obs_output_stop(output);
+		// 개별 녹화와 같은 순서: 출력을 놓은 뒤 뷰를 뺀다 (영상 믹스는 그래픽 스레드가 나중에 해제)
+		output = nullptr;
+		if (view) {
+			obs_view_remove(view);
+			obs_view_set_source(view, 0, nullptr);
+			obs_view_destroy(view);
+		}
 	}
 
-	bool start(const std::string &name, std::string &error)
+	bool onInput() const { return view != nullptr; }
+	void setSource(obs_source_t *source)
 	{
+		if (view)
+			obs_view_set_source(view, 0, source);
+	}
+
+	bool start(const std::string &name, const From &from, std::string &error)
+	{
+		video_t *video = obs_get_video();
+		if (from.onInput) {
+			obs_video_info ovi;
+			view = obs_view_create();
+			setSource(sourceOf(from));
+			video = obs_get_video_info(&ovi) ? obs_view_add2(view, &ovi) : nullptr;
+			if (!video) {
+				error = "Unable to create the NDI picture";
+				return false;
+			}
+		}
 		OBSDataAutoRelease settings = obs_data_create();
 		obs_data_set_string(settings, "ndi_name", name.c_str());
 		output = obs_output_create(ndi::kOutputId, "goyo_ndi", settings, nullptr);
@@ -251,7 +327,7 @@ struct ExternalOutputs::Ndi {
 			error = "Unable to create the NDI output";
 			return false;
 		}
-		obs_output_set_media(output, obs_get_video(), BusAudio::audio());
+		obs_output_set_media(output, video, BusAudio::audio());
 		sigStop.Connect(obs_output_get_signal_handler(output), "stop", &Ndi::onStop, this);
 		if (!obs_output_start(output)) {
 			const char *last = obs_output_get_last_error(output);
@@ -302,7 +378,7 @@ bool ExternalOutputs::startNdi(std::string &error)
 	const std::string name = settings_.ndiName.empty() ? std::string("GOYO LIVE STUDIO") : settings_.ndiName;
 	auto n = std::make_unique<Ndi>();
 	n->owner = this;
-	if (!n->start(name, error)) {
+	if (!n->start(name, settings_.ndiFrom, error)) {
 		ndiError_ = error;
 		blog(LOG_WARNING, "[external] NDI 시작 실패: %s", error.c_str());
 		notify();
@@ -336,7 +412,27 @@ ExternalOutputs::~ExternalOutputs()
 void ExternalOutputs::setSettings(const Settings &settings)
 {
 	settings_ = settings;
+	if (deckLink_)
+		deckLink_->setFrom(settings_.deckLinkFrom);
+	if (ndi_ && ndi_->onInput() == settings_.ndiFrom.onInput) {
+		ndi_->setSource(sourceOf(settings_.ndiFrom));
+	} else if (ndi_) {
+		// 본 출력 ↔ 입력은 영상 줄기가 달라 다시 연결한다 (다른 프로젝트를 열 때)
+		std::string error;
+		stopNdi();
+		startNdi(error);
+	}
 	notify();
+}
+
+void ExternalOutputs::forgetInput(const core::Input *input)
+{
+	Settings s = settings_;
+	for (core::Input **p : {&s.fullscreenInput, &s.deckLinkFrom.input, &s.ndiFrom.input})
+		if (!input || *p == input)
+			*p = nullptr;
+	if (s.fullscreenInput != settings_.fullscreenInput || !(s.deckLinkFrom == settings_.deckLinkFrom) || !(s.ndiFrom == settings_.ndiFrom))
+		setSettings(s);
 }
 
 bool ExternalOutputs::deckLinkAvailable()
@@ -404,6 +500,7 @@ bool ExternalOutputs::startDeckLink(std::string &error)
 
 	auto dl = std::make_unique<DeckLink>();
 	dl->owner = this;
+	dl->setFrom(settings_.deckLinkFrom);
 	if (!dl->start(settings, error)) {
 		deckLinkError_ = error;
 		blog(LOG_WARNING, "[external] DeckLink 시작 실패: %s", error.c_str());

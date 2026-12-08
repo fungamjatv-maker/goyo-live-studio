@@ -74,6 +74,8 @@ private:
 	std::vector<core::ExternalOutputs::DeckLinkDevice> devices_;
 	QCheckBox *fullscreen_ = nullptr;
 	QComboBox *source_ = nullptr;
+	QComboBox *deckLinkSource_ = nullptr;
+	QComboBox *ndiSource_ = nullptr;
 	MultiViewEdit *multiView_ = nullptr;
 	QComboBox *screen_ = nullptr;
 	QCheckBox *deckLink_ = nullptr;

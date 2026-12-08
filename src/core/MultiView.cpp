@@ -36,6 +36,7 @@ OBSDataAutoRelease Settings::save() const
 	obs_data_set_bool(d, "title_top", titleTop);
 	obs_data_set_bool(d, "input_titles", inputTitles);
 	obs_data_set_int(d, "meter_bus", meterBus);
+	obs_data_set_int(d, "mix", mix);
 	obs_data_set_bool(d, "inputs_only", inputsOnly);
 	obs_data_set_bool(d, "click_select", clickSelect);
 	OBSDataArrayAutoRelease list = obs_data_array_create();
@@ -61,6 +62,7 @@ Settings Settings::load(obs_data_t *d)
 	s.titleTop = obs_data_get_bool(d, "title_top");
 	s.inputTitles = obs_data_get_bool(d, "input_titles");
 	s.meterBus = std::clamp(int(obs_data_get_int(d, "meter_bus")), 0, AudioMixer::kBusCount - 1);
+	s.mix = std::clamp(int(obs_data_get_int(d, "mix")), 1, Input::kMaxMixes + 1);
 	s.inputsOnly = obs_data_get_bool(d, "inputs_only");
 	s.clickSelect = obs_data_get_bool(d, "click_select");
 	OBSDataArrayAutoRelease list = obs_data_get_array(d, "slots");
@@ -267,7 +269,10 @@ void MultiView::update(const Buses &buses, uint32_t previewColour, uint32_t outp
 		height = height_;
 	}
 	channels_.resize(cells.size());
-	Input *preview = studio_.switcher().preview(), *program = studio_.switcher().program();
+	// 큰 칸과 작은 칸의 색은 고른 Mix를 따른다. 지워진 Mix면 비운다
+	Input *mix = nullptr;
+	const Switcher *sw = studio_.mixByNumber(s.mix, &mix);
+	Input *preview = sw ? sw->preview() : nullptr, *program = sw ? sw->program() : nullptr;
 	const bool legacy = s.layout == Layout::Legacy;
 	auto frame = std::make_shared<Frame>();
 
@@ -278,20 +283,23 @@ void MultiView::update(const Buses &buses, uint32_t previewColour, uint32_t outp
 		Input *in = c.role == Cell::Role::Preview  ? preview
 			    : c.role == Cell::Role::Output ? program
 							   : multiview::inputFor(s.places[size_t(c.slot)], studio_.inputs());
-		item.output = c.role == Cell::Role::Output;
-		if (in && !item.output)
+		const bool output = c.role == Cell::Role::Output;
+		item.output = output && s.mix <= 1;
+		if (output)
+			item.source = mix ? mix->source() : nullptr; // Mix의 전환 · 오버레이까지
+		else if (in)
 			item.source = c.role == Cell::Role::Preview ? in->source() : in->monitorSource();
 
 		// 소리: 출력 칸은 버스, 나머지는 입력
 		Levels now;
-		Input *heard = item.output || legacy ? nullptr : in;
+		Input *heard = output || legacy ? nullptr : in;
 		if (heard != ch.input || !ch.meter) {
 			ch.meter = std::make_unique<AudioMeter>();
 			ch.meter->attach(heard);
 			ch.shown = {};
 		}
 		ch.input = in;
-		if (item.output)
+		if (output)
 			now = buses[size_t(s.meterBus)];
 		else if (heard)
 			ch.meter->takePeaks(now.left, now.right);
@@ -300,7 +308,7 @@ void MultiView::update(const Buses &buses, uint32_t previewColour, uint32_t outp
 		item.levels = ch.shown;
 
 		uint32_t colour = kTitleColour;
-		if (item.output || (in && in == program))
+		if (output || (in && in == program))
 			colour = outputColour;
 		else if (c.role == Cell::Role::Preview || (in && in == preview))
 			colour = previewColour;
@@ -326,7 +334,9 @@ void MultiView::update(const Buses &buses, uint32_t previewColour, uint32_t outp
 			item.meter = unit(QRectF(left + pw + 2 * gap, top, meter, ph));
 			QString text = in ? QStringLiteral("%1 %2").arg(in->number()).arg(QString::fromStdString(in->name())) : QString();
 			if (c.role != Cell::Role::Slot && !s.inputTitles)
-				text = item.output ? QStringLiteral("Output") : QStringLiteral("Preview");
+				text = output ? QStringLiteral("Output") : QStringLiteral("Preview");
+			if (c.role != Cell::Role::Slot && mix)
+				text = QStringLiteral("%1: %2").arg(QString::fromStdString(mix->name()), text);
 			const QRect px = pixels(item.title, width, height);
 			item.titleTexture = titleFor(ch.title, text, colour, px.width(), px.height());
 		}

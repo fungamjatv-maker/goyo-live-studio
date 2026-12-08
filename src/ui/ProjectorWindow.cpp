@@ -184,7 +184,8 @@ void ProjectorWindow::mousePressEvent(QMouseEvent *event)
 	const QPointF p = display_->mapFrom(this, event->position());
 	if (core::VideoMonitor::mapToCanvas(p.x(), p.y(), uint32_t(display_->width()), uint32_t(display_->height()), x, y) && obs_get_video_info(&ovi))
 		if (core::Input *in = multi_->inputAt(x / ovi.base_width, y / ovi.base_height))
-			studio_.switcher().setPreview(in);
+			if (core::Switcher *sw = studio_.mixByNumber(studio_.multiView(kind_ == Kind::MultiView ? 0 : 1).mix); sw && !sw->wouldLoop(in))
+				sw->setPreview(in);
 }
 
 void ProjectorWindow::closeEvent(QCloseEvent *event)

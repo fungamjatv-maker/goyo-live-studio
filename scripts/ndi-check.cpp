@@ -68,6 +68,8 @@ int main(int argc, char **argv)
 	int sampleRate = 0, channels = 0;
 	std::vector<double> flashes, beeps; // 보낸 시각(초)
 	bool bright = false;
+	int lastY = -99, lastU = -99, lastV = -99;
+	const auto began = std::chrono::steady_clock::now();
 	double quietSince = -1, lastAudioEnd = 0;
 
 	const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
@@ -90,6 +92,15 @@ int main(int argc, char **argv)
 					sum += row[x];
 					++n;
 				}
+			}
+			// 가운데 점의 색이 크게 바뀔 때마다 알린다
+			const uint8_t *mid = v.p_data + size_t(v.yres / 2) * v.line_stride_in_bytes + size_t(v.xres / 4) * 4;
+			if (std::abs(mid[0] - lastU) + std::abs(mid[1] - lastY) + std::abs(mid[2] - lastV) > 30) {
+				lastU = mid[0], lastY = mid[1], lastV = mid[2];
+				const double l = 1.164 * (lastY - 16), u = lastU - 128, w = lastV - 128; // 709
+				std::printf("%.1f초 색: %.0f,%.0f,%.0f\n",
+					    std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count(), l + 1.793 * w,
+					    l - 0.213 * u - 0.533 * w, l + 2.112 * u);
 			}
 			const bool now = n > 0 && sum / n > 128;
 			if (now && !bright)

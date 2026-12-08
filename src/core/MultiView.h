@@ -43,6 +43,7 @@ struct Settings {
 	bool titleTop = true;      // 이름을 그림 위에 (아니면 아래에)
 	bool inputTitles = false;  // 프리뷰·출력 칸에 "Preview"·"Output" 대신 입력 이름
 	int meterBus = 0;          // 출력 칸의 미터: 0 = Master, 1 = A …
+	int mix = 1;               // 큰 프리뷰·출력 칸이 보여 줄 Mix (1 = 본 출력, 2부터 Mix 입력, D-085)
 	bool inputsOnly = false;   // 프리뷰·출력 없이 입력만
 	bool clickSelect = false;  // 칸을 누르면 그 입력을 프리뷰로
 	std::array<Slot, kMaxSlots> places;
@@ -105,7 +106,7 @@ private:
 	struct Item { // 자리는 화면 전체를 1x1로 본 값
 		QRectF title, picture, meter;
 		std::shared_ptr<Texture> titleTexture;
-		bool output = false;
+		bool output = false; // 본 출력 화면 (source 대신)
 		OBSSource source;
 		Levels levels;
 		uint32_t border = 0; // 0xRRGGBB, 0 = 없음
