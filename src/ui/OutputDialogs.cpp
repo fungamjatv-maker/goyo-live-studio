@@ -164,9 +164,20 @@ RecordSettingsDialog::RecordSettingsDialog(core::Outputs &outputs, QWidget *pare
 	hardware_ = new QCheckBox(QStringLiteral("Use Hardware Encoder"), this);
 	hardware_->setChecked(s.hardware);
 	form->addRow(QString(), hardware_);
-	const auto enable = [this]() {
+	// 4K 50 이상: 고른 코덱과 상관없이 속도 우선 HEVC (D-092)
+	const bool fast = core::Outputs::recordsFastHevc();
+	if (fast) {
+		auto *note = helpLabel(QStringLiteral("4K at 50 fps or more is always recorded as hardware HEVC (H.265)"), this);
+		note->setWordWrap(false);
+		int row = 0;
+		QFormLayout::ItemRole role;
+		form->getWidgetPosition(codec_, &row, &role);
+		form->insertRow(row + 1, QString(), note);
+		codec_->setEnabled(false);
+	}
+	const auto enable = [this, fast]() {
 		bitrate_->setEnabled(quality_->currentData().toInt() == 0);
-		hardware_->setEnabled(codec_->currentData().toString() == QLatin1String("h264")); // HEVC는 하드웨어만
+		hardware_->setEnabled(!fast && codec_->currentData().toString() == QLatin1String("h264")); // HEVC는 하드웨어만
 	};
 	enable();
 	connect(quality_, &QComboBox::currentIndexChanged, this, enable);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/Outputs.h"
+#include "core/FastHevc.h"
 #include "core/ObsCore.h"
 #include "core/AudioMixer.h"
 #include "core/BusAudio.h"
@@ -154,7 +155,7 @@ std::string qualityKey(const Outputs::StreamSettings &q)
 void applyRecordVideoSettings(obs_encoder_t *enc, const Outputs::RecordSettings &r, int streamBitrate)
 {
 	const char *id = obs_encoder_get_id(enc);
-	const bool apple = std::strncmp(id, "com.apple.videotoolbox", 22) == 0;
+	const bool apple = std::strncmp(id, "com.apple.videotoolbox", 22) == 0 || std::strcmp(id, fasthevc::kId) == 0;
 	OBSDataAutoRelease s = obs_data_create();
 	obs_data_set_string(s, "profile", r.codec == "hevc" ? "main" : "high");
 	if (std::strcmp(id, kX264) == 0)
@@ -1379,17 +1380,23 @@ bool Outputs::setRecordSettings(const RecordSettings &settings)
 
 bool Outputs::ensureRecordEncoders(std::string &error)
 {
+	const char *id = recordEncoderId();
+	if (!id) {
+		error = "No video encoder available";
+		return false;
+	}
+	if (recordVideo_ && recordVideoId_ != id) { // 출력 크기 · 프레임 속도가 바뀌어 다른 인코더를 쓴다
+		if (recorder_ && recorder_->output)
+			obs_output_set_video_encoder(recorder_->output, nullptr);
+		recordVideo_ = nullptr;
+	}
 	if (!recordVideo_) {
-		const char *id = recordEncoderId();
-		if (!id) {
-			error = "No video encoder available";
-			return false;
-		}
 		recordVideo_ = obs_video_encoder_create(id, "goyo_record_video", nullptr, nullptr);
 		if (!recordVideo_) {
 			error = "Unable to create the recording video encoder: " + std::string(id);
 			return false;
 		}
+		recordVideoId_ = id;
 		blog(LOG_INFO, "[record] 영상 인코더: %s", id);
 	}
 	obs_encoder_set_video(recordVideo_, obs_get_video()); // 출력 크기를 바꾸면 영상 줄기가 새로 생긴다 (D-086)
@@ -1438,8 +1445,17 @@ constexpr char kSep = '/';
 
 } // namespace
 
+bool Outputs::recordsFastHevc()
+{
+	obs_video_info ovi = {};
+	return obs_get_video_info(&ovi) && fasthevc::needed(ovi.output_width, ovi.output_height, ovi.fps_num, ovi.fps_den) &&
+	       encoderAvailable(fasthevc::kId);
+}
+
 const char *Outputs::recordEncoderId() const
 {
+	if (recordsFastHevc())
+		return fasthevc::kId;
 	if (!recordSettings_.hardware && recordSettings_.codec == "h264" && encoderAvailable(kX264))
 		return kX264;
 	return pickVideoEncoder(recordSettings_.codec);

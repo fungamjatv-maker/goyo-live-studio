@@ -194,7 +194,9 @@ public:
 	const std::string &recordingError() const { return recordError_; }
 	int64_t recordingStartedNs() const { return recordStartedNs_; }
 	const RecordSettings &recordSettings() const { return recordSettings_; }
-	bool setRecordSettings(const RecordSettings &settings); // 녹화 중이면 false
+	bool setRecordSettings(const RecordSettings &settings);
+	// 지금 출력 크기 · 프레임 속도에서는 고른 코덱과 상관없이 속도 우선 HEVC로 녹화한다 (4K 50 이상, D-092)
+	static bool recordsFastHevc(); // 녹화 중이면 false
 	std::string recordFolder() const; // 실제 쓰는 폴더 (기본값 반영)
 
 	// ---- 개별 녹화 (ISO, D-048) ----
@@ -266,6 +268,7 @@ private:
 	bool ensureRecordEncoders(std::string &error);
 	// 녹화 파일 확장자 · 출력 종류 · 공통 설정 (녹화와 개별 녹화가 함께 쓴다)
 	const char *recordEncoderId() const;
+	std::string recordVideoId_; // recordVideo_를 만든 인코더
 	static const char *recordOutputType(const std::string &format);
 	static obs_data_t *recordOutputSettings(const std::string &path, const std::string &folder, const std::string &name,
 						const std::string &format, bool split); // 호출자가 해제

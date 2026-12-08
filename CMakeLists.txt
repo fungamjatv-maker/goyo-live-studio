@@ -47,6 +47,8 @@ add_library(goyo-core STATIC
   src/core/ExternalOutputs.cpp
   src/core/ExternalOutputs.h
   src/core/Logging.cpp
+  src/core/FastHevc.cpp
+  src/core/FastHevc.h
   src/core/NdiOutput.cpp
   src/core/NdiOutput.h
   src/core/Logging.h
@@ -163,9 +165,9 @@ set(GOYO_UPDATE_FEED "https://github.com/fungamjatv-maker/goyo-live-studio/relea
 target_compile_definitions(goyo-core PRIVATE GOYO_VERSION="${PROJECT_VERSION}" GOYO_UPDATE_FEED="${GOYO_UPDATE_FEED}")
 # 스트림 키 보관: macOS 키체인 / Windows 자격 증명 관리자 (D-025)
 if(APPLE)
-  target_sources(goyo-core PRIVATE src/core/SecretStore_mac.cpp src/core/Performance_mac.cpp src/core/Slides_mac.cpp src/core/Devices_mac.mm src/core/AudioUnitPlugin_mac.mm)
+  target_sources(goyo-core PRIVATE src/core/SecretStore_mac.cpp src/core/Performance_mac.cpp src/core/Slides_mac.cpp src/core/FastHevc_mac.cpp src/core/Devices_mac.mm src/core/AudioUnitPlugin_mac.mm)
   set_source_files_properties(src/core/Devices_mac.mm src/core/AudioUnitPlugin_mac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
-  target_link_libraries(goyo-core PRIVATE "-framework Security" "-framework CoreFoundation" "-framework IOKit" "-framework ApplicationServices" "-framework ImageIO" "-framework Foundation" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework AppKit" "-framework AudioToolbox" "-framework CoreAudioKit")
+  target_link_libraries(goyo-core PRIVATE "-framework Security" "-framework CoreFoundation" "-framework IOKit" "-framework ApplicationServices" "-framework ImageIO" "-framework Foundation" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework VideoToolbox" "-framework AppKit" "-framework AudioToolbox" "-framework CoreAudioKit")
 elseif(WIN32)
   target_sources(goyo-core PRIVATE src/core/SecretStore_win.cpp src/core/Performance_win.cpp src/core/Slides_win.cpp)
   target_link_libraries(goyo-core PRIVATE Advapi32 pdh)

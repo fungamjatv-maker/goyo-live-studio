@@ -178,7 +178,8 @@ bool SoakRunner::start(QString &error)
 	QDir().mkpath(recDir);
 	core::Outputs::RecordSettings rs = out.recordSettings();
 	rs.folder = recDir.toStdString();
-	rs.format = "mp4";
+	if (options_.projectPath.isEmpty())
+		rs.format = "mp4";
 	out.setRecordSettings(rs);
 
 	// ---- CSV ----

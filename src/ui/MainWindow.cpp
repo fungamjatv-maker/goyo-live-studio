@@ -1769,7 +1769,10 @@ void MainWindow::showForTest(const QString &what)
 		showMacroWindow();
 	} else if (p[0] == QLatin1String("categories")) {
 		QTimer::singleShot(0, this, [this]() { inputs_->editCategories(0); });
-	} else if (p[0] == QLatin1String("record")) {
+	} else if (p[0] == QLatin1String("record")) { // record[:폭:높이:분자:분모]
+		std::string error;
+		if (p.size() > 4)
+			core::ObsCore::applyVideo({uint32_t(number(1)), uint32_t(number(2)), uint32_t(number(1)), uint32_t(number(2)), uint32_t(number(3)), uint32_t(number(4)), false}, error);
 		QTimer::singleShot(0, this, &MainWindow::editRecordSettings);
 	} else if (p[0] == QLatin1String("multiview")) { // multiview:1|2[:배치[:bottom]]
 		const int i = std::clamp(number(1) - 1, 0, 1);
