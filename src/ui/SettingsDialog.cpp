@@ -263,6 +263,21 @@ void SettingsDialog::buildOptions(QWidget *page)
 		&prefs::kConfirmClose};
 	for (const prefs::Flag *f : flags)
 		v->addWidget(check(*f, page));
+	{
+		// 웹 브라우저 입력 하드웨어 가속 (D-102). CEF는 한 번만 시작되므로 다시 시작해야 바뀐다
+		auto *hw = new QCheckBox(QStringLiteral("Web Browser hardware acceleration (restart required)"), page);
+		hw->setToolTip(QStringLiteral("If Web Browser inputs show only black, turn this on or off and restart the app"));
+		const bool was = core::ObsCore::browserHardwareAcceleration();
+		hw->setChecked(was);
+		apply_.push_back([hw, was, this]() {
+			if (hw->isChecked() == was)
+				return;
+			core::ObsCore::setBrowserHardwareAcceleration(hw->isChecked());
+			QMessageBox::information(this, QStringLiteral("Web Browser"),
+						 QStringLiteral("Restart GOYO LIVE STUDIO to apply the change."));
+		});
+		v->addWidget(hw);
+	}
 	auto *box = new QGroupBox(QStringLiteral("Transition Display"), page);
 	auto *bg = new QGridLayout(box);
 	static const prefs::Flag *const shown[] = {&prefs::kShowQuickPlay, &prefs::kShowTransitions, &prefs::kShowFtb,

@@ -59,6 +59,9 @@ public:
 	bool isRunning() const { return running_; }
 
 	static std::string libobsVersion();
+	// 웹 브라우저 입력의 하드웨어 가속 (OBS Studio의 BrowserHWAccel과 같음, 기본 켬). 다음 시작부터 적용
+	static bool browserHardwareAcceleration();
+	static void setBrowserHardwareAcceleration(bool on);
 	// 로드된 모듈 이름 목록 (예: "obs-ffmpeg")
 	static std::vector<std::string> loadedModules();
 

@@ -209,6 +209,17 @@ StartupResult ObsCore::startup(const VideoSettings &video, const AudioSettings &
 
 	blog(LOG_INFO, "GOYO LIVE STUDIO: libobs %s", obs_get_version_string());
 
+	// obs-browser는 이 값을 모듈을 읽을 때 본다 (OBS Studio OBSApp::OBSInit과 같은 방식).
+	// 꺼져 있으면 윈도우에서 GPU 합성을 끄고 그리므로 일부 그래픽 카드에서 화면이 검게 나온다
+	{
+		const bool hwAccel = browserHardwareAcceleration();
+		obs_data_t *priv = obs_data_create();
+		obs_data_set_bool(priv, "BrowserHWAccel", hwAccel);
+		obs_apply_private_data(priv);
+		obs_data_release(priv);
+		blog(LOG_INFO, "Browser Hardware Acceleration: %s", hwAccel ? "true" : "false");
+	}
+
 	// 오디오 → 비디오 순서는 OBS Studio(OBSBasic::OBSInit)와 동일
 	struct obs_audio_info2 ai = {};
 	ai.samples_per_sec = audio.sampleRate;
@@ -258,6 +269,16 @@ void ObsCore::shutdown()
 	running_ = false;
 	blog(LOG_INFO, "libobs 종료, 남은 메모리 할당 수: %ld", bnum_allocs());
 	logging::stop();
+}
+
+bool ObsCore::browserHardwareAcceleration()
+{
+	return QSettings().value(QStringLiteral("browser/hardwareAcceleration"), true).toBool();
+}
+
+void ObsCore::setBrowserHardwareAcceleration(bool on)
+{
+	QSettings().setValue(QStringLiteral("browser/hardwareAcceleration"), on);
 }
 
 std::string ObsCore::libobsVersion()
