@@ -42,6 +42,9 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <QVBoxLayout>
+#include <QShortcut>
+#include <QKeySequence>
+#include <functional>
 
 #include <algorithm>
 #include <memory>
@@ -53,6 +56,35 @@ namespace {
 using Kind = core::Input::Kind;
 
 constexpr int kMaxRecentFiles = 30;
+
+// 최근 목록의 Clear: 고른 항목이 있으면 그것만, 없으면 전부 지운다. Delete 키로도 고른 항목을 지운다.
+// stored = 목록 항목이 설정에 저장된 글 (파일 경로 · 주소 · "종류|주소")
+void wireRecentClear(QPushButton *clear, QListWidget *recent, const QString &key,
+		     const std::function<QString(QListWidgetItem *)> &stored, const std::function<void()> &cleared = {})
+{
+	clear->setToolTip(QStringLiteral("Removes the selected items (Delete key). With nothing selected, removes all"));
+	const auto run = [recent, key, stored, cleared](bool all) {
+		const QList<QListWidgetItem *> sel = recent->selectedItems();
+		if (sel.isEmpty() && !all)
+			return;
+		if (sel.isEmpty()) {
+			recent->clear();
+			QSettings().remove(key);
+		} else {
+			QStringList saved = QSettings().value(key).toStringList();
+			for (QListWidgetItem *item : sel) {
+				saved.removeAll(stored(item));
+				delete item;
+			}
+			QSettings().setValue(key, saved);
+		}
+		if (cleared)
+			cleared();
+	};
+	QObject::connect(clear, &QPushButton::clicked, recent, [run]() { run(true); });
+	auto *del = new QShortcut(QKeySequence::Delete, recent, nullptr, nullptr, Qt::WidgetShortcut);
+	QObject::connect(del, &QShortcut::activated, recent, [run]() { run(false); });
+}
 
 QLabel *headerLabel(const QString &text, QWidget *parent)
 {
@@ -297,11 +329,7 @@ void AddInputDialog::addFilePage(const QString &icon, const QString &label, cons
 	// 경로를 직접 고치면 목록 선택은 푼다 (경로 칸이 우선)
 	connect(path, &QLineEdit::textEdited, recent, &QListWidget::clearSelection);
 	connect(recent, &QListWidget::itemDoubleClicked, this, [this]() { accept(); });
-	connect(clear, &QPushButton::clicked, this, [recent, path, recentKey]() {
-		recent->clear();
-		path->clear();
-		QSettings().remove(recentKey);
-	});
+	wireRecentClear(clear, recent, recentKey, [](QListWidgetItem *item) { return item->text(); }, [path]() { path->clear(); });
 
 	addPage(icon, label, page, [recent, path, folder, recentKey, spec, interlaced](Request &r) -> QString {
 		QStringList files;
@@ -788,11 +816,10 @@ void AddInputDialog::addStreamPage()
 	clear->setAutoDefault(false);
 	bottom->addWidget(clear);
 	l->addLayout(bottom);
-	connect(clear, &QPushButton::clicked, page, [recent, recentKey]() {
-		recent->clear();
-		QSettings().remove(recentKey);
+	wireRecentClear(clear, recent, recentKey, [](QListWidgetItem *item) {
+		return QStringLiteral("%1|%2").arg(item->data(Qt::UserRole).toInt()).arg(item->text());
 	});
-	connect(type, &QComboBox::currentIndexChanged, this, [type, url](int i) { url->setText(type->itemData(i).toString()); });
+	connect(type,&QComboBox::currentIndexChanged, this, [type, url](int i) { url->setText(type->itemData(i).toString()); });
 	connect(recent, &QListWidget::itemClicked, page, [type, url](QListWidgetItem *item) {
 		type->setCurrentIndex(std::clamp(item->data(Qt::UserRole).toInt(), 0, type->count() - 1));
 		url->setText(item->text());
@@ -1159,10 +1186,7 @@ void AddInputDialog::addBrowserPage()
 	clear->setAutoDefault(false);
 	bottom->addWidget(clear);
 	l->addLayout(bottom);
-	connect(clear, &QPushButton::clicked, page, [recent, recentKey]() {
-		recent->clear();
-		QSettings().remove(recentKey);
-	});
+	wireRecentClear(clear, recent, recentKey, [](QListWidgetItem *item) { return item->text(); });
 	connect(recent, &QListWidget::itemClicked, page, [url](QListWidgetItem *item) { url->setText(item->text()); });
 	connect(recent, &QListWidget::itemDoubleClicked, this, [this]() { accept(); });
 	addPage(QStringLiteral("globe"), QStringLiteral("Web Browser"), page, [url, width, height, css, recentKey](Request &r) -> QString {
