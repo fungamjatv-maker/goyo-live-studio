@@ -295,6 +295,9 @@ endif()
 if(WIN32)
   # OBS Studio와 같은 폴더 배치: <배포 폴더>/bin/64bit/GoyoLiveStudio.exe (cmake/windows/BundleObs.cmake)
   set(GOYO_DIST_DIR "${CMAKE_BINARY_DIR}/dist/$<CONFIG>")
+  # 실행 파일 아이콘 · 버전 정보
+  configure_file(resources/windows/goyo.rc.in "${CMAKE_BINARY_DIR}/goyo.rc" @ONLY)
+  target_sources(GoyoLiveStudio PRIVATE "${CMAKE_BINARY_DIR}/goyo.rc")
   set_target_properties(GoyoLiveStudio PROPERTIES
     WIN32_EXECUTABLE ON
     RUNTIME_OUTPUT_DIRECTORY "${GOYO_DIST_DIR}/bin/64bit"

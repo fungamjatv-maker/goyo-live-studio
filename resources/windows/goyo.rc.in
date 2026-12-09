@@ -1,0 +1,30 @@
+// GOYO LIVE STUDIO 실행 파일 아이콘과 버전 정보 (CMakeLists.txt가 버전을 채운다)
+#include <winver.h>
+
+IDI_ICON1 ICON "@CMAKE_SOURCE_DIR@/resources/windows/goyo.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "GOYO"
+      VALUE "FileDescription", "GOYO LIVE STUDIO"
+      VALUE "FileVersion", "@PROJECT_VERSION@"
+      VALUE "InternalName", "GoyoLiveStudio"
+      VALUE "LegalCopyright", "GPL-2.0-or-later"
+      VALUE "OriginalFilename", "GoyoLiveStudio.exe"
+      VALUE "ProductName", "GOYO LIVE STUDIO"
+      VALUE "ProductVersion", "@PROJECT_VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END
