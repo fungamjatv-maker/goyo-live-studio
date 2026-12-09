@@ -595,12 +595,18 @@ void Outputs::applyPreset(StreamSettings &s, const QualityPreset &p)
 
 std::string Outputs::matchPreset(const StreamSettings &s)
 {
+	// 값이 같은 프리셋이 여럿(예: 1080p 6Mbps와 Facebook용)이면 고른 이름을 지킨다
+	std::string found;
 	for (const QualityPreset &p : qualityPresets())
 		if (s.codec == "h264" && s.width == p.width && s.height == p.height && s.fps == p.fps &&
 		    s.videoBitrate == p.videoBitrate && s.audioBitrate == p.audioBitrate && s.profile == p.profile &&
-		    s.aspect == p.aspect)
-			return p.key;
-	return "custom";
+		    s.aspect == p.aspect) {
+			if (s.preset == p.key)
+				return p.key;
+			if (found.empty())
+				found = p.key;
+		}
+	return found.empty() ? "custom" : found;
 }
 
 std::vector<std::pair<std::string, std::string>> Outputs::speedOptions(const std::string &codec)

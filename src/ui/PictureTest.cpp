@@ -1582,6 +1582,14 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 		truth("예전 파일: 70은 자동 · 720p는 1280x720", old(70, "720p25") && audio.isSyncAuto() && q.width == 1280 && q.height == 720);
 		truth("예전 파일: 바꾼 값 · 출력 크기 그대로는 유지", old(100, "custom") && !audio.isSyncAuto() && audio.syncOffsetMs() == 100 && q.width == 0 && q.height == 0);
 		truth("송출 기본 품질은 이름과 같다", core::Outputs::matchPreset({}) == core::Outputs::StreamSettings().preset);
+		truth("송출 기본 품질은 1080p 6 Mbps", core::Outputs::StreamSettings().preset == "1080p6");
+		bool same = true;
+		for (const auto &p : core::Outputs::qualityPresets()) {
+			core::Outputs::StreamSettings s;
+			core::Outputs::applyPreset(s, p);
+			same = same && core::Outputs::matchPreset(s) == p.key;
+		}
+		truth("송출 품질: 고른 이름이 그대로 보임", same);
 		studio.clear();
 		truth("소리 맞춤: 되돌리기", core::ObsCore::applyVideo(first, error));
 		studio.frameRateChanged();

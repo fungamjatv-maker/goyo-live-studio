@@ -31,10 +31,10 @@ public:
 
 	// 송출 품질 (vMix Streaming Quality, D-056·D-057). 1번 목적지 품질이 기본이고, 다른 목적지는 따로 정할 수 있다
 	struct StreamSettings {
-		std::string preset = "720p25"; // qualityPresets()의 key, 프리셋과 다르면 "custom" (vMix 기본 = 720p 2.5Mbps)
-		int videoBitrate = 2500;       // kbps
+		std::string preset = "1080p6"; // qualityPresets()의 key, 프리셋과 다르면 "custom" (vMix 기본은 720p 2.5Mbps, 사용자 지시로 1080p: D-096)
+		int videoBitrate = 6000;       // kbps
 		int audioBitrate = 128;        // kbps
-		int width = 1280, height = 720; // 인코딩 크기. 0 = 출력 크기 그대로
+		int width = 1920, height = 1080; // 인코딩 크기. 0 = 출력 크기 그대로
 		int fps = 0;                   // 0 = 출력 그대로. 30이면 60 출력에서 절반으로 (나누기만 됨)
 		std::string codec = "h264";    // "h264", "hevc", "av1"
 		int keyframeSec = 2;
