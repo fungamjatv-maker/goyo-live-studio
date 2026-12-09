@@ -48,6 +48,9 @@ if ($LASTEXITCODE) { throw 'OBS CMake 구성 실패' }
 
 cmake --build $ObsBuild --config $Config --parallel -- /nologo /verbosity:minimal
 if ($LASTEXITCODE) { throw 'OBS 빌드 실패' }
+# 브라우저 입력(obs-browser)의 CEF 도우미 obs-browser-page.exe 는 EXCLUDE_FROM_ALL 이라 따로 빌드한다 (D-050)
+cmake --build $ObsBuild --config $Config --target obs-browser-helper -- /nologo /verbosity:minimal
+if ($LASTEXITCODE) { throw '브라우저 도우미 빌드 실패' }
 
 # 내려받은 의존성 압축 파일은 풀린 뒤 필요 없으므로 지워서 디스크를 아낀다
 Remove-Item -ErrorAction SilentlyContinue (Join-Path $ObsSrc '.deps\*.zip'), (Join-Path $ObsSrc '.deps\*.tar.xz')

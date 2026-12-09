@@ -292,3 +292,23 @@ if(APPLE)
     VERBATIM
   )
 endif()
+if(WIN32)
+  # OBS Studio와 같은 폴더 배치: <배포 폴더>/bin/64bit/GoyoLiveStudio.exe (cmake/windows/BundleObs.cmake)
+  set(GOYO_DIST_DIR "${CMAKE_BINARY_DIR}/dist/$<CONFIG>")
+  set_target_properties(GoyoLiveStudio PROPERTIES
+    WIN32_EXECUTABLE ON
+    RUNTIME_OUTPUT_DIRECTORY "${GOYO_DIST_DIR}/bin/64bit"
+  )
+  add_custom_command(TARGET GoyoLiveStudio POST_BUILD
+    COMMAND "${CMAKE_COMMAND}"
+      "-DDIST_DIR=${GOYO_DIST_DIR}"
+      "-DOBS_BUILD_DIR=${GOYO_OBS_BUILD_DIR}"
+      "-DOBS_CONFIG=${GOYO_OBS_CONFIG}"
+      "-DOBS_DEPS_DIR=${GOYO_OBS_DEPS_DIR}"
+      "-DQT_DEPS_DIR=${GOYO_QT_DEPS_DIR}"
+      "-DLICENSE_DIR=${CMAKE_SOURCE_DIR}/resources/licenses"
+      -P "${CMAKE_SOURCE_DIR}/cmake/windows/BundleObs.cmake"
+    COMMENT "OBS 런타임을 배포 폴더에 복사"
+    VERBATIM
+  )
+endif()

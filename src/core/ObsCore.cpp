@@ -11,6 +11,8 @@
 
 #include <atomic>
 #include <cstdio>
+#include <QCoreApplication>
+#include <QDir>
 #include <QSettings>
 #include <obs.h>
 #include <util/base.h>
@@ -190,6 +192,11 @@ StartupResult ObsCore::startup(const VideoSettings &video, const AudioSettings &
 
 	logging::start(); // 로그 파일·크래시 처리기 (libobs 로그 처리기 포함)
 
+#ifdef _WIN32
+	// 윈도우의 libobs는 코어 모듈과 데이터를 작업 폴더 기준 ../../core, ../../data 에서 찾는다
+	// (obs-core-modules-loader-win.c, obs-windows.c). OBS Studio처럼 실행 파일 폴더(bin/64bit)에서 시작한다
+	QDir::setCurrent(QCoreApplication::applicationDirPath());
+#endif
 	const std::string pluginConfig = configPath("plugin_config");
 	os_mkdirs(pluginConfig.c_str());
 
