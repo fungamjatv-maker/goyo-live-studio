@@ -1276,3 +1276,12 @@
   - 되돌리기(이전 버전 보관)는 아직 맥만 된다. 윈도우는 이전 설치 파일을 다시 실행하면 된다.
   - 0.8.1 이하 윈도우 판에는 이 기능이 없으므로 0.8.2는 한 번 손으로 설치해야 한다.
 - make-release.sh --windows <설치 파일>: 설치 파일을 같은 릴리스에 올리고 업데이트 정보에 windows-x64를 넣는다.
+
+## D-102 웹 브라우저 입력 하드웨어 가속 (2026-12-09)
+- 윈도우에서 웹 브라우저 입력이 검게만 나온다는 보고. obs-browser는 libobs 개인 데이터(obs_apply_private_data)의
+  BrowserHWAccel을 모듈을 읽을 때 보는데, 우리 앱은 이 값을 넣지 않아 늘 꺼져 있었다(GPU 합성 끔 → 일부 그래픽 카드에서 검은 화면,
+  VM에서도 렌더 시간 148 ms).
+- OBS Studio(OBSApp::OBSInit)와 같게 libobs 시작 직후 BrowserHWAccel을 넣고, 기본값도 OBS처럼 켬. 문제 있는 그래픽 카드 목록은
+  obs-browser가 스스로 끈다.
+- Settings › Options에 "Web Browser hardware acceleration (restart required)" 켜기/끄기. CEF는 한 번만 시작되므로 다시 시작해야 바뀐다.
+- 확인: 맥 · 윈도우 VM에서 구글 페이지가 프리뷰 · 출력에 나옴, VM 렌더 시간 1.8 ms.
