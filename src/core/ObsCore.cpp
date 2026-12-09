@@ -3,6 +3,7 @@
 #include "core/FastHevc.h"
 
 #include "core/Logging.h"
+#include "core/NdiInput.h"
 #include "core/NdiOutput.h"
 #include "core/SlideshowSource.h"
 #include "core/SyncTestSource.h"
@@ -232,6 +233,7 @@ StartupResult ObsCore::startup(const VideoSettings &video, const AudioSettings &
 	slideshow::registerSource(); // PowerPoint·사진 슬라이드 (D-061)
 	titles::registerSources(); // 자막 템플릿·도형 소스 (8단계)
 	fasthevc::registerEncoder(); // 4K 50 ~ 60 녹화용 (D-092)
+	ndi::registerInput();     // NDI 입력 (D-098)
 	ndi::registerOutput();    // 우리 코드의 NDI 출력 (7단계, 런타임은 시작할 때 찾음)
 
 	result.ok = true;
@@ -244,7 +246,8 @@ void ObsCore::shutdown()
 		return;
 
 	obs_shutdown();
-	ndi::unloadRuntime(); // 출력이 모두 해제된 뒤
+	ndi::closeFinder();
+	ndi::unloadRuntime(); // 입력 · 출력이 모두 해제된 뒤
 	running_ = false;
 	blog(LOG_INFO, "libobs 종료, 남은 메모리 할당 수: %ld", bnum_allocs());
 	logging::stop();

@@ -17,6 +17,8 @@ constexpr const char *kOutputId = "goyo_ndi_output";
 void registerOutput();
 // NDI 런타임을 연다 (처음 한 번만 시도). 실패하면 false와 이유
 bool loadRuntime(std::string &error);
+// 열린 런타임의 함수 표 (const NDIlib_v6 *, 없으면 nullptr). NDI 입력이 함께 쓴다
+const void *runtime();
 // 열린 런타임 버전 (없으면 빈 문자열)
 std::string runtimeVersion();
 // obs_shutdown 뒤 (ObsCore)

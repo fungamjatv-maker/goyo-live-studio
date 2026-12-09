@@ -32,6 +32,12 @@
 	<string>Camera access is required to use camera inputs.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Microphone access is required to use audio inputs.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Local network access is required to find, send and receive NDI sources.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_ndi._tcp</string>
+	</array>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Microsoft PowerPoint is used to export the slides of PowerPoint inputs.</string>
 </dict>

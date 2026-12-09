@@ -198,6 +198,7 @@ AudioBusManager::AudioBusManager(core::Studio &studio, QWidget *parent) : QDialo
 	filter_->addItem(QStringLiteral("Video"), int(core::Input::Kind::Media));
 	filter_->addItem(QStringLiteral("List"), int(core::Input::Kind::List));
 	filter_->addItem(QStringLiteral("Audio"), int(core::Input::Kind::Audio));
+	filter_->addItem(QStringLiteral("NDI"), int(core::Input::Kind::Ndi));
 	filter_->addItem(QStringLiteral("Stream / SRT"), int(core::Input::Kind::Srt));
 	filter_->addItem(QStringLiteral("Web Browser"), int(core::Input::Kind::Browser));
 	bl->addWidget(filter_);

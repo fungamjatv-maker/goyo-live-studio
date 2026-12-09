@@ -62,6 +62,7 @@ private:
 	void addPage(const QString &icon, const QString &label, QWidget *page, Collect collect);
 	void addFilePage(const QString &icon, const QString &label, const FileSpec &spec);
 	void addCameraPage();
+	Collect ndiPage(QStackedWidget *stack); // NDI / Desktop Capture의 Network
 	void addScreenPage();
 	void addListPage();
 	void addSequencePage();

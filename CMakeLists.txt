@@ -49,6 +49,8 @@ add_library(goyo-core STATIC
   src/core/Logging.cpp
   src/core/FastHevc.cpp
   src/core/FastHevc.h
+  src/core/NdiInput.cpp
+  src/core/NdiInput.h
   src/core/NdiOutput.cpp
   src/core/NdiOutput.h
   src/core/Logging.h
@@ -150,7 +152,7 @@ target_link_libraries(goyo-core PRIVATE goyo-vst3)
 target_include_directories(goyo-core PRIVATE external/ndi/include)
 target_link_libraries(goyo-core PUBLIC OBS::libobs)
 # 영상 파일의 p · i 알아내기 (D-088): libobs와 같은 FFmpeg (앱에 이미 들어 있다)
-foreach(lib avformat avcodec avutil)
+foreach(lib avformat avcodec avutil swresample)
   find_library(GOYO_LIB_${lib} NAMES ${lib} PATHS "${GOYO_OBS_DEPS_DIR}/lib" NO_DEFAULT_PATH REQUIRED)
   target_link_libraries(goyo-core PRIVATE "${GOYO_LIB_${lib}}")
 endforeach()

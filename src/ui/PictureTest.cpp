@@ -4,6 +4,7 @@
 #include "core/MultiView.h"
 #include "core/ObsCore.h"
 #include "core/Input.h"
+#include "core/NdiInput.h"
 #include "core/Overlays.h"
 #include "core/Studio.h"
 #include "core/TitleDesign.h"
@@ -1593,6 +1594,72 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 		studio.clear();
 		truth("소리 맞춤: 되돌리기", core::ObsCore::applyVideo(first, error));
 		studio.frameRateChanged();
+	}
+	// ---- NDI 입력 (D-098): 우리 NDI 출력을 받아 본다. 런타임이 없으면 건너뛴다 ----
+	if (std::string why; !core::ExternalOutputs::ndiAvailable(&why)) {
+		blog(LOG_INFO, "[test] NDI 입력 시험 건너뜀: %s", why.c_str());
+	} else {
+		studio.clear();
+		const auto solid = [&](const char *name, const QColor &c) {
+			QImage im(1920, 1080, QImage::Format_ARGB32);
+			im.fill(c);
+			return image(name, im);
+		};
+		const QColor red(200, 40, 40), green(40, 170, 60);
+		Input *r = solid("ndi-red", red), *g = solid("ndi-green", green);
+		studio.switcher().restore(r, nullptr);
+		core::ExternalOutputs &ext = studio.external();
+		const auto before = ext.settings();
+		auto es = before;
+		es.ndiName = "GOYO NDI TEST";
+		es.ndiFrom = {};
+		ext.setSettings(es);
+		std::string error;
+		truth("NDI 입력: 우리 출력 켜기", ext.startNdi(error));
+		std::string name;
+		for (int i = 0; i < 50 && name.empty(); ++i) {
+			wait(100);
+			for (const std::string &n : core::ndi::sourceNames())
+				if (n.ends_with("(GOYO NDI TEST)"))
+					name = n;
+		}
+		truth("NDI 입력: 네트워크에서 찾음", !name.empty());
+		OBSDataAutoRelease s = Input::defaultSettings(Input::Kind::Ndi);
+		obs_data_set_string(s, core::ndi::kSourceName, name.c_str());
+		Input *in = studio.createInput(Input::Kind::Ndi, "NDI test", s);
+		truth("NDI 입력: 만들기", in && in->isLive() && Input::defaultIso(Input::Kind::Ndi) && in->hasAudio());
+		const auto until = [&](const QColor &want) {
+			for (int i = 0; i < 40; ++i) {
+				wait(100);
+				const QColor c = at(in, mid);
+				if (std::abs(c.red() - want.red()) <= 6 && std::abs(c.green() - want.green()) <= 6 && std::abs(c.blue() - want.blue()) <= 6)
+					break;
+			}
+			return at(in, mid);
+		};
+		if (in) {
+			studio.switcher().setPreview(in);
+			check("NDI 입력: 받은 화면", until(red), red);
+			studio.switcher().restore(g, in);
+			check("NDI 입력: 출력이 바뀌면 따라 바뀜", until(green), green);
+			const std::string file = QDir(folder).filePath(QStringLiteral("ndi.goyo")).toStdString();
+			truth("NDI 입력: 저장하고 다시 열기", studio.saveProject(file, error) && studio.loadProject(file, error));
+			in = nullptr;
+			for (const auto &i : studio.inputs())
+				if (i->kind() == Input::Kind::Ndi)
+					in = i.get();
+			OBSDataAutoRelease again = in ? in->settings() : nullptr;
+			truth("NDI 입력: 원본 이름이 그대로", again && name == obs_data_get_string(again, core::ndi::kSourceName));
+			if (in) {
+				check("NDI 입력: 다시 열어도 받음", until(green), green);
+				ext.stopNdi();
+				wait(1500);
+				check("NDI 입력: 원본이 꺼져도 마지막 화면", at(in, mid), green);
+			}
+		}
+		ext.stopNdi();
+		ext.setSettings(before);
+		studio.clear();
 	}
 	blog(LOG_INFO, "[test] 화면 시험 끝: 실패 %d", failed);
 	QApplication::exit(failed ? 1 : 0);

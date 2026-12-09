@@ -84,6 +84,8 @@ public:
 	void setInputPosition(Input *input, const Placement &p);
 	bool setInputLayer(Input *input, int i, const Layer &layer);
 	void setInputOptions(Input *input, const InputOptions &options);
+	// 내용 소스의 설정 몇 가지만 바꾼다 (나머지는 그대로)
+	void changeSettings(Input *input, obs_data_t *change);
 	// 타일 누르기 · GO 단추의 동작 ("preview" · "transition" · "cut" · "quickplay" · "none")
 	void runInputAction(Input *input, const std::string &action);
 	// vMix Basic: 입력을 누르면 프리뷰를 거치지 않고 출력으로

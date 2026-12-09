@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/Studio.h"
+#include "core/NdiInput.h"
 #include "core/TitlePresets.h"
 
 #include <algorithm>
@@ -364,6 +365,13 @@ void Studio::tick()
 			if (Overlays *o = in->mixOverlays(false))
 				o->tick();
 		}
+	for (const auto &in : inputs_) // NDI 카메라의 빨간 불 · 초록 불
+		if (in->kind() == Input::Kind::Ndi) {
+			bool air = switcher_->program() == in.get();
+			for (int i = 0; i < Overlays::kCount && !air; ++i)
+				air = overlays_->input(i) == in.get();
+			ndi::setTally(in->content(), air, switcher_->preview() == in.get());
+		}
 	picture::setPreviewSource(switcher_->preview() ? switcher_->preview()->source() : nullptr);
 }
 
@@ -472,6 +480,14 @@ bool Studio::setInputLayer(Input *input, int i, const Layer &layer)
 	const bool ok = input->setLayer(i, layer);
 	notifyEdited();
 	return ok;
+}
+
+void Studio::changeSettings(Input *input, obs_data_t *change)
+{
+	if (!input)
+		return;
+	input->updateSettings(change);
+	notifyEdited();
 }
 
 void Studio::setInputOptions(Input *input, const InputOptions &options)

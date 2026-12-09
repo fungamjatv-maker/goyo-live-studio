@@ -61,7 +61,7 @@ public:
 	// Template = 자막 템플릿 (8단계, core/TitleTemplate). Title = 글자 하나만 있는 간단한 텍스트
 	// PowerPoint · Photos: 슬라이드쇼 (D-061). 설정 "folder" = 그림 폴더, PowerPoint는 "presentation" = 발표 파일
 	enum class Kind { Camera, Screen, Media, Image, Title, Srt, Color, Audio, SyncTest, Template, Browser, PowerPoint, Photos,
-			  Virtual, List, Mix };
+			  Virtual, List, Mix, Ndi };
 	// Virtual: 다른 입력 · Output · Preview를 그대로 보여 주는 입력 (설정 "mode" = "" · "output" · "preview")
 	// List: 영상 · 소리 파일 여러 개를 차례로 (vMix List, D-066). 설정 "goyo_list" = 파일 목록, "goyo_index" = 지금 파일, "goyo_loop"
 	// Mix: 프리뷰 · 출력 · 전환이 따로 있는 작은 스위처 (vMix Mix, D-083). 소리는 없다
@@ -109,7 +109,7 @@ public:
 	bool isCollapsed() const { return collapsed_; }
 	void setCollapsed(bool on) { collapsed_ = on; }
 	// 새 입력의 기본값: 카메라·화면·SRT 같은 실시간 입력은 켜짐 (나중에 다시 볼 수 없는 영상)
-	static bool defaultIso(Kind kind) { return kind == Kind::Camera || kind == Kind::Screen || kind == Kind::Srt; }
+	static bool defaultIso(Kind kind) { return kind == Kind::Camera || kind == Kind::Screen || kind == Kind::Srt || kind == Kind::Ndi; }
 
 	// 장면 소스: 프리뷰·프로그램·오버레이·썸네일이 그리는 대상 (빌린 포인터)
 	obs_source_t *source() const { return obs_scene_get_source(scene_); }
@@ -177,7 +177,7 @@ public:
 	static constexpr const char *kCameraAudio = "goyo_audio";
 
 	// 실시간 입력 (카메라·화면·시험 신호). 일시정지하면 화면만 멈추고 신호와 소리는 계속 들어온다 (vMix Live Pause)
-	bool isLive() const { return kind_ == Kind::Camera || kind_ == Kind::Screen || kind_ == Kind::SyncTest; }
+	bool isLive() const { return kind_ == Kind::Camera || kind_ == Kind::Screen || kind_ == Kind::Ndi || kind_ == Kind::SyncTest; }
 	bool canPause() const { return isMedia() || isLive(); }
 
 	bool isMedia() const;

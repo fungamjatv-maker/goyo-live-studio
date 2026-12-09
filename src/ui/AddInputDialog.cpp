@@ -3,6 +3,8 @@
 #include "ui/AddInputDialog.h"
 
 #include "core/Devices.h"
+#include "core/NdiInput.h"
+#include "core/NdiOutput.h"
 #include "core/TitleDesign.h"
 #include "ui/CameraForm.h"
 #include "ui/Theme.h"
@@ -344,10 +346,139 @@ void AddInputDialog::addCameraPage()
 	});
 }
 
+// 네트워크의 NDI 화면을 작은 그림으로 늘어놓는다 (vMix Network)
+AddInputDialog::Collect AddInputDialog::ndiPage(QStackedWidget *stack)
+{
+	auto *page = new QWidget(stack);
+	auto *l = new QVBoxLayout(page);
+	l->setContentsMargins(0, 0, 0, 0);
+	l->setSpacing(8);
+	stack->addWidget(page);
+	auto *note = headerLabel(QString(), page);
+	note->setOpenExternalLinks(true);
+	l->addWidget(note);
+	auto *list = new QListWidget(page);
+	list->setObjectName(QStringLiteral("InputSelectFiles"));
+	list->setViewMode(QListView::IconMode);
+	list->setIconSize(QSize(176, 99));
+	list->setGridSize(QSize(200, 152));
+	list->setResizeMode(QListView::Adjust);
+	list->setMovement(QListView::Static);
+	list->setWordWrap(true);
+	l->addWidget(list, 1);
+	connect(list, &QListWidget::itemDoubleClicked, this, [this]() { accept(); });
+	auto *row = new QHBoxLayout();
+	auto *low = new QCheckBox(QStringLiteral("Low Bandwidth Mode"), page);
+	low->setToolTip(QStringLiteral("Receive a smaller picture. For Wi-Fi or slow networks"));
+	auto *audio = new QCheckBox(QStringLiteral("Audio Only"), page);
+	row->addWidget(low);
+	row->addSpacing(16);
+	row->addWidget(audio);
+	row->addStretch(1);
+	l->addLayout(row);
+
+	// 이 화면을 볼 때만 네트워크를 찾는다
+	struct State {
+		std::unique_ptr<core::ndi::Browser> browser;
+		std::map<std::string, core::ndi::Browser::Picture> sources;
+		uint64_t version = 0;
+		bool failed = false;
+	};
+	auto state = std::make_shared<State>();
+	auto *timer = new QTimer(page);
+	timer->setInterval(300);
+	connect(timer, &QTimer::timeout, page, [state, page, list, note]() {
+		if (!page->isVisible() || state->failed)
+			return;
+		if (!state->browser) {
+			std::string error;
+			if (!core::ndi::loadRuntime(error)) {
+				state->failed = true;
+				note->setText(QStringLiteral("%1<br>Install the free NDI runtime from <a href=\"https://ndi.video\">ndi.video</a>, "
+							     "then start the program again.")
+						      .arg(QString::fromStdString(error).toHtmlEscaped()));
+				return;
+			}
+			state->browser = std::make_unique<core::ndi::Browser>();
+			note->setText(QStringLiteral("Searching for NDI® sources on the network...  "
+						     "<a href=\"https://ndi.video\">ndi.video</a>"));
+		}
+		if (!state->browser->take(state->sources, state->version))
+			return;
+		const QListWidgetItem *current = list->currentItem();
+		const QString chosen = current ? current->data(Qt::UserRole).toString() : QString();
+		const QSignalBlocker block(list);
+		list->clear();
+		for (const auto &[name, pic] : state->sources) {
+			const QString full = QString::fromStdString(name); // "컴퓨터 (화면)"
+			const int open = int(full.indexOf(QLatin1String(" (")));
+			const QString title = open > 0 && full.endsWith(QLatin1Char(')')) ? full.mid(open + 2, full.size() - open - 3) : full;
+			QPixmap pm(176, 99);
+			pm.fill(Qt::black);
+			if (pic.width > 0) {
+				const QImage img(pic.bgrx.data(), pic.width, pic.height, pic.width * 4, QImage::Format_RGB32);
+				const QImage small = img.scaled(pm.size(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+				QPainter(&pm).drawImage((pm.width() - small.width()) / 2, (pm.height() - small.height()) / 2, small);
+			}
+			QIcon icon;
+			icon.addPixmap(pm, QIcon::Normal);
+			icon.addPixmap(pm, QIcon::Selected);
+			auto *item = new QListWidgetItem(icon, open > 0 ? title + QLatin1Char('\n') + full.left(open) : full, list);
+			item->setData(Qt::UserRole, full);
+			item->setData(Qt::UserRole + 1, title);
+			item->setToolTip(full);
+			if (full == chosen)
+				list->setCurrentItem(item);
+		}
+		note->setText(state->sources.empty()
+				      ? QStringLiteral("Searching for NDI® sources on the network...  <a href=\"https://ndi.video\">ndi.video</a>")
+				      : QStringLiteral("Select an NDI® source on the network.  <a href=\"https://ndi.video\">ndi.video</a>"));
+	});
+	timer->start();
+	return [list, low, audio](Request &r) -> QString {
+		const QListWidgetItem *item = list->currentItem();
+		if (!item)
+			return QStringLiteral("Please select an NDI source.");
+		r.kind = Kind::Ndi;
+		OBSDataAutoRelease s = core::Input::defaultSettings(r.kind);
+		obs_data_set_string(s, core::ndi::kSourceName, item->data(Qt::UserRole).toString().toUtf8().constData());
+		obs_data_set_bool(s, core::ndi::kLowBandwidth, low->isChecked());
+		obs_data_set_bool(s, core::ndi::kAudioOnly, audio->isChecked());
+		r.settings = s.Get();
+		r.name = item->data(Qt::UserRole + 1).toString();
+		return {};
+	};
+}
+
 void AddInputDialog::addScreenPage()
 {
-	auto *page = new QWidget(pages_);
-	auto *l = pageLayout(page);
+	// vMix처럼 위에서 Network(NDI) · Local Desktop Capture를 고른다 (D-098)
+	auto *both = new QWidget(pages_);
+	auto *outer = pageLayout(both);
+	auto *where = new QButtonGroup(both);
+	auto *top = new QHBoxLayout();
+	const QString places[] = {QStringLiteral("Network"), QStringLiteral("Local Desktop Capture")};
+	for (int i = 0; i < 2; ++i) {
+		auto *b = new QPushButton(places[i], both);
+		b->setCheckable(true);
+		b->setAutoDefault(false);
+		b->setMinimumWidth(150);
+		where->addButton(b, i);
+		top->addWidget(b);
+	}
+	top->addStretch(1);
+	outer->addLayout(top);
+	auto *stack = new QStackedWidget(both);
+	outer->addWidget(stack, 1);
+	connect(where, &QButtonGroup::idClicked, stack, &QStackedWidget::setCurrentIndex);
+	where->button(0)->setChecked(true);
+	const Collect network = ndiPage(stack);
+
+	auto *page = new QWidget(stack);
+	auto *l = new QVBoxLayout(page);
+	l->setContentsMargins(0, 0, 0, 0);
+	l->setSpacing(8);
+	stack->addWidget(page);
 	l->addWidget(headerLabel(QStringLiteral("Select a display, window or application of this computer."), page));
 	auto *row = new QHBoxLayout();
 	auto *group = new QButtonGroup(page);
@@ -387,7 +518,9 @@ void AddInputDialog::addScreenPage()
 	auto *cursor = new QCheckBox(QStringLiteral("Show Mouse Cursor"), page);
 	cursor->setChecked(true);
 	l->addWidget(cursor);
-	addPage(QStringLiteral("monitor"), QStringLiteral("Desktop Capture"), page, [group, cursor, targets](Request &r) -> QString {
+	addPage(QStringLiteral("monitor"), QStringLiteral("NDI / Desktop Capture"), both, [=](Request &r) -> QString {
+		if (where->checkedId() == 0)
+			return network(r);
 		r.kind = Kind::Screen;
 		OBSDataAutoRelease s = core::Input::defaultSettings(r.kind);
 		const int type = group->checkedId();

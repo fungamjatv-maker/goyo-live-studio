@@ -249,6 +249,8 @@ QString defaultName(Kind kind)
 		return QStringLiteral("List");
 	case Kind::Camera:
 		return QStringLiteral("Camera");
+	case Kind::Ndi:
+		return QStringLiteral("NDI");
 	case Kind::Screen:
 		return QStringLiteral("Desktop Capture");
 	case Kind::Media:

@@ -5,6 +5,7 @@
 #include "core/Devices.h"
 #include "core/InputAudio.h"
 #include "core/LiveInput.h"
+#include "core/NdiInput.h"
 #include "core/Overlays.h"
 #include "core/Slides.h"
 #include "core/SlideshowSource.h"
@@ -50,6 +51,7 @@ constexpr KindInfo kKinds[] = {
 	{Input::Kind::Virtual, "virtual", picture::kViewId},
 	{Input::Kind::List, "list", "ffmpeg_source"},
 	{Input::Kind::Mix, "mix", picture::kViewId},
+	{Input::Kind::Ndi, "ndi", ndi::kInputId},
 };
 
 const KindInfo &infoOf(Input::Kind kind)
@@ -206,6 +208,7 @@ obs_data_t *Input::defaultSettings(Kind kind)
 	case Kind::SyncTest:
 	case Kind::Virtual:
 	case Kind::Mix:
+	case Kind::Ndi:
 		break;
 	}
 	return s;
@@ -254,6 +257,7 @@ bool staysInside(Input::Kind kind)
 	case Kind::Media:
 	case Kind::Image:
 	case Kind::Srt:
+	case Kind::Ndi:
 	case Kind::Color:
 	case Kind::SyncTest:
 	case Kind::Browser:

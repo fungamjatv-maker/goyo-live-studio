@@ -2,6 +2,7 @@
 #include "ui/InputTile.h"
 
 #include "core/Input.h"
+#include "core/NdiInput.h"
 #include "core/Studio.h"
 #include "core/TitleDesign.h"
 #include "core/TitlePresets.h"
@@ -33,6 +34,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace goyo::ui {
 
@@ -116,6 +118,7 @@ QString kindIconName(int kind)
 	case core::Input::Kind::Camera:
 		return QStringLiteral("camera");
 	case core::Input::Kind::Screen:
+	case core::Input::Kind::Ndi:
 		return QStringLiteral("monitor");
 	case core::Input::Kind::Media:
 		return QStringLiteral("film");
@@ -847,6 +850,39 @@ void InputTile::showMenu(const QPoint &globalPos)
 			a->setCheckable(true);
 			a->setChecked(i == input_->listIndex());
 			connect(a, &QAction::triggered, this, [this, i]() { input_->playListItem(i); });
+		}
+	}
+	if (input_->kind() == core::Input::Kind::Ndi) { // vMix: 원본 바꾸기 · Low Bandwidth Mode · Audio Only
+		menu.addSeparator();
+		OBSDataAutoRelease s = input_->settings();
+		QMenu *from = menu.addMenu(QStringLiteral("NDI Source"));
+		const std::string now = obs_data_get_string(s, core::ndi::kSourceName);
+		std::vector<std::string> names = core::ndi::sourceNames();
+		if (std::find(names.begin(), names.end(), now) == names.end() && !now.empty())
+			names.insert(names.begin(), now); // 지금 꺼져 있다
+		const auto change = [this](const std::function<void(obs_data_t *)> &edit) {
+			OBSDataAutoRelease v = obs_data_create();
+			edit(v);
+			studio_.changeSettings(input_, v);
+		};
+		for (const std::string &n : names) {
+			QAction *a = from->addAction(QString::fromStdString(n).replace(QLatin1Char('&'), QLatin1String("&&")));
+			a->setCheckable(true);
+			a->setChecked(n == now);
+			connect(a, &QAction::triggered, this, [change, n]() {
+				change([&n](obs_data_t *v) { obs_data_set_string(v, core::ndi::kSourceName, n.c_str()); });
+			});
+		}
+		from->setEnabled(!names.empty());
+		const std::pair<const char *, const char *> flags[] = {{"Low Bandwidth Mode", core::ndi::kLowBandwidth},
+								       {"Audio Only", core::ndi::kAudioOnly}};
+		for (const auto &[label, key] : flags) {
+			QAction *a = menu.addAction(QString::fromUtf8(label));
+			a->setCheckable(true);
+			a->setChecked(obs_data_get_bool(s, key));
+			connect(a, &QAction::triggered, this, [change, key = key](bool on) {
+				change([key, on](obs_data_t *v) { obs_data_set_bool(v, key, on); });
+			});
 		}
 	}
 	if (input_->isMedia()) {

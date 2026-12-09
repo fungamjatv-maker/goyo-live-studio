@@ -275,6 +275,12 @@ bool loadRuntime(std::string &error)
 	return false;
 }
 
+const void *runtime()
+{
+	std::lock_guard lock(g_libMutex);
+	return g_lib;
+}
+
 std::string runtimeVersion()
 {
 	std::lock_guard lock(g_libMutex);
