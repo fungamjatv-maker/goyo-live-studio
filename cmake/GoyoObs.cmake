@@ -10,7 +10,12 @@ if(NOT EXISTS "${GOYO_OBS_BUILD_DIR}/libobs/libobsConfig.cmake")
 endif()
 
 # OBS CMake가 내려받은 사전 빌드 의존성 (버전은 obs-studio CMakePresets.json 이 고정)
-file(GLOB GOYO_OBS_DEPS_DIR LIST_DIRECTORIES true "${GOYO_OBS_SOURCE_DIR}/.deps/obs-deps-[0-9]*")
+if(WIN32)
+  # .deps 에는 x64와 x86(32비트 캡처 도우미용)이 함께 있으므로 x64를 고른다
+  file(GLOB GOYO_OBS_DEPS_DIR LIST_DIRECTORIES true "${GOYO_OBS_SOURCE_DIR}/.deps/obs-deps-[0-9]*-x64")
+else()
+  file(GLOB GOYO_OBS_DEPS_DIR LIST_DIRECTORIES true "${GOYO_OBS_SOURCE_DIR}/.deps/obs-deps-[0-9]*")
+endif()
 file(GLOB GOYO_QT_DEPS_DIR LIST_DIRECTORIES true "${GOYO_OBS_SOURCE_DIR}/.deps/obs-deps-qt6-*")
 list(GET GOYO_OBS_DEPS_DIR 0 GOYO_OBS_DEPS_DIR)
 list(GET GOYO_QT_DEPS_DIR 0 GOYO_QT_DEPS_DIR)
@@ -28,5 +33,10 @@ list(APPEND CMAKE_MODULE_PATH "${GOYO_OBS_SOURCE_DIR}/cmake/finders")
 foreach(_cfg DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
   set(CMAKE_MAP_IMPORTED_CONFIG_${_cfg} ${GOYO_OBS_CONFIG} Release RelWithDebInfo Debug)
 endforeach()
+
+if(WIN32)
+  # 윈도우의 libobs는 OBS가 함께 빌드한 w32-pthreads에 의존한다
+  set(w32-pthreads_DIR "${GOYO_OBS_BUILD_DIR}/deps/w32-pthreads")
+endif()
 
 find_package(libobs REQUIRED CONFIG PATHS "${GOYO_OBS_BUILD_DIR}/libobs" NO_DEFAULT_PATH)
