@@ -1532,16 +1532,34 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 		core::VideoSettings v = first;
 		v.interlaced = false;
 		const auto &audio = studio.audio();
-		const struct { uint32_t num, den; int ms; } rates[] = {{25, 1, 59}, {30000, 1001, 45}, {50, 1, 19}, {60000, 1001, 12}};
+		const struct { uint32_t num, den; int ms, live; } rates[] = {{25, 1, 59, 19}, {30000, 1001, 45, 12}, {50, 1, 19, 0}, {60000, 1001, 12, 0}};
+		// 카메라처럼 바로 보여 주는 입력과 쌓았다가 보여 주는 입력 (D-095)
+		Input *live = studio.createInput(Input::Kind::SyncTest, "live"), *file2 = studio.createInput(Input::Kind::SyncTest, "file");
+		if (live)
+			obs_source_set_async_unbuffered(live->content(), true);
+		const auto delayOf = [](Input *input) { // 실제로 걸린 지연 필터의 값
+			int ms = -1;
+			obs_source_enum_filters(
+				input->content(),
+				[](obs_source_t *, obs_source_t *f, void *p) {
+					OBSDataAutoRelease s = obs_source_get_settings(f);
+					if (obs_data_has_user_value(s, "delay_ms"))
+						*static_cast<int *>(p) = int(obs_data_get_int(s, "delay_ms"));
+				},
+				&ms);
+			return ms;
+		};
 		for (const auto &r : rates) {
 			v.fpsNum = r.num, v.fpsDen = r.den;
 			const bool ok = core::ObsCore::applyVideo(v, error);
 			studio.frameRateChanged();
 			truth("소리 맞춤: 프레임 속도를 따름", ok && audio.isSyncAuto() && audio.syncOffsetMs() == r.ms);
+			truth("소리 맞춤: 카메라는 한 프레임 적게", live && file2 && delayOf(live) == r.live && delayOf(file2) == r.ms);
 		}
 		studio.setAudioSyncOffsetMs(40);
 		studio.frameRateChanged();
 		truth("소리 맞춤: 직접 정한 값은 그대로", !audio.isSyncAuto() && audio.syncOffsetMs() == 40);
+		truth("소리 맞춤: 직접 정한 값은 모든 입력에 같게", live && file2 && delayOf(live) == 40 && delayOf(file2) == 40);
 		truth("소리 맞춤: 저장", studio.saveProject(file, error));
 		studio.clear();
 		truth("소리 맞춤: 새 프로젝트는 자동", audio.isSyncAuto() && audio.syncOffsetMs() == 12);

@@ -339,7 +339,7 @@ void SettingsDialog::buildAudio(QWidget *page)
 			delay->setValue(core::AudioMixer::autoSyncOffsetMs());
 	});
 	automatic->setChecked(studio_.audio().isSyncAuto());
-	g->addWidget(note(QStringLiteral("Delays the audio of every input so it matches the picture. Auto follows the Master Frame Rate. "
+	g->addWidget(note(QStringLiteral("Delays the audio of every input so it matches the picture. Auto follows the Master Frame Rate and delays cameras one frame less. "
 					 "Untick it to set your own: increase if audio is earlier than video, decrease if it is later."),
 			  page),
 		     r++, 1);

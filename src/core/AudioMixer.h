@@ -62,8 +62,10 @@ public:
 	// 우리 코드의 오디오 지연 필터(goyo_audio_delay_filter)가 샘플을 버퍼에 잡아 두었다가 내보낸다
 	// (obs_source_set_sync_offset은 타임스탬프만 옮겨 libobs 시간 맞춤에 흡수되는 경우가 있어 쓰지 않음).
 	// 영상이 렌더 경로에서 늦게 나오는 만큼을 맞추는 값으로, 마스터 프레임 속도마다 다르다. 기본은 자동 (D-093)
-	static int autoSyncOffsetMs(); // 지금 프레임 속도에 맞는 값
+	// 자동일 때 카메라처럼 프레임을 쌓지 않고 바로 보여 주는 입력(live)은 한 프레임 적게 늦춘다 (D-095)
+	static int autoSyncOffsetMs(bool live = false); // 지금 프레임 속도에 맞는 값
 	int syncOffsetMs() const { return syncOffsetMs_; }
+	int syncOffsetMs(const Input *input) const; // 이 입력에 쓰는 값 (입력의 지연은 빼고)
 	bool isSyncAuto() const { return syncAuto_; }
 	void setSyncOffsetMs(int ms); // 0 ~ 1000, 직접 정함
 	void setSyncAuto();           // 프레임 속도가 바뀐 뒤에도 부른다

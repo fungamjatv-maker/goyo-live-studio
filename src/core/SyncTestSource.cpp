@@ -141,6 +141,7 @@ void registerSyncTestSource()
 		self->fpsNum = uint32_t(std::max(0LL, obs_data_get_int(settings, "fps_num")));
 		self->fpsDen = uint32_t(std::max(1LL, obs_data_get_int(settings, "fps_den")));
 		self->source = source;
+		obs_source_set_async_unbuffered(source, obs_data_get_bool(settings, "unbuffered"));
 		self->thread = std::thread([self]() {
 			os_set_thread_name("goyo-sync-test");
 			self->run();

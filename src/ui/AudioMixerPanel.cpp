@@ -1106,7 +1106,8 @@ QString AudioMixerPanel::audioInfoText()
 			text += QStringLiteral(" · ") + QString::fromStdString(out.deviceName()).toHtmlEscaped();
 		html += row.arg(busLabel(bus), text);
 	}
-	html += row.arg(QStringLiteral("Audio Delay"), QStringLiteral("%1 ms%2").arg(audio.syncOffsetMs()).arg(audio.isSyncAuto() ? QStringLiteral(" (Auto)") : QString()));
+	html += row.arg(QStringLiteral("Audio Delay"), audio.isSyncAuto() ? QStringLiteral("%1 ms · Cameras %2 ms (Auto)").arg(audio.syncOffsetMs()).arg(core::AudioMixer::autoSyncOffsetMs(true))
+						   : QStringLiteral("%1 ms").arg(audio.syncOffsetMs()));
 	html += row.arg(QStringLiteral("Headphones"), hp ? headphoneName_.toHtmlEscaped() : QStringLiteral("Disabled"));
 	if (hp)
 		html += row.arg(QStringLiteral("Headphones Volume"), dbText(audio.headphoneVolume()));

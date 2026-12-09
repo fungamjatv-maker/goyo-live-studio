@@ -188,11 +188,12 @@ void AudioMixer::addInput(Input *input)
 		return;
 	items_[input] = item;
 	OBSDataAutoRelease delaySettings = obs_data_create();
-	obs_data_set_int(delaySettings, "delay_ms", syncOffsetMs_ + input->audioOptions().delayMs);
+	obs_data_set_int(delaySettings, "delay_ms", syncOffsetMs(input) + input->audioOptions().delayMs);
 	OBSSourceAutoRelease delay = obs_source_create_private(kAudioDelayFilterId, "GOYO 싱크 보정", delaySettings);
 	if (delay) {
 		obs_source_filter_add(input->content(), delay);
 		delays_[input] = std::move(delay);
+		blog(LOG_INFO, "[audio] '%s' 소리 맞춤 %+d ms", obs_source_get_name(input->content()), syncOffsetMs(input));
 	}
 	addSends(input);
 	apply(input);
@@ -232,7 +233,7 @@ void AudioMixer::applyDelay(Input *input)
 	if (d == delays_.end())
 		return;
 	// 싱크 보정(전체) + 이 입력의 지연 (오디오 설정 창 "지연", D-055)
-	const int ms = syncOffsetMs_ + input->audioOptions().delayMs;
+	const int ms = syncOffsetMs(input) + input->audioOptions().delayMs;
 	OBSDataAutoRelease cur = obs_source_get_settings(d->second);
 	if (obs_data_get_int(cur, "delay_ms") == ms)
 		return;
@@ -442,9 +443,9 @@ void AudioMixer::setMasterMuted(bool muted)
 	setMasterVolume(master_);
 }
 
-// 싱크 테스트 입력으로 25 ~ 60 fps에서 잰 값: 영상은 약 2프레임, 소리는 오디오 한 묶음만큼 늦게 나온다.
+// 싱크 테스트 입력으로 25 ~ 60 fps에서 잰 값: 영상은 약 2프레임(바로 보여 주는 입력은 1프레임), 소리는 오디오 한 묶음만큼 늦게 나온다.
 // 입력의 프레임 속도가 달라도 마스터 프레임 속도를 따른다 (D-093)
-int AudioMixer::autoSyncOffsetMs()
+int AudioMixer::autoSyncOffsetMs(bool live)
 {
 	obs_video_info ovi = {};
 	obs_audio_info oai = {};
@@ -452,7 +453,14 @@ int AudioMixer::autoSyncOffsetMs()
 	const bool audio = obs_get_audio_info(&oai) && oai.samples_per_sec;
 	const double frame = video ? 1000.0 * ovi.fps_den / ovi.fps_num : 1000.0 / 30.0;
 	const double block = 1000.0 * AUDIO_OUTPUT_FRAMES / (audio ? oai.samples_per_sec : 48000);
-	return std::clamp(int(std::lround(2.0 * frame - block)), 0, 1000);
+	return std::clamp(int(std::lround((live ? 1.0 : 2.0) * frame - block)), 0, 1000);
+}
+
+int AudioMixer::syncOffsetMs(const Input *input) const
+{
+	if (syncAuto_ && input && obs_source_async_unbuffered(input->content()))
+		return autoSyncOffsetMs(true);
+	return syncOffsetMs_;
 }
 
 void AudioMixer::applySyncOffset(int ms)
@@ -460,7 +468,10 @@ void AudioMixer::applySyncOffset(int ms)
 	syncOffsetMs_ = std::clamp(ms, 0, 1000);
 	for (auto &[input, delay] : delays_)
 		applyDelay(input);
-	blog(LOG_INFO, "[audio] 싱크 보정: 소리 %+d ms%s", syncOffsetMs_, syncAuto_ ? " (자동)" : "");
+	if (syncAuto_)
+		blog(LOG_INFO, "[audio] 싱크 보정: 소리 %+d ms, 카메라 %+d ms (자동)", syncOffsetMs_, autoSyncOffsetMs(true));
+	else
+		blog(LOG_INFO, "[audio] 싱크 보정: 소리 %+d ms", syncOffsetMs_);
 }
 
 void AudioMixer::setSyncOffsetMs(int ms)
