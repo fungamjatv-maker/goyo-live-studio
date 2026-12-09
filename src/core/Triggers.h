@@ -61,6 +61,7 @@ private:
 	Input *active_ = nullptr;
 	Input *started_ = nullptr; // 전환 중에 이미 올라감을 처리한 입력
 	std::vector<Input *> overlays_;
+	std::vector<Input *> layers_; // 출력·오버레이에 올라간 입력의 레이어로 함께 나가는 입력 (자동 재생 대상)
 };
 
 } // namespace goyo::core

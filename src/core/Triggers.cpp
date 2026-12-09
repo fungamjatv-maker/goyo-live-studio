@@ -62,6 +62,7 @@ void Triggers::forgetInput(const Input *input)
 	if (started_ == input)
 		started_ = nullptr;
 	std::erase(overlays_, input);
+	std::erase(layers_, input);
 }
 
 void Triggers::clear()
@@ -70,6 +71,7 @@ void Triggers::clear()
 	states_.clear();
 	active_ = started_ = nullptr;
 	overlays_.clear();
+	layers_.clear();
 }
 
 void Triggers::fire(Input *input, Event event)
@@ -128,8 +130,27 @@ void Triggers::tick()
 		if (Input *in = studio_.overlays().input(i))
 			if (std::find(overlays.begin(), overlays.end(), in) == overlays.end())
 				overlays.push_back(in);
+	// 출력·오버레이에 올라간 입력의 레이어(켜진 것, 레이어의 레이어까지)도 함께 나간다 (vMix Layers)
+	std::vector<Input *> layers;
+	{
+		std::vector<Input *> todo = overlays;
+		if (now)
+			todo.push_back(now);
+		if (sw.program())
+			todo.push_back(sw.program());
+		for (size_t i = 0; i < todo.size(); ++i)
+			for (int l = 0; l < picture::kLayerCount; ++l) {
+				const Layer &layer = todo[i]->layer(l);
+				Input *in = layer.input;
+				if (!in || !layer.on || std::find(todo.begin(), todo.end(), in) != todo.end())
+					continue;
+				todo.push_back(in);
+				layers.push_back(in);
+			}
+	}
 	const auto onAir = [&](Input *in) {
-		return in == now || in == sw.program() || std::find(overlays.begin(), overlays.end(), in) != overlays.end();
+		return in == now || in == sw.program() || std::find(overlays.begin(), overlays.end(), in) != overlays.end() ||
+		       std::find(layers.begin(), layers.end(), in) != layers.end();
 	};
 
 	// 처음 추가한 영상은 첫 화면에서 멈춰 기다린다 (vMix)
@@ -219,6 +240,18 @@ void Triggers::tick()
 					deactivated(in);
 				fire(in, Event::OverlayOut);
 			}
+	}
+	// 레이어로 함께 나가는 영상도 출력에 올라가면 자동 재생, 내려가면 자동 일시정지
+	if (layers != layers_) {
+		const std::vector<Input *> before = layers_;
+		layers_ = layers;
+		for (Input *in : layers)
+			if (std::find(before.begin(), before.end(), in) == before.end() && in != active_ &&
+			    std::find(overlays_.begin(), overlays_.end(), in) == overlays_.end())
+				activated(in);
+		for (Input *in : before)
+			if (std::find(layers.begin(), layers.end(), in) == layers.end() && !onAir(in))
+				deactivated(in);
 	}
 }
 
