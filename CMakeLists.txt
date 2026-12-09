@@ -23,6 +23,11 @@ if(APPLE)
   endif()
 endif()
 
+if(WIN32)
+  # windows.h의 min/max 매크로가 std::min/max와 부딪치지 않게, 유니코드 API 기본
+  add_compile_definitions(NOMINMAX UNICODE _UNICODE)
+endif()
+
 include(cmake/GoyoObs.cmake)
 
 set(QT_NO_PRIVATE_MODULE_WARNING ON)

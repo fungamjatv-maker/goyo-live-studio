@@ -5,6 +5,7 @@
 
 #include <windows.h>
 #include <pdh.h>
+#include <pdhmsg.h> // PDH_MORE_DATA
 
 #include <algorithm>
 #include <vector>
