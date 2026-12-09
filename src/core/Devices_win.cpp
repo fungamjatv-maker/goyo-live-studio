@@ -111,6 +111,9 @@ std::vector<CameraFormat> cameraFormatsImpl(const std::string &cameraId)
 		obs_property_modified(formatList, s);
 		std::vector<std::pair<long long, std::string>> formats;
 		for (size_t i = 0; i < obs_property_list_item_count(formatList); ++i)
+			blog(LOG_INFO, "[camera] %s 형식 %lld '%s'%s", size.c_str(), obs_property_list_item_int(formatList, i),
+			     obs_property_list_item_name(formatList, i), obs_property_list_item_disabled(formatList, i) ? " (꺼짐)" : "");
+		for (size_t i = 0; i < obs_property_list_item_count(formatList); ++i)
 			if (!obs_property_list_item_disabled(formatList, i) && obs_property_list_item_int(formatList, i) != kFormatAny)
 				formats.emplace_back(obs_property_list_item_int(formatList, i), obs_property_list_item_name(formatList, i));
 		for (const auto &[format, name] : formats) {
