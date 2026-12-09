@@ -246,7 +246,9 @@ void AddInputDialog::addFilePage(const QString &icon, const QString &label, cons
 	recent->setSelectionMode(QAbstractItemView::ExtendedSelection);
 	recent->setTextElideMode(Qt::ElideMiddle);
 	recent->setToolTip(QStringLiteral("Recent items. Hold ⌘ or ⇧ to select several, double click to add immediately"));
-	recent->addItems(QSettings().value(recentKey).toStringList());
+	for (const QString &f : QSettings().value(recentKey).toStringList()) // 지워졌거나 옮긴 파일 · 폴더는 보이지 않는다
+		if (QFileInfo::exists(f))
+			recent->addItem(f);
 	l->addWidget(recent, 1);
 	auto *bottom = new QHBoxLayout();
 	QCheckBox *interlaced = nullptr;
@@ -354,7 +356,7 @@ AddInputDialog::Collect AddInputDialog::ndiPage(QStackedWidget *stack)
 	l->setContentsMargins(0, 0, 0, 0);
 	l->setSpacing(8);
 	stack->addWidget(page);
-	auto *note = headerLabel(QString(), page);
+	auto *note = headerLabel(QStringLiteral("Searching for NDI® sources on the network...  <a href=\"https://ndi.video\">ndi.video</a>"), page);
 	note->setOpenExternalLinks(true);
 	l->addWidget(note);
 	auto *list = new QListWidget(page);

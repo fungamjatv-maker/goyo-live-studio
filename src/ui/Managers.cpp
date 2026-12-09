@@ -107,6 +107,8 @@ QString kindName(core::Input::Kind kind)
 	case K::Virtual: return QStringLiteral("Virtual");
 	case K::List: return QStringLiteral("List");
 	case K::Mix: return QStringLiteral("Mix");
+	case K::Ndi: return QStringLiteral("NDI");
+	case K::SyncTest: return QStringLiteral("Colour Bars");
 	default: return QString::fromUtf8(core::Input::kindKey(kind));
 	}
 }
