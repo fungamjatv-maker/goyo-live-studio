@@ -990,12 +990,16 @@ bool MainWindow::readyToQuitForUpdate()
 
 void MainWindow::installUpdate(bool rollback)
 {
-	if (!readyToQuitForUpdate())
+	blog(LOG_INFO, "[update] 설치 시작 (%s)", rollback ? "되돌리기" : "새 버전");
+	if (!readyToQuitForUpdate()) {
+		blog(LOG_INFO, "[update] 설치 취소 (방송 · 녹화 중이거나 저장을 취소함)");
 		return;
+	}
 	QString error;
 	const bool ok = rollback ? core::Updater::launchRollback(projectPath_, &error)
 				 : updater_->launchInstaller(projectPath_, &error);
 	if (!ok) {
+		blog(LOG_WARNING, "[update] 설치 실행 실패: %s", qUtf8Printable(error));
 		QMessageBox::warning(this, QStringLiteral("Update"), QStringLiteral("Unable to install: %1").arg(error));
 		return;
 	}

@@ -149,8 +149,12 @@ void Updater::emitDownloaded(bool ok, const QString &error)
 QString Updater::currentVersion()
 {
 	// macOS는 Qt가 Info.plist(CFBundleVersion)에서 읽는다. 없으면 빌드할 때 넣은 버전
-	const QString v = QCoreApplication::applicationVersion();
-	return v.isEmpty() ? QStringLiteral(GOYO_VERSION) : v;
+	// 윈도우는 실행 파일의 버전 정보(0.8.2.0처럼 네 자리)를 읽으므로 세 자리로 맞춘다
+	QString v = QCoreApplication::applicationVersion();
+	if (v.isEmpty())
+		v = QStringLiteral(GOYO_VERSION);
+	const QStringList parts = v.split(QLatin1Char('.'));
+	return parts.size() > 3 ? parts.mid(0, 3).join(QLatin1Char('.')) : v;
 }
 
 QString Updater::engineVersion()
@@ -492,7 +496,7 @@ bool Updater::stage(QString *error)
 		swprintf(key, 64, L"\\StringFileInfo\\%04x%04x\\ProductName", tr->language, tr->codepage);
 		wchar_t *value = nullptr;
 		if (VerQueryValueW(data.data(), key, reinterpret_cast<void **>(&value), &len) && value)
-			product = QString::fromWCharArray(value);
+			product = QString::fromWCharArray(value).trimmed();
 	}
 	if (product != QLatin1String("GOYO LIVE STUDIO")) {
 		*error = QStringLiteral("The file belongs to another program (%1)").arg(product);

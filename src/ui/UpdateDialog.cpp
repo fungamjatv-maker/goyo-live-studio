@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ui/UpdateDialog.h"
 
+#include <util/base.h>
+
 #include "core/Updater.h"
 
 #include <QCheckBox>
@@ -250,6 +252,7 @@ void UpdateDialog::onDownloaded(bool ok, const QString &error)
 	progress_->setRange(0, 0);
 	QString stageError;
 	if (!updater_.stage(&stageError)) {
+		blog(LOG_WARNING, "[update] 설치 준비 실패: %s", qUtf8Printable(stageError));
 		setBusy(false, QString());
 		status_->setText(QStringLiteral("<span style='color:#ff8a80'>Unable to prepare the installation: %1</span>").arg(stageError.toHtmlEscaped()));
 		return;
