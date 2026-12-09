@@ -111,7 +111,11 @@ std::string encodePath(const std::string &path)
 	static const char *hex = "0123456789ABCDEF";
 	std::string out;
 	for (unsigned char c : path) {
-		if (std::isalnum(c) || c == '/' || c == '-' || c == '_' || c == '.' || c == '~') {
+		// 윈도우 경로의 '\'는 '/'로 바꾸고 드라이브의 ':'는 그대로 둔다 (obs-browser가 로컬 파일 주소를 만드는 방식과 같게).
+		// http://absolute/ 처리기는 %5C·%2F 같은 경로 구분자를 풀지 않아 그대로 두면 파일을 찾지 못한다
+		if (c == '\\')
+			c = '/';
+		if (std::isalnum(c) || c == '/' || c == ':' || c == '-' || c == '_' || c == '.' || c == '~') {
 			out += char(c);
 		} else {
 			out += '%';
