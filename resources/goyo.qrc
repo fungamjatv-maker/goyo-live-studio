@@ -1,6 +1,7 @@
 <!DOCTYPE RCC>
 <RCC version="1.0">
   <qresource prefix="/">
+    <file>theme.qss</file>
     <file>icons/gear.svg</file>
     <file>icons/spin-up.svg</file>
     <file>icons/spin-down.svg</file>
