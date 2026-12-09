@@ -1232,3 +1232,18 @@
 - macOS의 로컬 네트워크 권한: Info.plist에 NSLocalNetworkUsageDescription · NSBonjourServices(_ndi._tcp).
 - 시험: --picture-test에 우리 NDI 출력을 받아 보는 시험(찾기 · 화면 · 바뀜 따라가기 · 저장 후 다시 열기 · 원본이 꺼져도 마지막 화면).
 - 아직 확인 못 함: 다른 컴퓨터나 NDI 카메라에서 실제 네트워크(유선 · 무선)로 받기, NDI HX(압축) 원본, 4K 원본을 여러 개 받을 때의 부하.
+
+## D-099 윈도우 판 (2026-12-09)
+- 빌드: Parallels 윈도우 11 (ARM, x64 에뮬레이션)에 VS 2022 C++ 빌드 도구와 CMake. `scripts/build-obs-windows.ps1`이 obs-studio 33.0.1을 프론트엔드 없이 빌드한다
+  (브라우저 · DeckLink 켬, VST · 가상 캠 · WebRTC · VLC 끔). CMake 4는 CMAKE_POLICY_VERSION_MINIMUM을 환경 변수로 줘야 x86 하위 구성까지 전해진다.
+- 배포 폴더는 OBS의 rundir 구조를 그대로 따른다(bin/64bit · core/<모듈> · data). libobs 윈도우 로더가 현재 폴더 기준 `../../core`를 찾으므로
+  시작할 때 현재 폴더를 실행 파일 폴더로 옮긴다. 모듈 하나가 없으면 그 뒤를 찾지 않으므로 frontend-tools도 함께 둔다. `goyo-bundle` 대상이 OBS · Qt 파일을 복사한다.
+- 장치: 카메라는 dshow_input, 디스플레이는 monitor_capture, 창은 window_capture. 목록과 형식은 각 플러그인의 속성에서 읽는다.
+  modified 콜백은 obs_property_modified로 하나씩 차례대로 불러야 한다(apply_settings는 거꾸로 부른다).
+  프레임 수 범위를 알려 주지 않는 장치(Cam Link 4K)는 방송 화면 프레임 수를 고른다. Application(앱 소리) 입력은 윈도우에 없다.
+  카메라 소리는 dshow가 직접 내므로 이름으로 소리 장치를 짝짓지 않는다(두 번 들림).
+- MSVC: 긴 문자열(16 KB) 제한 때문에 테마를 qss 리소스로 옮김. VST3 SDK는 C++17. NOMINMAX · UNICODE.
+- 실행 파일 아이콘과 버전 정보(resources/windows).
+- 확인: 앱이 뜨고 맥과 같은 화면. Cam Link 4K 1080p YUY2 설정이 오류 없이 들어감(같은 VM의 vMix가 카메라를 쓰고 있어 그림은 못 봄).
+  디스플레이 캡처 그림 나옴. --picture-test 대부분 통과(VM 에뮬레이션이 느려 시간에 민감한 몇 개가 가끔 실패).
+- 아직: 설치 파일(Inno Setup), NDI 런타임 경로, 업데이트 확인.
