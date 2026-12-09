@@ -801,10 +801,19 @@ void SettingsDialog::buildAbout(QWidget *page)
 	auto *upd = new QHBoxLayout;
 	upd->setContentsMargins(150, 4, 0, 0);
 	auto *check = new QPushButton(QStringLiteral("Check for Updates"), page);
+	// 눈에 잘 띄게 크고 빨갛게 (사용자 요청)
+	check->setObjectName(QStringLiteral("AboutUpdate"));
+	check->setMinimumSize(220, 44);
+	check->setCursor(Qt::PointingHandCursor);
+	check->setStyleSheet(QStringLiteral(
+		"QPushButton#AboutUpdate { background:#d93025; color:white; border:1px solid #b3261e; border-radius:6px;"
+		" font-size:16px; font-weight:800; padding:8px 22px; }"
+		"QPushButton#AboutUpdate:hover { background:#e8453a; }"
+		"QPushButton#AboutUpdate:pressed { background:#b3261e; }"));
 	auto *notes = new QPushButton(QStringLiteral("Release Notes"), page);
 	auto *status = new QLabel(hooks_.updateStatus ? hooks_.updateStatus() : QString(), page);
 	upd->addWidget(check);
-	upd->addWidget(notes);
+	upd->addWidget(notes, 0, Qt::AlignVCenter);
 	upd->addWidget(status, 1);
 	v->addLayout(upd);
 	connect(check, &QPushButton::clicked, this, [this]() {
