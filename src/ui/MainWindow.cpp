@@ -682,6 +682,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	outputsTimer_ = new QTimer(this);
 	outputsTimer_->setInterval(1000);
 	connect(outputsTimer_, &QTimer::timeout, this, [this]() {
+		studio_->outputs().logStreamHealth();
 		refreshOutputs();
 		statusBar_->update(perf_->sample());
 		// 유튜브 재생 페이지에 출력 상태 알리기 (페이지가 늦게 열린 경우 처음 상태 맞추기, D-052)

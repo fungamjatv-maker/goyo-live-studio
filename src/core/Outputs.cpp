@@ -264,6 +264,10 @@ struct Outputs::Live {
 	OBSServiceAutoRelease service;
 	OBSOutputAutoRelease output;
 	std::string outputType;
+	struct Mark { // 전송 상태를 마지막으로 적은 때의 누적값
+		int64_t ns = 0, total = 0, dropped = 0;
+		uint64_t bytes = 0;
+	} drops, minute;
 	// 출력보다 나중에 선언 → 먼저 파괴되어 시그널부터 끊긴다
 	OBSSignal sigStart, sigStop, sigStopping, sigReconnect, sigReconnectOk;
 
@@ -930,18 +934,12 @@ void Outputs::setChannelState(const std::string &id, State state, const std::str
 	blog(state == State::Error ? LOG_WARNING : LOG_INFO, "[stream] %s: %s %s", c ? c->name.c_str() : id.c_str(),
 	     stateText(state), error.c_str());
 	// 상태 창 기록
-	const std::time_t now = std::time(nullptr);
-	char stamp[16];
-	std::strftime(stamp, sizeof(stamp), "%H:%M:%S", std::localtime(&now));
-	std::string line = std::string("[") + stamp + "] " + (c ? std::to_string(c->slot + 1) + " " + c->name : id) + ": " +
-			   stateText(state);
+	std::string line = stateText(state);
 	if (state == State::Reconnecting && retry > 0)
 		line += " (in " + std::to_string(retry) + " seconds)";
 	if (!error.empty())
 		line += " — " + error;
-	streamLog_.push_back(line);
-	if (streamLog_.size() > 200)
-		streamLog_.erase(streamLog_.begin(), streamLog_.begin() + long(streamLog_.size() - 200));
+	addStreamLog(c, id, line);
 	notify();
 }
 
@@ -1310,6 +1308,54 @@ void Outputs::setProfiles(const std::vector<Profile> &profiles, int active)
 	activeProfile_ = std::clamp(active, 0, int(profiles_.size()) - 1);
 	streamSettings_ = profiles_[size_t(activeProfile_)].settings;
 	setChannels(profiles_[size_t(activeProfile_)].channels);
+}
+
+void Outputs::addStreamLog(const Channel *channel, const std::string &id, const std::string &text)
+{
+	const std::time_t now = std::time(nullptr);
+	char stamp[16];
+	std::strftime(stamp, sizeof(stamp), "%H:%M:%S", std::localtime(&now));
+	streamLog_.push_back(std::string("[") + stamp + "] " + (channel ? std::to_string(channel->slot + 1) + " " + channel->name : id) +
+			     ": " + text);
+	if (streamLog_.size() > 200)
+		streamLog_.erase(streamLog_.begin(), streamLog_.begin() + long(streamLog_.size() - 200));
+}
+
+void Outputs::logStreamHealth()
+{
+	const int64_t now = int64_t(os_gettime_ns());
+	for (const auto &live : lives_) {
+		if (live->status.state != State::Live || !live->output || !obs_output_active(live->output)) {
+			live->drops = live->minute = {};
+			continue;
+		}
+		const Live::Mark cur = {now, obs_output_get_total_frames(live->output), obs_output_get_frames_dropped(live->output),
+					obs_output_get_total_bytes(live->output)};
+		// 처음이거나 다시 접속해 누적값이 줄었으면 여기부터 센다
+		for (Live::Mark *m : {&live->drops, &live->minute})
+			if (!m->ns || cur.total < m->total || cur.dropped < m->dropped || cur.bytes < m->bytes)
+				*m = cur;
+		const auto mbps = [&cur](const Live::Mark &m) { return double(cur.bytes - m.bytes) * 8000.0 / double(cur.ns - m.ns); };
+		const Channel *c = channel(live->id);
+		const char *name = c ? c->name.c_str() : live->id.c_str();
+		if (const Live::Mark m = live->drops; now - m.ns >= 10000000000LL) {
+			const long long lost = cur.dropped - m.dropped, total = cur.total - m.total;
+			if (lost > 0) {
+				const double sec = double(now - m.ns) / 1e9;
+				blog(LOG_WARNING, "[stream] %s: 지난 %.0f초에 프레임 %lld / %lld개 빠짐 (인터넷 전송 %.2f Mbps)", name, sec, lost, total,
+				     mbps(m));
+				char text[96];
+				std::snprintf(text, sizeof(text), "Dropped %lld of %lld frames in %.0f seconds (%.2f Mbps)", lost, total, sec, mbps(m));
+				addStreamLog(c, live->id, text);
+			}
+			live->drops = cur;
+		}
+		if (const Live::Mark m = live->minute; now - m.ns >= 60000000000LL) {
+			blog(LOG_INFO, "[stream] %s: 전송 %.2f Mbps, 지금까지 빠진 프레임 %lld / %lld개", name, mbps(m), (long long)cur.dropped,
+			     (long long)cur.total);
+			live->minute = cur;
+		}
+	}
 }
 
 std::vector<Outputs::ChannelStats> Outputs::channelStats() const

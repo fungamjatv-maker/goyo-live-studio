@@ -244,6 +244,9 @@ public:
 		uint64_t totalBytes = 0;
 	};
 	std::vector<ChannelStats> channelStats() const;
+	// 송출 전송 상태를 기록에 남긴다 (D-097). 화면 타이머가 1초마다 부른다 (메인 스레드).
+	// 프레임이 빠진 10초마다 개수와 속도를, 괜찮아도 1분마다 한 줄
+	void logStreamHealth();
 	// 송출 기록 (vMix Streaming Status 창): "[시:분:초] 2 치지직: 송출 중" 같은 줄, 최근 200줄
 	const std::vector<std::string> &streamLog() const { return streamLog_; }
 
@@ -273,6 +276,7 @@ private:
 	static obs_data_t *recordOutputSettings(const std::string &path, const std::string &folder, const std::string &name,
 						const std::string &format, bool split); // 호출자가 해제
 	Live *liveOf(const std::string &id) const;
+	void addStreamLog(const Channel *channel, const std::string &id, const std::string &text); // 상태 창 한 줄
 	void setChannelState(const std::string &id, State state, const std::string &error = {}, int retry = 0);
 	void notify();
 
