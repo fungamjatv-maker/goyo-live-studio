@@ -16,11 +16,11 @@ if (-not $Version) { throw 'CMakeLists.txt에서 버전을 찾지 못함' }
 $Dist = (Resolve-Path "$Build\dist\Release").Path
 if (-not (Test-Path "$Dist\bin\64bit\GoyoLiveStudio.exe")) { throw "앱이 없습니다: $Dist" }
 
-$Iscc = @("$env:ProgramFiles\Inno Setup 7\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+$Iscc = @("$Root\tools\inno\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $Iscc) { throw 'Inno Setup(ISCC.exe)이 없습니다' }
 
 # VS 빌드 도구에 들어 있는 VC++ 런타임 설치 파일
-$Vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+$Vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -prerelease -products * -property installationPath
 $Redist = Get-ChildItem "$Vs\VC\Redist\MSVC" -Directory | Where-Object { $_.Name -match '^\d' } | Sort-Object { [version]$_.Name } -Descending |
   ForEach-Object { "$($_.FullName)\vc_redist.x64.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $Redist) { throw 'vc_redist.x64.exe를 찾지 못함' }
