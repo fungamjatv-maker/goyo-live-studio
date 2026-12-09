@@ -1688,6 +1688,17 @@ void MainWindow::showForTest(const QString &what)
 		QString error;
 		if (!web_->listen(number(1), QStringLiteral("admin"), p.value(2).toStdString(), error))
 			blog(LOG_WARNING, "[test] 웹 컨트롤러: %s", error.toUtf8().constData());
+	} else if (p[0] == QLatin1String("devices")) { // devices: 카메라 · 디스플레이 · 창 목록을 로그에 (윈도우 이식 확인)
+		const auto dump = [](const char *what, const std::vector<core::devices::Device> &list) {
+			blog(LOG_INFO, "[test] %s %zu개", what, list.size());
+			for (const core::devices::Device &d : list)
+				blog(LOG_INFO, "[test]   %s = %s", d.name.c_str(), d.id.c_str());
+		};
+		dump("카메라", core::devices::cameras());
+		dump("디스플레이", core::devices::displays());
+		dump("창", core::devices::windows());
+		for (const core::devices::Device &d : core::devices::cameras())
+			blog(LOG_INFO, "[test] %s 형식 %zu개", d.name.c_str(), core::devices::cameraFormats(d.id).size());
 	} else if (p[0] == QLatin1String("snapshot")) { // snapshot:파일
 		blog(LOG_INFO, "[test] 스냅샷 %s", grabOutput().save(p.value(1)) ? "저장" : "실패");
 	} else if (p[0] == QLatin1String("add")) {
