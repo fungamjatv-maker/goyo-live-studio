@@ -497,66 +497,85 @@ void InputSettingsDialog::buildGeneral(QWidget *page)
 			c->setCurrentIndex(std::max(0, c->findData(QString::fromStdString(input_->scan()))));
 		});
 	}
-	if (input_->isSlideshow()) {
-		// 슬라이드 설정을 여기서도 바로 고른다 (D-061의 슬라이드 설정 창과 같은 값)
-		const auto setSlide = [this](const std::function<void(obs_data_t *)> &change) {
-			if (loading_)
-				return;
-			OBSDataAutoRelease s = input_->settings();
-			change(s);
-			input_->updateSettings(s);
-			if (studio_.onInputEdited)
-				studio_.onInputEdited();
+	if (input_->hasVideo()) {
+		// 가운데 빈 곳에 슬라이드 단추만: 16:9 · 4:3 (발표만) | 수동 · 자동 (D-061의 슬라이드 설정 창과 같은 값).
+		// 이 입력이 발표·사진이 아니면 레이어에 올린 첫 발표·사진 입력을 조정한다 (기본배경 위에 PPT를 올린 경우)
+		const auto slideTarget = [this]() -> Input * {
+			if (input_->isSlideshow())
+				return input_;
+			for (int i = 0; i < core::picture::kLayerCount; ++i)
+				if (Input *in = input_->layer(i).input; in && in->isSlideshow())
+					return in;
+			return nullptr;
 		};
-		if (input_->kind() == Input::Kind::PowerPoint) {
-			// 16:9 = 화면을 꽉 채우고 넘치는 위아래를 자름 · 4:3 = 양옆 여백
-			auto *aspect = new QComboBox(page);
-			aspect->addItem(QStringLiteral("16:9"), QStringLiteral("16:9"));
-			aspect->addItem(QStringLiteral("4:3"), QStringLiteral("4:3"));
-			aspect->setToolTip(QStringLiteral("16:9 fills the screen · 4:3 keeps the sides empty"));
-			add(QStringLiteral("Slide Aspect"), aspect);
-			connect(aspect, &QComboBox::currentIndexChanged, this, [aspect, setSlide]() {
-				setSlide([aspect](obs_data_t *d) {
-					obs_data_set_string(d, "aspect", aspect->currentData().toString().toUtf8().constData());
-				});
-			});
-			reload_.push_back([this, aspect]() {
-				OBSDataAutoRelease s = input_->settings();
-				QString value = QString::fromUtf8(obs_data_get_string(s, "aspect"));
-				if (const auto files = input_->slideFiles(); value.isEmpty() && !files.empty())
-					value = QString::fromStdString(core::slides::naturalAspect(files.front()));
-				aspect->setCurrentIndex(std::max(0, aspect->findData(value)));
-			});
-		}
-		// 넘김: 수동(Space · Enter · 다음 단추) 또는 자동(간격마다)
-		auto *advance = new QComboBox(page);
-		advance->addItem(QStringLiteral("Manual (Space / Enter)"), false);
-		advance->addItem(QStringLiteral("Auto Play"), true);
-		add(QStringLiteral("Slide Advance"), advance);
-		auto *interval = new QDoubleSpinBox(page);
-		interval->setRange(0.5, 3600.0);
-		interval->setDecimals(1);
-		interval->setSuffix(QStringLiteral(" seconds"));
-		interval->setKeyboardTracking(false);
-		add(QStringLiteral("Auto Play Interval"), interval);
-		connect(advance, &QComboBox::currentIndexChanged, this, [this, advance, interval]() {
-			const bool on = advance->currentData().toBool();
-			interval->setEnabled(on);
-			if (loading_)
+		auto *bar = new QWidget(page);
+		auto *bl = new QHBoxLayout(bar);
+		bl->setContentsMargins(0, 16, 0, 0);
+		bl->setSpacing(4);
+		auto *target = new QLabel(bar);
+		bl->addWidget(target);
+		const auto toggle = [&](const QString &text, const QString &tip) {
+			auto *b = new QPushButton(text, bar);
+			b->setCheckable(true);
+			b->setAutoDefault(false);
+			b->setMinimumSize(72, 30);
+			b->setToolTip(tip);
+			bl->addWidget(b);
+			return b;
+		};
+		auto *wide = toggle(QStringLiteral("16:9"), QStringLiteral("Fills the screen"));
+		auto *normal = toggle(QStringLiteral("4:3"), QStringLiteral("Keeps the sides empty"));
+		auto *gap = new QWidget(bar);
+		gap->setFixedWidth(20);
+		bl->addWidget(gap);
+		auto *manual = toggle(QStringLiteral("Manual"), QStringLiteral("Next slide with Space or Enter"));
+		auto *autoPlay = toggle(QStringLiteral("Auto"), QStringLiteral("Advances automatically at the Auto Play Interval"));
+		bl->addStretch(1);
+		const auto setAspect = [this, slideTarget](const char *value) {
+			Input *in = slideTarget();
+			if (loading_ || !in)
 				return;
-			input_->setSlideAuto(on);
+			OBSDataAutoRelease s = in->settings();
+			obs_data_set_string(s, "aspect", value);
+			in->updateSettings(s);
 			if (studio_.onInputEdited)
 				studio_.onInputEdited();
+			refresh();
+		};
+		const auto setAuto = [this, slideTarget](bool on) {
+			Input *in = slideTarget();
+			if (loading_ || !in)
+				return;
+			in->setSlideAuto(on);
+			if (studio_.onInputEdited)
+				studio_.onInputEdited();
+			refresh();
+		};
+		connect(wide, &QPushButton::clicked, this, [setAspect]() { setAspect("16:9"); });
+		connect(normal, &QPushButton::clicked, this, [setAspect]() { setAspect("4:3"); });
+		connect(manual, &QPushButton::clicked, this, [setAuto]() { setAuto(false); });
+		connect(autoPlay, &QPushButton::clicked, this, [setAuto]() { setAuto(true); });
+		reload_.push_back([this, slideTarget, bar, target, wide, normal, gap, manual, autoPlay]() {
+			Input *in = slideTarget();
+			bar->setVisible(in != nullptr);
+			if (!in)
+				return;
+			target->setText(in == input_ ? QString() : QStringLiteral("%1 ").arg(QString::fromStdString(in->name())));
+			target->setVisible(in != input_);
+			const bool ppt = in->kind() == Input::Kind::PowerPoint;
+			wide->setVisible(ppt);
+			normal->setVisible(ppt);
+			gap->setVisible(ppt);
+			OBSDataAutoRelease s = in->settings();
+			std::string value = obs_data_get_string(s, "aspect");
+			if (const auto files = in->slideFiles(); value.empty() && !files.empty())
+				value = core::slides::naturalAspect(files.front());
+			wide->setChecked(value != "4:3");
+			normal->setChecked(value == "4:3");
+			manual->setChecked(!in->isSlideAuto());
+			autoPlay->setChecked(in->isSlideAuto());
 		});
-		connect(interval, &QDoubleSpinBox::valueChanged, this, [interval, setSlide](double v) {
-			setSlide([v](obs_data_t *d) { obs_data_set_int(d, "interval_ms", qRound64(v * 1000.0)); });
-		});
-		reload_.push_back([this, advance, interval]() {
-			OBSDataAutoRelease s = input_->settings();
-			interval->setValue(double(obs_data_get_int(s, "interval_ms")) / 1000.0);
-			advance->setCurrentIndex(input_->isSlideAuto() ? 1 : 0);
-			interval->setEnabled(input_->isSlideAuto());
-		});
+		g->addWidget(bar, row++, 0, 1, 2);
 	}
 	g->setRowStretch(row, 1);
 
