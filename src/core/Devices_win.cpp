@@ -7,6 +7,7 @@
 #include "core/Devices.h"
 
 #include <obs.hpp>
+#include <util/base.h>
 
 #include <cmath>
 #include <cstdio>
@@ -84,48 +85,54 @@ std::vector<CameraFormat> cameraFormatsImpl(const std::string &cameraId)
 	obs_properties_t *props = obs_get_source_properties(kCameraSource);
 	if (!props)
 		return out;
+	obs_property_t *deviceList = obs_properties_get(props, "video_device_id");
+	obs_property_t *sizeList = obs_properties_get(props, "resolution");
+	obs_property_t *formatList = obs_properties_get(props, "video_format");
+	obs_property_t *rateList = obs_properties_get(props, "frame_interval");
+	if (!deviceList || !sizeList || !formatList || !rateList) {
+		obs_properties_destroy(props);
+		return out;
+	}
+	// 필요한 콜백만 차례로 부른다: 장치 → 해상도 목록, 형식 → 그 해상도의 형식 · 프레임 수 목록
 	OBSDataAutoRelease s = obs_data_create();
 	obs_data_set_string(s, "video_device_id", cameraId.c_str());
-	obs_data_set_int(s, "res_type", 1); // 사용자 지정: 해상도 · 형식 · 프레임 수 목록이 채워진다
-	obs_properties_apply_settings(props, s);
+	obs_data_set_int(s, "res_type", 1); // 사용자 지정
+	obs_property_modified(deviceList, s);
 	std::vector<std::string> sizes;
-	if (obs_property_t *p = obs_properties_get(props, "resolution"))
-		for (size_t i = 0; i < obs_property_list_item_count(p); ++i)
-			if (!obs_property_list_item_disabled(p, i))
-				sizes.emplace_back(obs_property_list_item_string(p, i));
+	for (size_t i = 0; i < obs_property_list_item_count(sizeList); ++i)
+		sizes.emplace_back(obs_property_list_item_string(sizeList, i));
 	for (const std::string &size : sizes) {
 		int w = 0, h = 0;
 		if (std::sscanf(size.c_str(), "%dx%d", &w, &h) != 2 || w <= 0 || h <= 0)
 			continue;
 		obs_data_set_string(s, "resolution", size.c_str());
+		obs_data_set_int(s, "frame_interval", -1); // FPS_MATCHING: 프레임 수와 상관없이 모든 형식
 		obs_data_set_int(s, "video_format", kFormatAny);
-		obs_data_set_int(s, "frame_interval", -1); // FPS_MATCHING: 모든 형식이 목록에 나온다
-		obs_properties_apply_settings(props, s);
+		obs_property_modified(formatList, s);
 		std::vector<std::pair<long long, std::string>> formats;
-		if (obs_property_t *p = obs_properties_get(props, "video_format"))
-			for (size_t i = 0; i < obs_property_list_item_count(p); ++i)
-				if (!obs_property_list_item_disabled(p, i) && obs_property_list_item_int(p, i) != kFormatAny)
-					formats.emplace_back(obs_property_list_item_int(p, i), obs_property_list_item_name(p, i));
+		for (size_t i = 0; i < obs_property_list_item_count(formatList); ++i)
+			if (!obs_property_list_item_disabled(formatList, i) && obs_property_list_item_int(formatList, i) != kFormatAny)
+				formats.emplace_back(obs_property_list_item_int(formatList, i), obs_property_list_item_name(formatList, i));
 		for (const auto &[format, name] : formats) {
 			obs_data_set_int(s, "video_format", format);
-			obs_properties_apply_settings(props, s);
+			obs_property_modified(formatList, s);
 			CameraFormat f;
 			f.width = w;
 			f.height = h;
 			f.pixel = name;
 			f.key = size + "|" + std::to_string(format);
 			f.rank = int(format); // 플러그인 순서: 압축 안 한 형식(NV12, YUY2 …)이 MJPEG · H264보다 먼저
-			if (obs_property_t *p = obs_properties_get(props, "frame_interval"))
-				for (size_t i = 0; i < obs_property_list_item_count(p); ++i) {
-					const long long interval = obs_property_list_item_int(p, i);
-					if (interval > 0 && !obs_property_list_item_disabled(p, i))
-						f.rates.push_back(rateOf(interval));
-				}
+			for (size_t i = 0; i < obs_property_list_item_count(rateList); ++i) {
+				const long long interval = obs_property_list_item_int(rateList, i);
+				if (interval > 0 && !obs_property_list_item_disabled(rateList, i))
+					f.rates.push_back(rateOf(interval));
+			}
 			if (!f.rates.empty())
 				out.push_back(std::move(f));
 		}
 	}
 	obs_properties_destroy(props);
+	blog(LOG_INFO, "[camera] 형식 목록: 해상도 %zu, 형식 %zu", sizes.size(), out.size());
 	return out;
 }
 
