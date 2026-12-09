@@ -1252,3 +1252,12 @@
   AppId는 고정(업데이트 설치 · 제거의 열쇠). 사용자 설정 · 로그는 %APPDATA%에 있으므로 제거해도 남는다.
   서명하지 않았으므로 처음 받을 때 SmartScreen 경고가 뜰 수 있다. 처음 실행은 윈도우 보안 검사로 느리다(VM에서 약 2분, 두 번째부터 1.5초).
 - 아직: NDI 런타임 경로, 윈도우 업데이트 확인(현재 업데이트 정보는 맥 zip만).
+
+## D-100 맥 배포 파일(DMG)과 사용 설명서 (2026-12-09)
+- 사용자 지시: 맥에서도 나눠 줄 수 있게. `scripts/make-dmg-macos.sh` → dist/GOYO-Live-Studio-<버전>-macOS.dmg (약 190 MB, Apple Silicon, macOS 13 이상).
+  안에 앱 · 응용 프로그램 폴더 바로 가기 · 사용 설명서 PDF(docs/manual) · "처음 열 때 읽어 주세요.txt".
+- 자동 업데이트용 zip(make-release.sh)은 그대로 둔다. DMG는 처음 설치하는 사람용.
+- Apple 개발자 인증서가 없어 ad-hoc 서명이고 공증(notarization)도 없다. 받은 파일은 Gatekeeper가 막으므로(spctl: rejected)
+  시스템 설정 › 개인정보 보호 및 보안 › "그래도 열기"로 한 번 허용하라고 읽어 주세요 파일에 적었다. 없애려면 Apple Developer Program 가입 후 서명 · 공증이 필요하다.
+- 확인: DMG를 붙여 앱을 다른 폴더로 복사 → 서명 검증 통과, 모듈 모두 읽힘, 예시 프로젝트(입력 6개) 열림.
+- 사용 설명서: 한국어 PDF 20쪽(docs/manual). vMix와 다른 기능에 "GOYO 전용" 표시, 부록에 vMix 비교표.
