@@ -111,9 +111,6 @@ std::vector<CameraFormat> cameraFormatsImpl(const std::string &cameraId)
 		obs_property_modified(formatList, s);
 		std::vector<std::pair<long long, std::string>> formats;
 		for (size_t i = 0; i < obs_property_list_item_count(formatList); ++i)
-			blog(LOG_INFO, "[camera] %s 형식 %lld '%s'%s", size.c_str(), obs_property_list_item_int(formatList, i),
-			     obs_property_list_item_name(formatList, i), obs_property_list_item_disabled(formatList, i) ? " (꺼짐)" : "");
-		for (size_t i = 0; i < obs_property_list_item_count(formatList); ++i)
 			if (!obs_property_list_item_disabled(formatList, i) && obs_property_list_item_int(formatList, i) != kFormatAny)
 				formats.emplace_back(obs_property_list_item_int(formatList, i), obs_property_list_item_name(formatList, i));
 		for (const auto &[format, name] : formats) {
@@ -129,6 +126,15 @@ std::vector<CameraFormat> cameraFormatsImpl(const std::string &cameraId)
 				const long long interval = obs_property_list_item_int(rateList, i);
 				if (interval > 0 && !obs_property_list_item_disabled(rateList, i))
 					f.rates.push_back(rateOf(interval));
+			}
+			if (f.rates.empty()) {
+				// 프레임 수 범위를 알려 주지 않는 장치 (모든 값이 꺼져 있음): 방송 화면의 프레임 수로 두면
+				// 플러그인이 장치를 열 때 가장 가까운 값을 고른다
+				obs_video_info ovi = {};
+				if (obs_get_video_info(&ovi))
+					f.rates.push_back({ovi.fps_num, ovi.fps_den});
+				blog(LOG_INFO, "[camera] %s %s: 장치가 프레임 수를 알려 주지 않아 방송 화면 값을 씀", size.c_str(),
+				     name.c_str());
 			}
 			if (!f.rates.empty())
 				out.push_back(std::move(f));
