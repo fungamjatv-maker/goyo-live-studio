@@ -14,6 +14,13 @@
 #include "ui/VmixWidgets.h"
 
 #include <QCheckBox>
+#include <QCoreApplication>
+#include <QDesktopServices>
+#include <QDir>
+#include <QPainter>
+#include <QPainterPath>
+#include <QSysInfo>
+#include <QUrl>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFileDialog>
@@ -67,6 +74,7 @@ SettingsDialog::SettingsDialog(core::Studio &studio, Hooks hooks, QWidget *paren
 	buildWeb(tabs_->addPage(QStringLiteral("Web Controller")));
 	buildShortcuts(tabs_->addPage(QStringLiteral("Shortcuts")));
 	buildAlerts(tabs_->addPage(QStringLiteral("Alerts")));
+	buildManual(tabs_->addPage(QStringLiteral("사용 설명서")));
 	buildAbout(tabs_->addPage(QStringLiteral("About")));
 
 	// ---- 왼쪽 아래: Import · Export · Default ----
@@ -646,25 +654,206 @@ void SettingsDialog::buildAlerts(QWidget *page)
 	});
 }
 
+namespace {
+
+// 앱과 함께 배포한 사용 설명서 PDF (맥: 번들 Resources/manual, 윈도우: 배포 폴더의 manual)
+QString manualPath()
+{
+	const QString app = QCoreApplication::applicationDirPath();
+#ifdef Q_OS_MACOS
+	const QString dir = app + QStringLiteral("/../Resources/manual");
+#else
+	const QString dir = app + QStringLiteral("/../../manual");
+#endif
+	const QStringList pdfs = QDir(dir).entryList({QStringLiteral("*.pdf")}, QDir::Files, QDir::Name);
+	return pdfs.isEmpty() ? QString() : QDir(dir).absoluteFilePath(pdfs.first());
+}
+
+// 로고: 파란 둥근 네모 안의 재생 표시 (상단 바의 ▷와 같은 모양)
+QPixmap logoPixmap(int size, qreal dpr)
+{
+	QPixmap pm(QSize(size, size) * dpr);
+	pm.setDevicePixelRatio(dpr);
+	pm.fill(Qt::transparent);
+	QPainter p(&pm);
+	p.setRenderHint(QPainter::Antialiasing);
+	QLinearGradient g(0, 0, size, size);
+	g.setColorAt(0, QColor(0x1f, 0x6f, 0xeb));
+	g.setColorAt(1, QColor(0x0b, 0x3f, 0x99));
+	p.setPen(Qt::NoPen);
+	p.setBrush(g);
+	p.drawRoundedRect(QRectF(0, 0, size, size), size * 0.22, size * 0.22);
+	QPainterPath tri;
+	const qreal s = size;
+	tri.moveTo(s * 0.37, s * 0.28);
+	tri.lineTo(s * 0.72, s * 0.5);
+	tri.lineTo(s * 0.37, s * 0.72);
+	tri.closeSubpath();
+	p.setPen(QPen(Qt::white, s * 0.05, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+	p.setBrush(Qt::NoBrush);
+	p.drawPath(tri);
+	return pm;
+}
+
+QString platformText()
+{
+#if defined(Q_OS_MACOS)
+	const QString os = QStringLiteral("macOS");
+#elif defined(Q_OS_WIN)
+	const QString os = QStringLiteral("Windows");
+#else
+	const QString os = QSysInfo::productType();
+#endif
+	QString arch = QSysInfo::buildCpuArchitecture();
+	if (arch == QLatin1String("x86_64"))
+		arch = QStringLiteral("x64");
+	return os + QLatin1Char(' ') + arch;
+}
+
+// 업데이트 정보 주소가 GitHub 릴리스면 릴리스 목록, 아니면 그 주소
+QUrl releaseNotesUrl()
+{
+	const QString feed = core::Updater::feedUrl().toString();
+	const int at = feed.indexOf(QStringLiteral("/releases"));
+	return QUrl(at > 0 ? feed.left(at) + QStringLiteral("/releases") : feed);
+}
+
+} // namespace
+
+void SettingsDialog::buildManual(QWidget *page)
+{
+	auto *v = new QVBoxLayout(page);
+	v->setContentsMargins(24, 20, 24, 20);
+	v->setSpacing(12);
+	auto *title = new QLabel(QStringLiteral("<span style='font-size:20px;font-weight:800'>사용 설명서</span>"), page);
+	v->addWidget(title);
+	v->addWidget(note(QStringLiteral("설치부터 화면 구성, 입력 · 전환 · 오버레이, 소리, 녹화 · 송출, 문제 해결까지 한국어로 설명합니다. "
+					 "vMix와 다른 기능에는 \"GOYO 전용\" 표시가 붙어 있습니다."),
+			  page));
+	const QString path = manualPath();
+	auto *open = new QPushButton(QStringLiteral("사용 설명서 열기 (PDF)"), page);
+	open->setObjectName(QStringLiteral("ManualOpen"));
+	open->setMinimumHeight(40);
+	open->setEnabled(!path.isEmpty());
+	v->addWidget(open, 0, Qt::AlignLeft);
+	auto *where = note(path.isEmpty() ? QStringLiteral("사용 설명서 파일을 찾지 못했습니다. 앱을 다시 설치해 주세요.")
+					  : QStringLiteral("파일: %1").arg(QDir::toNativeSeparators(QDir::cleanPath(path))),
+			   page);
+	where->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	v->addWidget(where);
+	auto *toc = new QLabel(QStringLiteral("<b>차례</b><br>"
+					      "1. 이 설명서 보는 법<br>2. 설치하기<br>3. 화면 둘러보기<br>4. 입력 넣기<br>"
+					      "5. 화면 바꾸기 (전환 · 오버레이)<br>6. 소리 다루기 (오디오 믹서)<br>"
+					      "7. 내보내기 (녹화 · 송출 · MultiCorder · External)<br>"
+					      "8. 더 많은 기능 (PlayList · MultiView · 자막 · Mix · 웹 브라우저)<br>"
+					      "9. 창 배치 바꾸기 (떼어 내기 · 크기 막대)<br>10. 프로젝트 저장과 설정<br>"
+					      "11. 문제가 생겼을 때<br>12. 부록: vMix와 다른 점 한눈에 보기"),
+				page);
+	toc->setStyleSheet(QStringLiteral("line-height:150%"));
+	v->addSpacing(6);
+	v->addWidget(toc);
+	v->addStretch(1);
+	connect(open, &QPushButton::clicked, this, [path]() { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
+}
+
 void SettingsDialog::buildAbout(QWidget *page)
 {
 	auto *v = new QVBoxLayout(page);
-	v->setContentsMargins(20, 18, 20, 18);
-	v->setSpacing(10);
-	auto *name = new QLabel(QStringLiteral("<h2>GOYO LIVE STUDIO</h2>Version %1<br>libobs %2")
-					.arg(core::Updater::currentVersion(), QString::fromStdString(core::ObsCore::libobsVersion())),
+	v->setContentsMargins(24, 18, 24, 14);
+	v->setSpacing(8);
+
+	// 1) 로고 · 이름 · 판
+	auto *head = new QHBoxLayout;
+	head->setSpacing(14);
+	auto *logo = new QLabel(page);
+	logo->setPixmap(logoPixmap(58, devicePixelRatioF()));
+	head->addWidget(logo);
+	auto *name = new QLabel(QStringLiteral("<div style='font-size:24px;font-weight:800;letter-spacing:1.5px'>GOYO LIVE STUDIO</div>"
+					       "<div style='color:#5b6578'>Free Edition</div>"),
 				page);
-	v->addWidget(name);
-	v->addWidget(note(QStringLiteral("Free software under the GNU General Public License version 2 or later.\n"
-					 "NDI® is a registered trademark of Vizrt NDI AB."),
-			  page));
-	auto *update = new QPushButton(QStringLiteral("Check for Updates"), page);
-	v->addWidget(update, 0, Qt::AlignLeft);
-	v->addStretch(1);
-	connect(update, &QPushButton::clicked, this, [this]() {
+	head->addWidget(name, 1);
+	v->addLayout(head);
+
+	// 2) 버전 정보: 앱에 새겨진 값이므로 업데이트로 새 앱이 깔리면 저절로 바뀐다
+	auto *info = new QGridLayout;
+	info->setHorizontalSpacing(14);
+	info->setVerticalSpacing(5);
+	info->setContentsMargins(72, 8, 0, 0);
+	const std::pair<QString, QString> rows[] = {
+		{QStringLiteral("Version"), core::Updater::currentVersion()},
+		{QStringLiteral("Build"), QStringLiteral(GOYO_BUILD_DATE) + QStringLiteral(" · ") + platformText()},
+		{QStringLiteral("Engine"), QStringLiteral("libobs ") + QString::fromStdString(core::ObsCore::libobsVersion())},
+	};
+	int r = 0;
+	for (const auto &[k, val] : rows) {
+		auto *kl = new QLabel(k, page);
+		kl->setObjectName(QStringLiteral("DialogHelp"));
+		kl->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+		auto *vl = new QLabel(QStringLiteral("<b>%1</b>").arg(val.toHtmlEscaped()), page);
+		vl->setTextInteractionFlags(Qt::TextSelectableByMouse);
+		info->addWidget(kl, r, 0);
+		info->addWidget(vl, r++, 1);
+	}
+	info->setColumnStretch(1, 1);
+	v->addLayout(info);
+
+	// 3) 업데이트
+	auto *upd = new QHBoxLayout;
+	upd->setContentsMargins(150, 4, 0, 0);
+	auto *check = new QPushButton(QStringLiteral("Check for Updates"), page);
+	auto *notes = new QPushButton(QStringLiteral("Release Notes"), page);
+	auto *status = new QLabel(hooks_.updateStatus ? hooks_.updateStatus() : QString(), page);
+	upd->addWidget(check);
+	upd->addWidget(notes);
+	upd->addWidget(status, 1);
+	v->addLayout(upd);
+	connect(check, &QPushButton::clicked, this, [this]() {
 		reject();
 		hooks_.showUpdate();
 	});
+	connect(notes, &QPushButton::clicked, this, []() { QDesktopServices::openUrl(releaseNotesUrl()); });
+
+	const auto line = [page]() {
+		auto *f = new QFrame(page);
+		f->setFrameShape(QFrame::HLine);
+		f->setObjectName(QStringLiteral("AboutLine"));
+		return f;
+	};
+
+	// 4) 등록 키: 자리만 둔다 (나중에 키 기능을 붙일 때 켠다)
+	v->addSpacing(6);
+	v->addWidget(line());
+	auto *keyTitle = new QLabel(QStringLiteral("<b>Registration Key</b>"), page);
+	v->addWidget(keyTitle);
+	auto *keyRow = new QHBoxLayout;
+	auto *key = new QLineEdit(page);
+	key->setPlaceholderText(QStringLiteral("XXXXX-XXXXX-XXXXX-XXXXX"));
+	key->setEnabled(false);
+	auto *reg = new QPushButton(QStringLiteral("Register"), page);
+	reg->setEnabled(false);
+	keyRow->addWidget(key, 1);
+	keyRow->addWidget(reg);
+	v->addLayout(keyRow);
+	v->addWidget(note(QStringLiteral("Registered to: —   ·   키 등록은 나중에 열립니다 (지금은 모든 기능 무료)"), page));
+
+	// 5) 제작 정보 (가운데, 크게)
+	v->addSpacing(4);
+	v->addWidget(line());
+	v->addStretch(1);
+	const auto centered = [page, v](const QString &html) {
+		auto *l = new QLabel(html, page);
+		l->setAlignment(Qt::AlignCenter);
+		v->addWidget(l);
+		return l;
+	};
+	centered(QStringLiteral("<span style='font-size:30px;font-weight:800;letter-spacing:1px'>감자통LAB 제작</span>"));
+	centered(QStringLiteral("<span style='font-size:20px;font-weight:600'>제작 · 현일웅</span>"));
+	centered(QStringLiteral("<span style='font-size:18px;font-weight:800;color:#d93025'>무단 복사 금지</span>"));
+	v->addSpacing(8);
+	auto *legal = centered(QStringLiteral("Copyright © 2026 감자통LAB. Free software under the GNU General Public License v2 or later.<br>"
+					      "NDI® is a registered trademark of Vizrt NDI AB."));
+	legal->setObjectName(QStringLiteral("DialogHelp"));
+	v->addStretch(1);
 }
 
 void SettingsDialog::accept()

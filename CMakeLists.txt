@@ -178,14 +178,18 @@ if(APPLE)
   target_link_libraries(goyo-core PRIVATE "-framework Security" "-framework CoreFoundation" "-framework IOKit" "-framework ApplicationServices" "-framework ImageIO" "-framework Foundation" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework VideoToolbox" "-framework AppKit" "-framework AudioToolbox" "-framework CoreAudioKit")
 elseif(WIN32)
   target_sources(goyo-core PRIVATE src/core/SecretStore_win.cpp src/core/Performance_win.cpp src/core/Slides_win.cpp src/core/Devices_win.cpp)
-  target_link_libraries(goyo-core PRIVATE Advapi32 pdh)
+  target_link_libraries(goyo-core PRIVATE Advapi32 pdh version shell32)
 endif()
 set_target_properties(goyo-core PROPERTIES AUTOMOC OFF)
 
 # ---- ui + 앱 ----
+# 사용 설명서 PDF (Settings › 사용 설명서에서 연다, D-101)
+file(GLOB GOYO_MANUALS "${CMAKE_SOURCE_DIR}/docs/manual/*.pdf")
+string(TIMESTAMP GOYO_BUILD_DATE "%Y-%m-%d")
 add_executable(GoyoLiveStudio MACOSX_BUNDLE
   resources/goyo.qrc
   resources/licenses/VST3-SDK-LICENSE.txt
+  ${GOYO_MANUALS}
   src/main.cpp
   src/ui/AudioMixerPanel.cpp
   src/ui/AudioSettingsDialog.cpp
@@ -268,6 +272,10 @@ target_link_libraries(GoyoLiveStudio PRIVATE goyo-core Qt6::Widgets Qt6::Svg Qt6
 
 # VST3 SDK(MIT) 라이선스 문구를 앱과 함께 배포한다 (D-073)
 set_source_files_properties(resources/licenses/VST3-SDK-LICENSE.txt PROPERTIES MACOSX_PACKAGE_LOCATION Resources/licenses)
+if(GOYO_MANUALS)
+  set_source_files_properties(${GOYO_MANUALS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/manual)
+endif()
+target_compile_definitions(GoyoLiveStudio PRIVATE GOYO_BUILD_DATE="${GOYO_BUILD_DATE}")
 if(APPLE)
   set_target_properties(GoyoLiveStudio PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/macos/Info.plist.in"
@@ -311,6 +319,7 @@ if(WIN32)
       "-DOBS_DEPS_DIR=${GOYO_OBS_DEPS_DIR}"
       "-DQT_DEPS_DIR=${GOYO_QT_DEPS_DIR}"
       "-DLICENSE_DIR=${CMAKE_SOURCE_DIR}/resources/licenses"
+      "-DMANUAL_DIR=${CMAKE_SOURCE_DIR}/docs/manual"
       -P "${CMAKE_SOURCE_DIR}/cmake/windows/BundleObs.cmake"
     COMMENT "OBS 런타임을 배포 폴더에 복사"
     VERBATIM

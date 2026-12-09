@@ -24,6 +24,13 @@
 #include <QSysInfo>
 #include <QVersionNumber>
 
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+
+#include <vector>
+#endif
+
 #ifndef GOYO_VERSION
 #define GOYO_VERSION "0.0.0"
 #endif
@@ -448,6 +455,52 @@ bool Updater::stage(QString *error)
 	stagedApp_ = app;
 	blog(LOG_INFO, "[update] 설치 준비 완료: %s (%s)", qUtf8Printable(app), qUtf8Printable(version));
 	return true;
+#elif defined(Q_OS_WIN)
+	// 윈도우: 내려받은 파일은 Inno Setup 설치 파일(.exe). 크기·SHA-256은 내려받을 때 확인했다.
+	// 파일 안의 제품 이름과 버전이 업데이트 정보와 같은지 한 번 더 본다
+	if (downloadPath_.isEmpty() || !QFileInfo::exists(downloadPath_) ||
+	    !downloadPath_.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive)) {
+		*error = QStringLiteral("The downloaded installer is missing");
+		return false;
+	}
+	const std::wstring path = downloadPath_.toStdWString();
+	DWORD handle = 0;
+	const DWORD size = GetFileVersionInfoSizeW(path.c_str(), &handle);
+	std::vector<char> data(size);
+	VS_FIXEDFILEINFO *fixed = nullptr;
+	UINT len = 0;
+	if (!size || !GetFileVersionInfoW(path.c_str(), 0, size, data.data()) ||
+	    !VerQueryValueW(data.data(), L"\\", reinterpret_cast<void **>(&fixed), &len) || !fixed) {
+		*error = QStringLiteral("The installer has no version information");
+		return false;
+	}
+	const QString version = QStringLiteral("%1.%2.%3")
+					.arg(HIWORD(fixed->dwFileVersionMS))
+					.arg(LOWORD(fixed->dwFileVersionMS))
+					.arg(HIWORD(fixed->dwFileVersionLS));
+	if (compareVersions(version, info_.version) != 0) {
+		*error = QStringLiteral("The version in the file (%1) does not match the update information (%2)").arg(version, info_.version);
+		return false;
+	}
+	QString product;
+	struct Translation {
+		WORD language, codepage;
+	} *tr = nullptr;
+	if (VerQueryValueW(data.data(), L"\\VarFileInfo\\Translation", reinterpret_cast<void **>(&tr), &len) && tr &&
+	    len >= sizeof(Translation)) {
+		wchar_t key[64];
+		swprintf(key, 64, L"\\StringFileInfo\\%04x%04x\\ProductName", tr->language, tr->codepage);
+		wchar_t *value = nullptr;
+		if (VerQueryValueW(data.data(), key, reinterpret_cast<void **>(&value), &len) && value)
+			product = QString::fromWCharArray(value);
+	}
+	if (product != QLatin1String("GOYO LIVE STUDIO")) {
+		*error = QStringLiteral("The file belongs to another program (%1)").arg(product);
+		return false;
+	}
+	stagedApp_ = downloadPath_;
+	blog(LOG_INFO, "[update] 설치 준비 완료: %s (%s)", qUtf8Printable(downloadPath_), qUtf8Printable(version));
+	return true;
 #else
 	Q_UNUSED(error)
 	*error = QStringLiteral("Installing updates is not yet supported on this platform");
@@ -473,6 +526,9 @@ bool Updater::canInstall(QString *reason)
 		return false;
 	}
 	return true;
+#elif defined(Q_OS_WIN)
+	Q_UNUSED(reason)
+	return true; // 설치 파일이 관리자 권한을 직접 묻는다
 #else
 	*reason = QStringLiteral("Installing updates is not yet supported on this platform");
 	return false;
@@ -515,8 +571,28 @@ bool Updater::launchInstaller(const QString &reopen, QString *error)
 		*error = QStringLiteral("The update is not ready to install");
 		return false;
 	}
+#ifdef Q_OS_WIN
+	// 설치 파일을 조용히(진행 창만) 실행한다. /UPDATE=1이면 설치가 끝난 뒤 앱을 다시 띄운다(goyo.iss).
+	// 관리자 권한 확인(UAC)이 필요할 수 있어 CreateProcess 대신 ShellExecuteEx로 연다
+	Q_UNUSED(reopen)
+	const std::wstring exe = QDir::toNativeSeparators(stagedApp_).toStdWString();
+	const std::wstring params = L"/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=1";
+	SHELLEXECUTEINFOW sei = {};
+	sei.cbSize = sizeof(sei);
+	sei.fMask = SEE_MASK_NOASYNC;
+	sei.lpVerb = L"open";
+	sei.lpFile = exe.c_str();
+	sei.lpParameters = params.c_str();
+	sei.nShow = SW_SHOWNORMAL;
+	if (!ShellExecuteExW(&sei)) {
+		*error = QStringLiteral("Unable to start the installer (error %1)").arg(GetLastError());
+		return false;
+	}
+	blog(LOG_INFO, "[update] 설치 파일 실행: %s", qUtf8Printable(stagedApp_));
+#else
 	if (!launchSwap(stagedApp_, reopen, error))
 		return false;
+#endif
 	QSettings s;
 	s.setValue(kFromKey, currentVersion());
 	s.setValue(kToKey, info_.version);

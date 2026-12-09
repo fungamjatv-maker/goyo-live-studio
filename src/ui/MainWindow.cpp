@@ -1954,6 +1954,13 @@ void MainWindow::showSettings(int tab)
 	hooks.setAudioDevice = [this](int bus, const QString &name, const QString &id) { mixer_->chooseDevice(bus, name, id); };
 	hooks.showUpdate = [this]() { QTimer::singleShot(0, this, [this]() { showUpdateDialog(true); }); };
 	hooks.showShortcuts = [this]() { QTimer::singleShot(0, this, &MainWindow::showMacroWindow); };
+	hooks.updateStatus = [this]() {
+		if (updater_->hasAvailable())
+			return QStringLiteral("<span style='color:#e8912d'>새 버전 %1 있음</span>").arg(updater_->lastInfo().version);
+		if (!updater_->lastInfo().version.isEmpty())
+			return QStringLiteral("<span style='color:#2da44e'>✓ 최신 버전입니다</span>");
+		return QStringLiteral("<span style='color:#8a93a4'>아직 확인하지 않았습니다</span>");
+	};
 	auto *dlg = new SettingsDialog(*studio_, std::move(hooks), this);
 	dlg->setAttribute(Qt::WA_DeleteOnClose);
 	dlg->showTab(tab);

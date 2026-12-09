@@ -16,6 +16,7 @@
 #   --notes "글"               바뀐 내용 (여러 줄 가능). --notes-file 파일 로도 가능
 #   --out 폴더                 결과 폴더 (기본 dist)
 #   --no-build                 빌드하지 않고 지금 build/app의 앱으로 만듦
+#   --windows 파일             윈도우 설치 파일(GOYO-Live-Studio-Setup-<버전>.exe)도 함께 올림 (자산 windows-x64, D-101)
 #   --publish                  GitHub 릴리스로 올림 (gh 로그인 필요, D-047):
 #                              버전 올린 CMakeLists.txt를 커밋·push하고, 태그 v<버전>으로 릴리스를 만들어 두 파일을 올린다.
 #                              앱의 기본 업데이트 주소는 …/releases/latest/download/goyo-update.json
@@ -28,6 +29,7 @@ BUMP=""
 NOTES=""
 DO_BUILD=1
 PUBLISH=0
+WIN_SETUP=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -37,6 +39,7 @@ while [ $# -gt 0 ]; do
     --out) OUT="$2"; shift 2 ;;
     --no-build) DO_BUILD=0; shift ;;
     --publish) PUBLISH=1; shift ;;
+    --windows) WIN_SETUP="$2"; shift 2 ;;
     *) echo "모르는 옵션: $1" >&2; exit 2 ;;
   esac
 done
@@ -106,9 +109,18 @@ ditto -c -k --keepParent "$APP" "$ZIP"
 SHA="$(shasum -a 256 "$ZIP" | cut -d' ' -f1)"
 SIZE="$(stat -f %z "$ZIP")"
 
-python3 - "$OUT/goyo-update.json" "$VERSION" "$ENGINE" "$MIN_OS" "$ZIP_NAME" "$SHA" "$SIZE" "$NOTES" $KEYS <<'PY'
+WIN_NAME=""; WIN_SHA=""; WIN_SIZE=0
+if [ -n "$WIN_SETUP" ]; then
+  [ -f "$WIN_SETUP" ] || { echo "윈도우 설치 파일이 없습니다: $WIN_SETUP" >&2; exit 1; }
+  WIN_NAME="$(basename "$WIN_SETUP")"
+  case "$WIN_NAME" in *"-$VERSION.exe") ;; *) echo "윈도우 설치 파일 버전이 $VERSION 이 아닙니다: $WIN_NAME" >&2; exit 1 ;; esac
+  WIN_SHA="$(shasum -a 256 "$WIN_SETUP" | cut -d' ' -f1)"
+  WIN_SIZE="$(stat -f %z "$WIN_SETUP")"
+fi
+
+python3 - "$OUT/goyo-update.json" "$VERSION" "$ENGINE" "$MIN_OS" "$ZIP_NAME" "$SHA" "$SIZE" "$NOTES" "$WIN_NAME" "$WIN_SHA" "$WIN_SIZE" $KEYS <<'PY'
 import json, sys, datetime
-out, version, engine, min_os, zip_name, sha, size, notes, *keys = sys.argv[1:]
+out, version, engine, min_os, zip_name, sha, size, notes, win_name, win_sha, win_size, *keys = sys.argv[1:]
 asset = {"url": zip_name, "sha256": sha, "size": int(size)}
 data = {
     "app": "GOYO LIVE STUDIO",
@@ -119,6 +131,9 @@ data = {
     "notes": notes,
     "assets": {k: asset for k in keys},
 }
+if win_name:
+    data["minimum_os"]["windows"] = "10.0"
+    data["assets"]["windows-x64"] = {"url": win_name, "sha256": win_sha, "size": int(win_size)}
 with open(out, "w", encoding="utf-8") as f:
     json.dump(data, f, ensure_ascii=False, indent=2)
     f.write("\n")
@@ -137,7 +152,7 @@ if [ "$PUBLISH" = 1 ]; then
   fi
   NOTES_FILE="$(mktemp)"
   printf '%s\n\n엔진: libobs %s\n' "${NOTES:-GOYO LIVE STUDIO $VERSION}" "$ENGINE" >"$NOTES_FILE"
-  gh release create "$TAG" "$ZIP" "$OUT/goyo-update.json" --target "$(git rev-parse HEAD)" \
+  gh release create "$TAG" "$ZIP" "$OUT/goyo-update.json" ${WIN_SETUP:+"$WIN_SETUP"} --target "$(git rev-parse HEAD)" \
     --title "GOYO LIVE STUDIO $VERSION" --notes-file "$NOTES_FILE"
   rm -f "$NOTES_FILE"
   REPO_URL="$(gh repo view --json url -q .url)"

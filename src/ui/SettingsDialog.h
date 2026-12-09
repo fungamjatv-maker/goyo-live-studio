@@ -30,6 +30,7 @@ public:
 		std::function<void(int bus, const QString &name, const QString &id)> setAudioDevice;
 		std::function<void()> showUpdate;
 		std::function<void()> showShortcuts;
+		std::function<QString()> updateStatus; // About의 업데이트 상태 글 (HTML)
 	};
 	SettingsDialog(core::Studio &studio, Hooks hooks, QWidget *parent = nullptr);
 	void accept() override;
@@ -47,6 +48,7 @@ private:
 	void buildWeb(QWidget *page);
 	void buildShortcuts(QWidget *page);
 	void buildAlerts(QWidget *page);
+	void buildManual(QWidget *page);
 	void buildAbout(QWidget *page);
 	// 다른 창을 페이지 안에 넣는다 (그 창의 OK · Cancel은 숨김)
 	void embed(QWidget *page, QDialog *dialog);

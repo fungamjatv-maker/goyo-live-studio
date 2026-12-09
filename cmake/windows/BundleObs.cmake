@@ -72,3 +72,8 @@ endforeach()
 
 # 4) 함께 배포하는 라이선스 문구 (VST3 SDK, D-073)
 _copy_tree("${LICENSE_DIR}" "${DIST_DIR}/licenses")
+
+# 5) 사용 설명서 PDF (Settings › 사용 설명서, D-101)
+if(DEFINED MANUAL_DIR AND EXISTS "${MANUAL_DIR}")
+  _copy_tree("${MANUAL_DIR}" "${DIST_DIR}/manual")
+endif()

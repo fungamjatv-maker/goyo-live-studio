@@ -44,6 +44,8 @@ MinVersion=10.0
 PrivilegesRequired=admin
 ; 실행 중이면 닫고 설치 (업데이트할 때)
 CloseApplications=yes
+; 앱의 자동 업데이트가 /UPDATE=1로 부를 때는 아래 [Run]이 다시 띄우므로, 설치기가 따로 다시 띄우지 않게
+RestartApplications=no
 
 [Languages]
 Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
@@ -65,8 +67,15 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\bin\64bit\{#AppExe}"; Working
 [Run]
 Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Microsoft Visual C++ 런타임 설치 중..."; Flags: waituntilterminated; Check: NeedsVcRedist
 Filename: "{app}\bin\64bit\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; WorkingDir: "{app}\bin\64bit"; Flags: nowait postinstall skipifsilent
+; 앱 안에서 업데이트했을 때(/SILENT /UPDATE=1): 설치가 끝나면 앱을 다시 띄운다
+Filename: "{app}\bin\64bit\{#AppExe}"; WorkingDir: "{app}\bin\64bit"; Flags: nowait runasoriginaluser skipifnotsilent; Check: IsUpdate
 
 [Code]
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
 // VC++ 2015-2022 런타임(x64)이 14.40 이상으로 이미 있으면 설치를 건너뛴다
 function NeedsVcRedist: Boolean;
 var
