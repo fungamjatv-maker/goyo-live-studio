@@ -230,6 +230,10 @@ std::unique_ptr<Input> Input::create(int number, const std::string &name, Kind k
 							    : mode == "preview" ? picture::ViewMode::Preview
 										: picture::ViewMode::Source);
 	} else {
+		if (kind == Kind::Camera && !deckLink && *obs_data_get_string(engine, "device"))
+			devices::requestAccess(devices::Capture::Video);
+		else if (kind == Kind::Audio)
+			devices::requestAccess(devices::Capture::Audio);
 		content = obs_source_create_private(deckLink ? devices::kDeckLinkInputId : sourceIdFor(kind), name.c_str(), engine);
 	}
 	if (!content)

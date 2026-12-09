@@ -1430,6 +1430,19 @@ void MainWindow::createFromDialog(const AddInputDialog::Request &r)
 		setModified(true);
 	else
 		finishNewInput(in);
+	// 권한이 꺼져 있으면 검은 화면 · 무음만 나오므로 켜는 곳을 알려 준다 (D-094)
+	using core::devices::Capture;
+	const bool camera = r.kind == Kind::Camera && core::devices::accessDenied(Capture::Video);
+	const bool microphone = (r.kind == Kind::Camera || r.kind == Kind::Audio) && core::devices::accessDenied(Capture::Audio);
+	if (camera || microphone) {
+		const QString what = camera && microphone ? QStringLiteral("Camera and Microphone")
+				     : camera		  ? QStringLiteral("Camera")
+							  : QStringLiteral("Microphone");
+		QMessageBox::warning(this, QStringLiteral("Add Input"),
+				     QStringLiteral("%1 access is turned off for GOYO LIVE STUDIO.\n"
+						    "Turn it on in System Settings > Privacy & Security, then start the program again.")
+					     .arg(what));
+	}
 }
 
 bool MainWindow::finishNewInput(core::Input *in)
@@ -1718,6 +1731,32 @@ void MainWindow::showForTest(const QString &what)
 		}
 	} else if (p[0] == QLatin1String("overlay")) {
 		editOverlays(number(1));
+	} else if (p[0] == QLatin1String("camera")) { // 카메라가 실제로 주는 프레임을 1초마다 로그에 남긴다
+		auto *timer = new QTimer(this);
+		connect(timer, &QTimer::timeout, this, [this]() {
+			for (const auto &in : studio_->inputs()) {
+				if (in->kind() != Kind::Camera)
+					continue;
+				obs_source_frame *f = obs_source_get_frame(in->content());
+				if (!f) {
+					blog(LOG_INFO, "[camera-test] %s: 프레임 없음 (소스 크기 %ux%u)", in->name().c_str(),
+					     obs_source_get_width(in->content()), obs_source_get_height(in->content()));
+					continue;
+				}
+				uint8_t low = 255, high = 0; // 첫 평면의 바이트 (YUY2는 색 값도 섞인다)
+				uint64_t hash = 1469598103934665603ull;
+				for (uint32_t y = 0; y < f->height; y += 4)
+					for (uint32_t x = 0; x < f->width; x += 4) { // 4의 배수 바이트 = YUY2의 밝기
+						const uint8_t v = f->data[0][y * f->linesize[0] + x];
+						low = std::min(low, v), high = std::max(high, v);
+						hash = (hash ^ v) * 1099511628211ull;
+					}
+				blog(LOG_INFO, "[camera-test] %s: %ux%u %s 밝기 %u ~ %u, 시각 %llu ms, 그림 %08x", in->name().c_str(), f->width, f->height,
+				     get_video_format_name(f->format), low, high, (unsigned long long)(f->timestamp / 1000000), unsigned(hash));
+				obs_source_release_frame(in->content(), f);
+			}
+		});
+		timer->start(1000);
 	} else if (p[0] == QLatin1String("settings")) {
 		showSettings(number(1));
 	} else if (p[0] == QLatin1String("format") && p.size() > 4) { // format:폭:높이:분자:분모 (저장된 설정은 되돌려 둔다)

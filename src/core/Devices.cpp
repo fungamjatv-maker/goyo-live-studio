@@ -20,6 +20,8 @@ namespace goyo::core::devices {
 std::vector<CameraFormat> cameraFormatsImpl(const std::string &cameraId);
 std::string linkedAudioImpl(const std::string &cameraId);
 #else
+bool requestAccess(Capture) { return true; }
+bool accessDenied(Capture) { return false; }
 std::vector<Device> displays() { return {}; }
 std::vector<Device> windows() { return {}; }
 std::vector<Device> applications() { return {}; }

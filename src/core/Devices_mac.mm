@@ -5,6 +5,7 @@
 #include "core/Devices.h"
 
 #include <media-io/video-io.h>
+#include <util/base.h>
 
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
@@ -85,6 +86,33 @@ FrameRate rateOf(CMTime frameDuration, double fallback)
 }
 
 } // namespace
+
+static AVMediaType mediaOf(Capture type)
+{
+	return type == Capture::Video ? AVMediaTypeVideo : AVMediaTypeAudio;
+}
+
+bool requestAccess(Capture type)
+{
+	const AVMediaType media = mediaOf(type);
+	if ([AVCaptureDevice authorizationStatusForMediaType:media] == AVAuthorizationStatusNotDetermined) {
+		dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+		[AVCaptureDevice requestAccessForMediaType:media
+					 completionHandler:^(BOOL) {
+						 dispatch_semaphore_signal(answered);
+					 }];
+		dispatch_semaphore_wait(answered, DISPATCH_TIME_FOREVER);
+	}
+	const bool ok = [AVCaptureDevice authorizationStatusForMediaType:media] == AVAuthorizationStatusAuthorized;
+	blog(ok ? LOG_INFO : LOG_WARNING, "[devices] %s 권한: %s", type == Capture::Video ? "카메라" : "마이크", ok ? "허용" : "꺼짐");
+	return ok;
+}
+
+bool accessDenied(Capture type)
+{
+	const AVAuthorizationStatus s = [AVCaptureDevice authorizationStatusForMediaType:mediaOf(type)];
+	return s == AVAuthorizationStatusDenied || s == AVAuthorizationStatusRestricted;
+}
 
 std::vector<CameraFormat> cameraFormatsImpl(const std::string &cameraId)
 {

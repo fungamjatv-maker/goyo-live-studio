@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/LiveInput.h"
 
+#include "core/Devices.h"
 #include "core/Input.h"
 
 #include <graphics/vec4.h>
@@ -185,6 +186,8 @@ uint64_t frameHash(obs_source_t *source)
 AudioFeed::AudioFeed(obs_source_t *target, const std::string &deviceId) : target_(target), deviceId_(deviceId)
 {
 	const bool test = deviceId == kTestAudioId;
+	if (!test)
+		devices::requestAccess(devices::Capture::Audio);
 	OBSDataAutoRelease s = obs_data_create();
 	obs_data_set_string(s, "device_id", deviceId.c_str());
 	capture_ = obs_source_create_private(

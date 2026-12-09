@@ -14,6 +14,12 @@ struct Device {
 	std::string name; // 목록에 보이는 이름
 };
 
+// 카메라 · 마이크를 쓸 권한. macOS에서는 장치를 열기 전에 받는다: 허용하기 전에 연 장치는 검은 화면 · 무음을 준다 (D-094).
+// 아직 묻지 않았으면 묻고 답할 때까지 기다린다 (OBS Studio와 같은 방식). 다른 운영체제는 늘 true
+enum class Capture { Video, Audio };
+bool requestAccess(Capture type);
+bool accessDenied(Capture type); // 사용자가 꺼 둠 (묻지 않는다)
+
 // 카메라 (macOS: AVCaptureDevice uniqueID = macos-avcapture의 "device")
 std::vector<Device> cameras();
 // 오디오 입력 장치 (오디오 입력 소스 속성의 "device_id" 목록, 첫 항목은 기본 장치)
