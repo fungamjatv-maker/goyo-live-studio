@@ -30,8 +30,21 @@ $env:CMAKE_POLICY_VERSION_MINIMUM = '3.5'
 
 # 의존성(obs-deps, Qt6, CEF)은 OBS CMake가 buildspec.json의 고정 버전으로 external/obs-studio/.deps 에 내려받는다.
 # 값에 점이 든 옵션은 PowerShell이 나누지 않도록 따옴표로 감싼다
-cmake -S $ObsSrc -B $ObsBuild -G 'Visual Studio 17 2022' -A x64 `
-	'-DCMAKE_SYSTEM_VERSION=10.0.22621' `
+# 새 MSVC(14.5x)는 OBS 33.0.1 코드에 새 경고(C4244 등)를 내므로 경고를 오류로 다루지 않는다 (OBS 소스는 수정 금지)
+# 설치된 Visual Studio에 맞는 생성기를 고른다 (VS 2026 = 18, VS 2022 = 17)
+if (-not $env:GOYO_VS_GENERATOR) {
+	$env:GOYO_VS_GENERATOR = if (Test-Path "$env:ProgramFiles\Microsoft Visual Studio\18") { 'Visual Studio 18 2026' } else { 'Visual Studio 17 2022' }
+}
+# Windows SDK: 설치된 것 중 가장 새 버전 (OBS 33은 10.0.22621 이상 필요)
+$SdkVer = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Include" -Directory -ErrorAction SilentlyContinue |
+	Where-Object { $_.Name -match '^10\.0\.\d+\.\d+$' -and [version]$_.Name -ge [version]'10.0.22621.0' } |
+	Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1 -ExpandProperty Name
+if (-not $SdkVer) { throw 'Windows SDK 10.0.22621 이상이 없습니다' }
+"생성기: $env:GOYO_VS_GENERATOR, Windows SDK: $SdkVer"
+
+cmake -S $ObsSrc -B $ObsBuild -G $env:GOYO_VS_GENERATOR -A x64 `
+	"-DCMAKE_SYSTEM_VERSION=$SdkVer" `
+	-DCMAKE_COMPILE_WARNING_AS_ERROR=OFF `
 	-DENABLE_FRONTEND=OFF `
 	-DENABLE_SCRIPTING=OFF `
 	-DENABLE_BROWSER=ON `

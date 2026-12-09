@@ -1285,3 +1285,7 @@
   obs-browser가 스스로 끈다.
 - Settings › Options에 "Web Browser hardware acceleration (restart required)" 켜기/끄기. CEF는 한 번만 시작되므로 다시 시작해야 바뀐다.
 - 확인: 맥 · 윈도우 VM에서 구글 페이지가 프리뷰 · 출력에 나옴, VM 렌더 시간 1.8 ms.
+
+## D-103 윈도우 빌드: VS 2026 · 경고를 오류로 다루지 않음 (2026-12-09)
+- 결정: OBS 빌드 스크립트가 설치된 VS(2026/2022)와 가장 새 Windows SDK(10.0.22621 이상)를 스스로 고르고, OBS 구성에 `CMAKE_COMPILE_WARNING_AS_ERROR=OFF`를 준다.
+- 이유: MSVC 14.52가 libobs/obs-properties.c에 C4244(double→bool) 경고를 내고 OBS 기본 설정(/WX)이 이를 오류로 만든다. OBS 소스는 수정 금지라 빌드 옵션으로만 피한다. 이 PC에는 SDK 22621이 없고 26100만 있어 버전 고정도 풀었다.

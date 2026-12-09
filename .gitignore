@@ -6,3 +6,6 @@
 
 # 릴리스 결과 (scripts/make-release.sh)
 /dist/
+
+# 로컬 개발 도구 (MinGit, CMake 휴대용)
+/tools/

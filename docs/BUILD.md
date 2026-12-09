@@ -85,7 +85,20 @@ build/app/GoyoLiveStudio.app/Contents/MacOS/GoyoLiveStudio
 - NDI 수신 확인 도구: `clang++ -std=c++17 -O2 -I external/ndi/include scripts/ndi-check.cpp -o build/ndi-check` 후
   앱에서 NDI 출력을 켜고 `build/ndi-check GOYO 8` (해상도·fps·소리·싱크 표시)
 
-## Windows (예정)
-- Visual Studio 2022 이상, CMake, Git
-- `scripts/build-obs-windows.ps1` (작성 예정): 같은 CMake 옵션으로 Visual Studio 생성기 사용
-- `cmake/GoyoObs.cmake`의 의존성 경로 규칙은 Windows `.deps` 폴더 이름(`obs-deps-*-x64`)에 맞춰 확장 예정
+## Windows (2026-12-09 VS 2026 + MSVC 14.52로 빌드·실행 확인)
+
+### 필요한 도구
+- Visual Studio 2026(또는 2022) + "C++를 사용한 데스크톱 개발" 워크로드, Windows SDK 10.0.22621 이상
+- Git, CMake 3.28 이상. PATH에 없으면 휴대용 판을 `tools\git`(MinGit), `tools\cmake`에 풀어 두고 PATH 앞에 붙인다 (`tools/`는 git 제외)
+
+### 빌드와 실행
+```powershell
+git submodule update --init --depth 1 external/obs-studio
+powershell -ExecutionPolicy Bypass -File scripts\build-obs-windows.ps1 Release
+cmake -S . -B build\app -G "Visual Studio 18 2026" -A x64
+cmake --build build\app --config Release --parallel
+build\app\dist\Release\bin\64bit\GoyoLiveStudio.exe
+```
+- OBS 빌드 스크립트는 VS 버전(`GOYO_VS_GENERATOR`로 바꿀 수 있음)과 가장 새 Windows SDK를 스스로 고른다
+- 새 MSVC가 OBS 33.0.1 코드에 새 경고를 내므로 OBS 빌드는 `CMAKE_COMPILE_WARNING_AS_ERROR=OFF` (D-103)
+- 로그: `%APPDATA%\GOYO Live Studio\logs\`
