@@ -451,6 +451,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	studio_->macros().onChanged = [this]() { refreshMacros(); };
 	// 매크로 실행 중 실패: 매크로 실행(타이머) 안에서 모달 창을 띄우지 않게 미뤄서 비모달로 알린다
 	studio_->macros().onError = [this](const std::string &name, const std::string &error) {
+		if (testMode_)
+			return; // 자동 시험은 일부러 실패시킨다: 로그에만 남기고 화면에 창을 띄우지 않는다
 		const QString text = QStringLiteral("Macro '%1'\n\n%2").arg(QString::fromStdString(name), QString::fromStdString(error));
 		QTimer::singleShot(0, this, [this, text]() {
 			auto *box = new QMessageBox(QMessageBox::Warning, QStringLiteral("Macros"), text, QMessageBox::Ok, this);
