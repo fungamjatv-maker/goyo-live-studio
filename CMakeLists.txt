@@ -299,7 +299,8 @@ if(WIN32)
     WIN32_EXECUTABLE ON
     RUNTIME_OUTPUT_DIRECTORY "${GOYO_DIST_DIR}/bin/64bit"
   )
-  add_custom_command(TARGET GoyoLiveStudio POST_BUILD
+  # 바뀐 파일만 복사하므로 매 빌드마다 돌린다 (스크립트만 바뀌어 실행 파일이 다시 링크되지 않아도 반영)
+  add_custom_target(goyo-bundle ALL
     COMMAND "${CMAKE_COMMAND}"
       "-DDIST_DIR=${GOYO_DIST_DIR}"
       "-DOBS_BUILD_DIR=${GOYO_OBS_BUILD_DIR}"
@@ -311,4 +312,5 @@ if(WIN32)
     COMMENT "OBS 런타임을 배포 폴더에 복사"
     VERBATIM
   )
+  add_dependencies(goyo-bundle GoyoLiveStudio)
 endif()
