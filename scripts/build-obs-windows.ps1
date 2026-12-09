@@ -1,4 +1,4 @@
-# libobs와 GOYO LIVE STUDIO에 필요한 OBS 공식 플러그인만 빌드한다 (Windows x64).
+﻿# libobs와 GOYO LIVE STUDIO에 필요한 OBS 공식 플러그인만 빌드한다 (Windows x64).
 # OBS 소스는 수정하지 않고, CMake 옵션으로 필요 없는 기능만 끈다 (scripts/build-obs-macos.sh와 같은 구성).
 # 사용법: powershell -ExecutionPolicy Bypass -File scripts\build-obs-windows.ps1 [Release|Debug|RelWithDebInfo]
 param([string]$Config = 'Release')
