@@ -1246,4 +1246,9 @@
 - 실행 파일 아이콘과 버전 정보(resources/windows).
 - 확인: 앱이 뜨고 맥과 같은 화면. Cam Link 4K 1080p YUY2 설정이 오류 없이 들어감(같은 VM의 vMix가 카메라를 쓰고 있어 그림은 못 봄).
   디스플레이 캡처 그림 나옴. --picture-test 대부분 통과(VM 에뮬레이션이 느려 시간에 민감한 몇 개가 가끔 실패).
-- 아직: 설치 파일(Inno Setup), NDI 런타임 경로, 업데이트 확인.
+- 설치 파일: Inno Setup 7 (`installer/windows/goyo.iss`, `scripts/make-installer-windows.ps1`) → dist/GOYO-Live-Studio-Setup-<버전>.exe (약 170 MB).
+  Program Files\GOYO Live Studio에 배포 폴더를 그대로 넣고, 시작 메뉴 · 바탕 화면 바로 가기, 한국어 · 영어 안내, GPL 사용권 화면.
+  VC++ 런타임(VS 빌드 도구에 든 vc_redist.x64)을 함께 넣고 14.40 미만일 때만 조용히 설치한다. 64비트 윈도우 10 이상만.
+  AppId는 고정(업데이트 설치 · 제거의 열쇠). 사용자 설정 · 로그는 %APPDATA%에 있으므로 제거해도 남는다.
+  서명하지 않았으므로 처음 받을 때 SmartScreen 경고가 뜰 수 있다. 처음 실행은 윈도우 보안 검사로 느리다(VM에서 약 2분, 두 번째부터 1.5초).
+- 아직: NDI 런타임 경로, 윈도우 업데이트 확인(현재 업데이트 정보는 맥 zip만).
