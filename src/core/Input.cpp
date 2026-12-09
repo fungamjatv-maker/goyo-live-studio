@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 namespace goyo::core {
@@ -29,8 +30,14 @@ struct KindInfo {
 
 // SRT 수신은 ffmpeg_source의 네트워크 입력(listener 모드)으로 받는다
 constexpr KindInfo kKinds[] = {
+#ifdef _WIN32
+	// Windows: win-dshow 카메라, win-capture 디스플레이 캡처 (창 캡처는 Input::create에서 고른다)
+	{Input::Kind::Camera, "camera", "dshow_input"},
+	{Input::Kind::Screen, "screen", "monitor_capture"},
+#else
 	{Input::Kind::Camera, "camera", "macos-avcapture"},
 	{Input::Kind::Screen, "screen", "screen_capture"},
+#endif
 	{Input::Kind::Media, "media", "ffmpeg_source"},
 	{Input::Kind::Image, "image", "image_source"},
 	{Input::Kind::Title, "title", "text_ft2_source_v2"},
@@ -73,6 +80,47 @@ void canvasSize(uint32_t &cx, uint32_t &cy)
 		cy = 1080;
 	}
 }
+
+#ifdef _WIN32
+// 우리 카메라 설정(macOS와 같은 값)을 win-dshow 설정으로 옮긴다.
+// "supported_format"은 Devices_win.cpp가 만든 "1920x1080|<형식 번호>", "frame_rate"는 분수
+void windowsCamera(obs_data_t *engine, obs_data_t *user)
+{
+	if (const char *device = obs_data_get_string(user, "device"); *device)
+		obs_data_set_string(engine, "video_device_id", device);
+	obs_data_set_bool(engine, "deactivate_when_not_showing", false);
+	const std::string key = obs_data_get_string(user, "supported_format");
+	const size_t bar = key.find('|');
+	media_frames_per_second fps = {};
+	if (!obs_data_get_bool(user, "use_preset") && bar != std::string::npos) {
+		obs_data_set_int(engine, "res_type", 1); // 사용자 지정
+		obs_data_set_string(engine, "resolution", key.substr(0, bar).c_str());
+		obs_data_set_int(engine, "video_format", std::atoll(key.c_str() + bar + 1));
+		const bool rate = obs_data_get_frames_per_second(user, "frame_rate", &fps, nullptr) && fps.numerator > 0;
+		obs_data_set_int(engine, "frame_interval",
+				 rate ? std::llround(10000000.0 * fps.denominator / fps.numerator) : -1); // -1: 방송 화면에 맞춤
+	} else {
+		obs_data_set_int(engine, "res_type", 0); // 장치가 권하는 형식
+	}
+	// 소리: Built in Audio면 장치의 소리를 플러그인이 직접 낸다. 아니면 끈다 (다른 오디오 장치는 Input::applyCamera가 따로 연다)
+	const bool builtIn = std::strcmp(obs_data_get_string(user, Input::kCameraAudio), "builtin") == 0;
+	obs_data_set_bool(engine, "use_custom_audio_device", !builtIn);
+	if (!builtIn)
+		obs_data_set_string(engine, "audio_device_id", "");
+}
+
+// 화면 캡처: "type" 0 디스플레이(monitor_capture), 1 창(window_capture). 마우스 커서 설정 이름이 소스마다 다르다
+void windowsScreen(obs_data_t *engine, obs_data_t *user)
+{
+	const bool cursor = obs_data_get_bool(user, "show_cursor");
+	if (obs_data_get_int(user, "type") == 1) {
+		obs_data_set_bool(engine, "cursor", cursor);
+	} else {
+		obs_data_set_string(engine, "monitor_id", obs_data_get_string(user, "display_uuid"));
+		obs_data_set_bool(engine, "capture_cursor", cursor);
+	}
+}
+#endif
 
 } // namespace
 
@@ -237,7 +285,12 @@ std::unique_ptr<Input> Input::create(int number, const std::string &name, Kind k
 			devices::requestAccess(devices::Capture::Video);
 		else if (kind == Kind::Audio)
 			devices::requestAccess(devices::Capture::Audio);
-		content = obs_source_create_private(deckLink ? devices::kDeckLinkInputId : sourceIdFor(kind), name.c_str(), engine);
+		const char *id = deckLink ? devices::kDeckLinkInputId : sourceIdFor(kind);
+#ifdef _WIN32
+		if (kind == Kind::Screen && obs_data_get_int(settings, "type") == 1)
+			id = "window_capture";
+#endif
+		content = obs_source_create_private(id, name.c_str(), engine);
 	}
 	if (!content)
 		return nullptr;
@@ -441,6 +494,12 @@ obs_data_t *Input::toEngine(Kind kind, obs_data_t *user)
 		obs_data_set_array(engine, "files", files);
 		return engine;
 	}
+#ifdef _WIN32
+	if (kind == Kind::Camera && std::strcmp(obs_data_get_string(user, kCameraEngine), "decklink") != 0)
+		windowsCamera(engine, user);
+	else if (kind == Kind::Screen)
+		windowsScreen(engine, user);
+#endif
 	if (kind != Kind::Browser)
 		return engine;
 	const std::string url = obs_data_get_string(user, "url");

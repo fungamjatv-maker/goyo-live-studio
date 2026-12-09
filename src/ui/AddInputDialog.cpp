@@ -486,9 +486,14 @@ void AddInputDialog::addScreenPage()
 	auto *group = new QButtonGroup(page);
 	auto *targets = new QListWidget(page);
 	targets->setObjectName(QStringLiteral("InputSelectFiles"));
-	// screen_capture "type": 0 디스플레이, 1 창, 2 앱
+	// screen_capture "type": 0 디스플레이, 1 창, 2 앱 (Windows: monitor_capture · window_capture, Input.cpp)
 	const QString types[] = {QStringLiteral("Display"), QStringLiteral("Window"), QStringLiteral("Application")};
-	for (int i = 0; i < 3; ++i) {
+#ifdef _WIN32
+	const int typeCount = 2; // Windows에는 앱 단위 캡처가 없다 (창 캡처를 쓴다)
+#else
+	const int typeCount = 3;
+#endif
+	for (int i = 0; i < typeCount; ++i) {
 		auto *b = new QPushButton(types[i], page);
 		b->setCheckable(true);
 		b->setAutoDefault(false);
@@ -530,8 +535,13 @@ void AddInputDialog::addScreenPage()
 		obs_data_set_bool(s, "show_cursor", cursor->isChecked());
 		if (const QListWidgetItem *item = targets->currentItem()) {
 			const QByteArray id = item->data(Qt::UserRole).toString().toUtf8();
+#ifdef _WIN32
+			if (type == 1) // window_capture "window": "제목:클래스:실행 파일" 문자열
+				obs_data_set_string(s, "window", id.constData());
+#else
 			if (type == 1)
 				obs_data_set_int(s, "window", id.toLongLong());
+#endif
 			else
 				obs_data_set_string(s, type == 0 ? "display_uuid" : "application", id.constData());
 			// 앱 캡처는 어느 디스플레이에서 잡을지도 필요하다

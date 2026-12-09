@@ -16,16 +16,18 @@
 
 namespace goyo::core::devices {
 
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
 std::vector<CameraFormat> cameraFormatsImpl(const std::string &cameraId);
 std::string linkedAudioImpl(const std::string &cameraId);
+#ifdef _WIN32
+std::vector<Device> camerasImpl(); // Devices_win.cpp: dshow_input의 장치 목록
+#endif
 #else
 bool requestAccess(Capture) { return true; }
 bool accessDenied(Capture) { return false; }
 std::vector<Device> displays() { return {}; }
 std::vector<Device> windows() { return {}; }
 std::vector<Device> applications() { return {}; }
-// Windows 카메라는 아직 만들지 않았다
 static std::vector<CameraFormat> cameraFormatsImpl(const std::string &)
 {
 	return {};
@@ -59,9 +61,14 @@ void enableTestCamera()
 std::vector<Device> cameras()
 {
 	// Qt의 macOS 카메라 ID는 AVCaptureDevice uniqueID와 같다 (macos-avcapture도 uniqueID로 장치를 찾는다)
+#ifdef _WIN32
+	// Windows: dshow_input의 "video_device_id" 값 (Qt의 카메라 ID와는 형식이 다르다)
+	std::vector<Device> out = camerasImpl();
+#else
 	std::vector<Device> out;
 	for (const QCameraDevice &cam : QMediaDevices::videoInputs())
 		out.push_back({cam.id().toStdString(), cam.description().toStdString()});
+#endif
 	if (testCamera)
 		out.push_back({kTestCameraId, "Test Camera"});
 	return out;
@@ -130,6 +137,9 @@ std::string builtInAudio(const std::string &cameraId)
 	const std::string linked = linkedAudioImpl(cameraId);
 	if (!linked.empty())
 		return linked;
+#ifdef _WIN32
+	return {}; // dshow_input이 카메라 · 캡처 카드의 소리를 직접 낸다. 같은 이름의 오디오 장치를 또 열면 소리가 두 번 들어간다
+#endif
 	// 캡처 카드는 영상 장치와 오디오 장치가 따로지만 이름이 같은 경우가 많다
 	std::string name;
 	for (const Device &d : cameras())
