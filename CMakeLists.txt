@@ -136,7 +136,8 @@ add_library(goyo-vst3 STATIC
   "${GOYO_VST3_HOSTING}/plugprovider.cpp"
   "${GOYO_VST3_HOSTING}/processdata.cpp"
 )
-set_target_properties(goyo-vst3 PROPERTIES AUTOMOC OFF)
+# VST3 SDK는 C++17 기준이다 (윈도우 module_win32.cpp가 C++20의 u8string 변화로 컴파일되지 않음)
+set_target_properties(goyo-vst3 PROPERTIES AUTOMOC OFF CXX_STANDARD 17)
 target_include_directories(goyo-vst3 SYSTEM PUBLIC "${GOYO_VST3_DIR}")
 target_compile_definitions(goyo-vst3 PUBLIC $<IF:$<CONFIG:Debug>,DEVELOPMENT=1,RELEASE=1>)
 target_compile_options(goyo-vst3 PRIVATE -w)
