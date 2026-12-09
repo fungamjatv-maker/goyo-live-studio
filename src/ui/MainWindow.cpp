@@ -83,6 +83,8 @@
 #include <QKeyEvent>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QAbstractItemView>
+#include <QAbstractSlider>
 #include <QAbstractSpinBox>
 #include <QStackedWidget>
 #include <QTimer>
@@ -2232,6 +2234,12 @@ core::Input *MainWindow::slideshowForKeys() const
 	for (core::Input *in : {sw.program(), sw.preview()})
 		if (in && in->isSlideshow())
 			return in;
+	// 기본배경 위에 PPT를 레이어로 올린 경우: 그 레이어의 발표·사진을 넘긴다
+	for (core::Input *in : {sw.program(), sw.preview()})
+		if (in)
+			for (int i = 0; i < core::picture::kLayerCount; ++i)
+				if (const core::Layer &l = in->layer(i); l.input && l.on && l.input->isSlideshow())
+					return l.input;
 	return nullptr;
 }
 
@@ -2261,7 +2269,11 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 		return QMainWindow::eventFilter(watched, event);
 	auto *ke = static_cast<QKeyEvent *>(event);
 	const bool plain = !(ke->modifiers() & ~Qt::KeypadModifier);
-	const bool advance = ke->key() == Qt::Key_Space || ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter;
+	// 다음 장: Space · Enter · → · ↓ · Page Down, 앞 장: ← · ↑ · Page Up (PowerPoint 슬라이드 쇼와 같게)
+	const int key = ke->key();
+	const bool back = key == Qt::Key_Left || key == Qt::Key_Up || key == Qt::Key_PageUp;
+	const bool advance = back || key == Qt::Key_Space || key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Right ||
+			     key == Qt::Key_Down || key == Qt::Key_PageDown;
 	if (!plain || !advance || !studio_ || QApplication::activeModalWidget() || QApplication::activePopupWidget())
 		return QMainWindow::eventFilter(watched, event);
 	// 칸이 쓰지 않은 글쇠는 부모 위젯으로 다시 오므로, 받은 위젯이 아니라 포커스가 있는 위젯으로 판단한다
@@ -2273,7 +2285,10 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 	const bool numberSpace = ke->key() == Qt::Key_Space && slideshowDialog_ && w->window() == slideshowDialog_.data() &&
 				 (qobject_cast<QLineEdit *>(w) || qobject_cast<QAbstractSpinBox *>(w));
 	const bool editing = !numberSpace && (qobject_cast<QLineEdit *>(w) || qobject_cast<QAbstractSpinBox *>(w) || qobject_cast<QComboBox *>(w) ||
-			     qobject_cast<QTextEdit *>(w) || qobject_cast<QPlainTextEdit *>(w) || qobject_cast<DisplayWidget *>(w));
+			     qobject_cast<QTextEdit *>(w) || qobject_cast<QPlainTextEdit *>(w) || qobject_cast<DisplayWidget *>(w) ||
+			     // 화살표는 슬라이더 · 목록이 쓰는 글쇠라 거기에 포커스가 있으면 원래대로
+			     (key != Qt::Key_Space && key != Qt::Key_Return && key != Qt::Key_Enter &&
+			      (qobject_cast<QAbstractSlider *>(w) || qobject_cast<QAbstractItemView *>(w))));
 	const bool ours = w->window() == this || w->window() == slideshowDialog_.data() || w->window() == inputsWindow_ ||
 			  qobject_cast<ProjectorWindow *>(w->window());
 	if (editing || !ours)
@@ -2282,8 +2297,12 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 	core::Input *in = slideshowDialog_ && w->window() == slideshowDialog_.data() ? slideshowDialog_->input() : slideshowForKeys();
 	if (!in)
 		return QMainWindow::eventFilter(watched, event);
-	if (!ke->isAutoRepeat())
-		in->nextSlide();
+	if (!ke->isAutoRepeat()) {
+		if (back)
+			in->previousSlide();
+		else
+			in->nextSlide();
+	}
 	return true;
 }
 
