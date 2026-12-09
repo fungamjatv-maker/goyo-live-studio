@@ -103,6 +103,7 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 	const auto truth = [&](const char *name, bool ok) {
 		failed += !ok;
 		blog(LOG_INFO, "[test] %s %s", ok ? "통과" : "실패", name);
+		return ok;
 	};
 	const auto image = [&](const char *name, const QImage &im) {
 		const QString file = QDir(folder).filePath(QStringLiteral("%1.png").arg(QString::fromUtf8(name)));
@@ -364,7 +365,11 @@ void runPictureTest(core::Studio &studio, const QString &folder)
 	truth("그림 묶음의 길이 1초", std::llabs(stinger->mediaDurationMs() - 1000) < 60);
 	{
 		const QImage im = shot(stinger->source());
-		truth("그림 묶음: 왼쪽은 색, 오른쪽은 투명", im.pixelColor(10, 90).red() > 200 && im.pixelColor(300, 90).alpha() < 5);
+		const QColor left = im.pixelColor(10, 90), right = im.pixelColor(300, 90);
+		if (!truth("그림 묶음: 왼쪽은 색, 오른쪽은 투명", left.red() > 200 && right.alpha() < 5))
+			blog(LOG_INFO, "[test]   왼쪽 %d,%d,%d,%d · 오른쪽 %d,%d,%d,%d · 재생 %lld ms", left.red(), left.green(), left.blue(),
+			     left.alpha(), right.red(), right.green(), right.blue(), right.alpha(),
+			     (long long)stinger->mediaTimeMs());
 	}
 	studio.setStinger(0, stinger, 500);
 	sw.restore(one, two);
