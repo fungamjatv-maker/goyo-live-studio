@@ -3,6 +3,7 @@
 
 #include "core/Logging.h"
 #include "core/Overlays.h"
+#include "core/Slides.h"
 #include "core/Studio.h"
 #include "ui/DisplayWidget.h"
 #include "ui/InputTile.h"
@@ -13,6 +14,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
@@ -493,6 +495,67 @@ void InputSettingsDialog::buildGeneral(QWidget *page)
 					  : t == core::scan::Type::Progressive ? QStringLiteral("Auto - Progressive")
 									       : QStringLiteral("Auto"));
 			c->setCurrentIndex(std::max(0, c->findData(QString::fromStdString(input_->scan()))));
+		});
+	}
+	if (input_->isSlideshow()) {
+		// 슬라이드 설정을 여기서도 바로 고른다 (D-061의 슬라이드 설정 창과 같은 값)
+		const auto setSlide = [this](const std::function<void(obs_data_t *)> &change) {
+			if (loading_)
+				return;
+			OBSDataAutoRelease s = input_->settings();
+			change(s);
+			input_->updateSettings(s);
+			if (studio_.onInputEdited)
+				studio_.onInputEdited();
+		};
+		if (input_->kind() == Input::Kind::PowerPoint) {
+			// 16:9 = 화면을 꽉 채우고 넘치는 위아래를 자름 · 4:3 = 양옆 여백
+			auto *aspect = new QComboBox(page);
+			aspect->addItem(QStringLiteral("16:9"), QStringLiteral("16:9"));
+			aspect->addItem(QStringLiteral("4:3"), QStringLiteral("4:3"));
+			aspect->setToolTip(QStringLiteral("16:9 fills the screen · 4:3 keeps the sides empty"));
+			add(QStringLiteral("Slide Aspect"), aspect);
+			connect(aspect, &QComboBox::currentIndexChanged, this, [aspect, setSlide]() {
+				setSlide([aspect](obs_data_t *d) {
+					obs_data_set_string(d, "aspect", aspect->currentData().toString().toUtf8().constData());
+				});
+			});
+			reload_.push_back([this, aspect]() {
+				OBSDataAutoRelease s = input_->settings();
+				QString value = QString::fromUtf8(obs_data_get_string(s, "aspect"));
+				if (const auto files = input_->slideFiles(); value.isEmpty() && !files.empty())
+					value = QString::fromStdString(core::slides::naturalAspect(files.front()));
+				aspect->setCurrentIndex(std::max(0, aspect->findData(value)));
+			});
+		}
+		// 넘김: 수동(Space · Enter · 다음 단추) 또는 자동(간격마다)
+		auto *advance = new QComboBox(page);
+		advance->addItem(QStringLiteral("Manual (Space / Enter)"), false);
+		advance->addItem(QStringLiteral("Auto Play"), true);
+		add(QStringLiteral("Slide Advance"), advance);
+		auto *interval = new QDoubleSpinBox(page);
+		interval->setRange(0.5, 3600.0);
+		interval->setDecimals(1);
+		interval->setSuffix(QStringLiteral(" seconds"));
+		interval->setKeyboardTracking(false);
+		add(QStringLiteral("Auto Play Interval"), interval);
+		connect(advance, &QComboBox::currentIndexChanged, this, [this, advance, interval]() {
+			const bool on = advance->currentData().toBool();
+			interval->setEnabled(on);
+			if (loading_)
+				return;
+			input_->setSlideAuto(on);
+			if (studio_.onInputEdited)
+				studio_.onInputEdited();
+		});
+		connect(interval, &QDoubleSpinBox::valueChanged, this, [interval, setSlide](double v) {
+			setSlide([v](obs_data_t *d) { obs_data_set_int(d, "interval_ms", qRound64(v * 1000.0)); });
+		});
+		reload_.push_back([this, advance, interval]() {
+			OBSDataAutoRelease s = input_->settings();
+			interval->setValue(double(obs_data_get_int(s, "interval_ms")) / 1000.0);
+			advance->setCurrentIndex(input_->isSlideAuto() ? 1 : 0);
+			interval->setEnabled(input_->isSlideAuto());
 		});
 	}
 	g->setRowStretch(row, 1);
