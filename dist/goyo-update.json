@@ -1,17 +1,17 @@
 {
     "app":  "GOYO LIVE STUDIO",
-    "version":  "0.8.17",
+    "version":  "0.8.18",
     "date":  "2026-12-10",
     "engine":  "33.0.1",
     "minimum_os":  {
                        "windows":  "10.0"
                    },
-    "notes":  "인터넷 속도 측정과 목적지별 권장 화질, 방송 중 인터넷 경고 막대, 쇼츠 클립 저장(9:16 창에서 버퍼를 켜고 누를 때만 저장)",
+    "notes":  "클린 녹화(마스터·클린·둘 다), 클린 외부 출력(DeckLink·NDI), DeckLink 출력 2개(예: 1=마스터, 2=클린), 하단 Speed Test 단추",
     "assets":  {
                    "windows-x64":  {
-                                       "url":  "GOYO-Live-Studio-Setup-0.8.17.exe",
-                                       "sha256":  "5361b3b7c58b66316ac9c0369fc9d51e22645104ee169c41dcc4252c059a01c2",
-                                       "size":  168583947
+                                       "url":  "GOYO-Live-Studio-Setup-0.8.18.exe",
+                                       "sha256":  "3f6e6321befea2847f8f760a222bf171f50720853ec26beaa95e21e7f3a0fc47",
+                                       "size":  168616192
                                    }
                }
 }
