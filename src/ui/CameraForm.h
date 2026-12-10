@@ -33,12 +33,14 @@ public:
 	QString cameraName() const;
 
 private:
+	void fillCameras(bool refresh); // 카메라 목록 (기억해 둔 목록, refresh면 다시 읽기)
 	void fillDevice();
 	void fillRates();
 	void fillPixels();
 	const core::devices::DeckLinkInput *deckLink() const;
 
 	OBSData current_;
+	bool dlOnly_ = false; // 지금 입력이 DeckLink 엔진 (다른 엔진 장치로 바꿀 수 없음)
 	std::vector<core::devices::CameraFormat> formats_;  // 고른 카메라의 형식
 	std::vector<core::devices::DeckLinkInput> deckLinks_;
 	QComboBox *camera_ = nullptr;

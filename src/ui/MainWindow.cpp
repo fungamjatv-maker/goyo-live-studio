@@ -90,6 +90,7 @@
 #include <QAbstractSpinBox>
 #include <QStackedWidget>
 #include <QTimer>
+#include <QElapsedTimer>
 #include <qpa/qwindowsysteminterface.h>
 #include <QVBoxLayout>
 
@@ -1729,10 +1730,16 @@ void MainWindow::showForTest(const QString &what)
 	} else if (p[0] == QLatin1String("snapshot")) { // snapshot:파일
 		blog(LOG_INFO, "[test] 스냅샷 %s", grabOutput().save(p.value(1)) ? "저장" : "실패");
 	} else if (p[0] == QLatin1String("add")) {
+		QElapsedTimer tm;
+		tm.start();
 		auto *dlg = new AddInputDialog(studio_->nextInputNumber(), this);
+		blog(LOG_INFO, "[timing] AddInputDialog 전체 %lld ms", (long long)tm.elapsed());
 		dlg->setAttribute(Qt::WA_DeleteOnClose);
 		dlg->findChild<QListWidget *>(QStringLiteral("InputSelectList"))->setCurrentRow(number(1));
 		dlg->show();
+		// add:줄:파일 → 창 모습을 그림으로 저장 (화면 확인용)
+		if (!p.value(2).isEmpty())
+			QTimer::singleShot(2500, dlg, [dlg, file = p.mid(2).join(QLatin1Char(':'))]() { dlg->grab().save(file); });
 	} else if (p[0] == QLatin1String("layout")) { // layout:믹서 막대를 왼쪽으로:모니터 막대를 아래로 (픽셀, 저장하지 않음)
 		const auto drag = [](QWidget *bar, QPoint by) {
 			const QPointF at(bar->width() / 2, bar->height() / 2);

@@ -16,6 +16,7 @@
 
 #include <QSignalBlocker>
 #include <QScrollArea>
+#include <QPointer>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QColorDialog>
@@ -364,19 +365,36 @@ void AddInputDialog::addFilePage(const QString &icon, const QString &label, cons
 
 void AddInputDialog::addCameraPage()
 {
+	// 카메라 목록 · 형식을 읽는 데 2초쯤 걸린다: 창을 열 때가 아니라 Camera를 처음 고를 때 만든다 (D-111)
 	auto *page = new QWidget(pages_);
 	auto *l = pageLayout(page);
-	auto *form = new CameraForm(nullptr, page);
-	l->addWidget(form);
+	auto *wait = new QLabel(QStringLiteral("Searching for cameras..."), page);
+	l->addWidget(wait);
 	l->addStretch(1);
+	auto form = std::make_shared<QPointer<CameraForm>>();
+	const int row = pages_->count();
+	connect(list_, &QListWidget::currentRowChanged, this, [this, row, page, l, wait, form](int now) {
+		if (now != row || *form)
+			return;
+		// 안내 글이 먼저 그려지게 한 박자 뒤에 만든다
+		QTimer::singleShot(30, this, [page, l, wait, form]() {
+			if (*form)
+				return;
+			*form = new CameraForm(nullptr, page);
+			l->insertWidget(0, form->data());
+			wait->hide();
+		});
+	});
 	addPage(QStringLiteral("camera"), QStringLiteral("Camera"), page, [form](Request &r) -> QString {
+		if (!*form)
+			return QStringLiteral("Searching for cameras. Please wait a moment.");
 		r.kind = Kind::Camera;
 		OBSDataAutoRelease s = core::Input::defaultSettings(r.kind);
-		const QString problem = form->collect(s);
+		const QString problem = (*form)->collect(s);
 		if (!problem.isEmpty())
 			return problem;
 		r.settings = s.Get();
-		r.name = form->cameraName();
+		r.name = (*form)->cameraName();
 		return {};
 	});
 }

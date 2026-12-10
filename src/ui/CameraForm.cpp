@@ -5,7 +5,11 @@
 #include "core/Studio.h"
 
 #include <QCheckBox>
+#include <QCollator>
+#include <QColor>
 #include <QComboBox>
+#include <QStandardItemModel>
+#include <util/base.h>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -19,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <map>
 
 namespace goyo::ui {
 
@@ -76,6 +81,56 @@ void fillChoices(QComboBox *c, const std::vector<devices::Choice> &items, obs_da
 	c->setEnabled(c->count() > 0);
 }
 
+// ---- 장치 목록 기억 (D-111): 카메라 목록과 장치별 형식을 읽는 데 장치마다 1초 가까이 걸린다.
+// 처음 한 번만 읽고, Refresh를 누르면 다시 읽는다
+struct DeviceCache {
+	bool valid = false;
+	std::vector<devices::Device> cameras;
+	std::vector<devices::DeckLinkInput> deckLinks;
+	std::map<std::string, std::vector<devices::CameraFormat>> formats;
+};
+DeviceCache &deviceCache()
+{
+	static DeviceCache cache;
+	return cache;
+}
+void loadDevices(bool refresh)
+{
+	DeviceCache &c = deviceCache();
+	if (c.valid && !refresh)
+		return;
+	c = {};
+	c.cameras = devices::cameras();
+	c.deckLinks = devices::deckLinkInputs();
+	c.valid = true;
+}
+std::vector<devices::CameraFormat> cachedFormats(const std::string &id)
+{
+	auto &formats = deviceCache().formats;
+	auto it = formats.find(id);
+	if (it == formats.end())
+		it = formats.emplace(id, devices::cameraFormats(id)).first;
+	return it->second;
+}
+
+// 가상 카메라 (다른 방송 프로그램이 내보내는 화면): 목록 맨 아래 따로
+bool isVirtualCamera(const QString &name)
+{
+	static const char *marks[] = {"virtual", "vmix video", "obs ", "obs-", "ndi webcam", "xsplit", "manycam", "snap camera",
+				      "streamlabs", "prism"};
+	const QString n = name.toLower() + QLatin1Char(' ');
+	for (const char *m : marks)
+		if (n.contains(QLatin1String(m)))
+			return true;
+	return false;
+}
+// DeckLink 카드의 DirectShow 이름 (같은 단자를 DeckLink 항목으로 한 번 더 보여 줌)
+bool isBlackmagicDirectShow(const QString &name)
+{
+	return name.startsWith(QLatin1String("Blackmagic WDM Capture"), Qt::CaseInsensitive) ||
+	       name.startsWith(QLatin1String("Decklink Video Capture"), Qt::CaseInsensitive);
+}
+
 } // namespace
 
 CameraForm::CameraForm(obs_data_t *current, QWidget *parent) : QWidget(parent), current_(current)
@@ -98,6 +153,23 @@ CameraForm::CameraForm(obs_data_t *current, QWidget *parent) : QWidget(parent), 
 		return c;
 	};
 	camera_ = row(QStringLiteral("Camera"), "Camera");
+	{
+		// 목록 다시 읽기 (새로 꽂은 카메라). 처음 읽은 목록은 기억해 두어 창이 빨리 열린다
+		auto *refresh = new QPushButton(QStringLiteral("Refresh"), this);
+		refresh->setToolTip(QStringLiteral("Search for cameras again (after connecting a new device)"));
+		auto *line = new QHBoxLayout();
+		line->setSpacing(6);
+		form->removeRow(form->rowCount() - 1); // row()가 넣은 줄을 단추와 함께 다시 넣는다
+		camera_ = new QComboBox(this);
+		camera_->setObjectName(QStringLiteral("Camera"));
+		camera_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		camera_->setMinimumWidth(260);
+		camera_->setMaxVisibleItems(24);
+		line->addWidget(camera_, 1);
+		line->addWidget(refresh);
+		form->addRow(QStringLiteral("Camera"), line);
+		connect(refresh, &QPushButton::clicked, this, [this]() { fillCameras(true); });
+	}
 	input_ = row(QStringLiteral("Input"), "CameraInput");
 	input_->setToolTip(QStringLiteral("Video connector of the capture card (SDI, HDMI ...)"));
 	size_ = row(QStringLiteral("Resolution"), "CameraSize");
@@ -110,27 +182,9 @@ CameraForm::CameraForm(obs_data_t *current, QWidget *parent) : QWidget(parent), 
 	audioInput_ = row(QStringLiteral("Audio Input"), "CameraAudioInput");
 	audioFormat_ = row(QStringLiteral("Audio Format"), "CameraAudioFormat");
 
-	// ---- 장치 목록 ----
-	const bool dlOnly = current && str(current, Input::kCameraEngine) == QLatin1String("decklink");
-	if (!dlOnly)
-		for (const devices::Device &d : devices::cameras())
-			camera_->addItem(QString::fromStdString(d.name), kAv + QString::fromStdString(d.id));
-	if (!current || dlOnly) {
-		deckLinks_ = devices::deckLinkInputs();
-		for (const devices::DeckLinkInput &d : deckLinks_)
-			camera_->addItem(QString::fromStdString(d.device.name), kDl + QString::fromStdString(d.device.id));
-	}
-	if (current) {
-		// 지금 장치가 빠져 있어도 설정을 잃지 않게 목록에 남긴다
-		const QString id = dlOnly ? kDl + str(current, "device_hash") : kAv + str(current, "device");
-		if (id.size() > 3 && camera_->findData(id) < 0) {
-			const QString name = str(current, "device_name");
-			camera_->insertItem(0, QStringLiteral("%1 (not connected)").arg(name.isEmpty() ? QStringLiteral("Camera") : name), id);
-		}
-		camera_->setCurrentIndex(std::max(0, camera_->findData(id)));
-	}
-	if (camera_->count() == 0)
-		unavailable(camera_, QStringLiteral("No cameras connected"));
+	// ---- 장치 목록 (vMix처럼 묶고 정리, D-111): 처음 한 번만 읽고 기억한다 ----
+	dlOnly_ = current && str(current, Input::kCameraEngine) == QLatin1String("decklink");
+	fillCameras(false);
 
 	// ---- 오디오 장치 (vMix: Built In Audio · None · 컴퓨터의 모든 오디오 장치) ----
 	audio_->addItem(QStringLiteral("Built in Audio"), QStringLiteral("builtin"));
@@ -157,6 +211,88 @@ CameraForm::CameraForm(obs_data_t *current, QWidget *parent) : QWidget(parent), 
 		audioFormat_->setEnabled(own && audioFormat_->count() > 0);
 	});
 	fillDevice();
+}
+
+void CameraForm::fillCameras(bool refresh)
+{
+	const QString keep = camera_->currentData().toString();
+	loadDevices(refresh);
+	const DeviceCache &cache = deviceCache();
+	const QSignalBlocker block(camera_);
+	camera_->clear();
+	camera_->setEnabled(true);
+	deckLinks_.clear();
+
+	QCollator collator;
+	collator.setNumericMode(true); // "(2)"가 "(10)"보다 앞
+	collator.setCaseSensitivity(Qt::CaseInsensitive);
+	using Item = std::pair<QString, QString>; // 이름, 값
+	const auto sorted = [&collator](std::vector<Item> items) {
+		std::sort(items.begin(), items.end(), [&collator](const Item &a, const Item &b) { return collator.compare(a.first, b.first) < 0; });
+		return items;
+	};
+	const QString currentId = !current_ ? QString() : dlOnly_ ? kDl + str(current_, "device_hash") : kAv + str(current_, "device");
+
+	// 묶음: Blackmagic DeckLink · 캡처 장치 · 가상 카메라 (vMix처럼 장치 종류별로 정리)
+	std::vector<Item> deck, capture, virtuals;
+	if (!current_ || dlOnly_) {
+		deckLinks_ = cache.deckLinks;
+		// 플러그인 목록 첫 줄은 빈 항목("장치 없음")이다
+		std::erase_if(deckLinks_, [](const devices::DeckLinkInput &d) { return d.device.id.empty(); });
+		for (const devices::DeckLinkInput &d : deckLinks_)
+			deck.emplace_back(QString::fromStdString(d.device.name), kDl + QString::fromStdString(d.device.id));
+	}
+	if (!dlOnly_)
+		for (const devices::Device &d : cache.cameras) {
+			const QString name = QString::fromStdString(d.name), id = kAv + QString::fromStdString(d.id);
+			// DeckLink 항목이 있으면 같은 카드의 DirectShow 이름은 숨긴다 (지금 쓰는 장치는 남김)
+			if (!deck.empty() && isBlackmagicDirectShow(name) && id != currentId)
+				continue;
+			(isVirtualCamera(name) ? virtuals : capture).emplace_back(name, id);
+		}
+
+	auto *model = qobject_cast<QStandardItemModel *>(camera_->model());
+	const auto header = [this, model](const QString &title) {
+		camera_->addItem(QStringLiteral("── %1 ──").arg(title));
+		if (model)
+			if (QStandardItem *it = model->item(camera_->count() - 1)) {
+				it->setFlags(Qt::NoItemFlags); // 고를 수 없는 제목 줄
+				QFont f = it->font();
+				f.setBold(true);
+				it->setFont(f);
+				it->setForeground(QColor(0x8a, 0x93, 0x9c));
+			}
+	};
+	const auto group = [&](const QString &title, const std::vector<Item> &items) {
+		if (items.empty())
+			return;
+		header(title);
+		for (const Item &i : sorted(items))
+			camera_->addItem(i.first, i.second);
+	};
+	group(QStringLiteral("Blackmagic DeckLink"), deck);
+	group(QStringLiteral("Video Capture Devices"), capture);
+	group(QStringLiteral("Virtual Cameras"), virtuals);
+
+	if (current_ && currentId.size() > 3 && camera_->findData(currentId) < 0) {
+		// 지금 장치가 빠져 있어도 설정을 잃지 않게 목록에 남긴다
+		const QString name = str(current_, "device_name");
+		camera_->insertItem(0, QStringLiteral("%1 (not connected)").arg(name.isEmpty() ? QStringLiteral("Camera") : name), currentId);
+	}
+	// 처음 값: 쓰던 장치 → 지금 장치 → 첫 번째로 고를 수 있는 장치
+	int at = camera_->findData(keep.isEmpty() ? currentId : keep);
+	if (at < 0)
+		for (int i = 0; i < camera_->count() && at < 0; ++i)
+			if (camera_->itemData(i).isValid())
+				at = i;
+	if (at < 0)
+		unavailable(camera_, QStringLiteral("No cameras connected"));
+	else
+		camera_->setCurrentIndex(at);
+	blog(LOG_INFO, "[camera] 목록: DeckLink %zu, 캡처 %zu, 가상 %zu (원래 %zu개)", deck.size(), capture.size(), virtuals.size(),
+	     cache.cameras.size() + cache.deckLinks.size());
+	if (refresh)
+		fillDevice();
 }
 
 const devices::DeckLinkInput *CameraForm::deckLink() const
@@ -188,7 +324,7 @@ void CameraForm::fillDevice()
 	unavailable(audioInput_, QStringLiteral("Default"));
 	unavailable(audioFormat_, QStringLiteral("Default"));
 	if (id.startsWith(kAv))
-		formats_ = devices::cameraFormats(id.mid(kAv.size()).toStdString());
+		formats_ = cachedFormats(id.mid(kAv.size()).toStdString());
 	if (formats_.empty()) {
 		unavailable(size_, QStringLiteral("Auto"));
 		unavailable(rate_, QStringLiteral("Auto"));
@@ -294,7 +430,9 @@ QString CameraForm::cameraName() const
 QString CameraForm::collect(obs_data_t *s) const
 {
 	if (!camera_->isEnabled())
-		return QStringLiteral("There are no cameras connected. Connect a camera and open this window again.");
+		return QStringLiteral("There are no cameras connected. Connect a camera and press Refresh.");
+	if (!camera_->currentData().isValid())
+		return QStringLiteral("Please select a camera.");
 	obs_data_set_bool(s, Input::kCameraInterlaced, interlaced_->isChecked());
 	const QString audio = audio_->currentData().toString();
 	obs_data_set_string(s, Input::kCameraAudio, audio.toUtf8().constData());
