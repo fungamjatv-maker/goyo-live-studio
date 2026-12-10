@@ -120,6 +120,7 @@ private:
 	QComboBox *delay_ = nullptr;
 	QCheckBox *cbr_ = nullptr;
 	QCheckBox *strict_ = nullptr;
+	QCheckBox *auto_ = nullptr; // 자동 비트레이트
 };
 
 class StreamAuthDialog : public QDialog {

@@ -44,11 +44,12 @@ public:
 		std::string speed;             // 인코더 속도 프리셋 (인코더의 "preset" 값). 비어 있으면 기본
 		bool cbr = true;               // 고정 비트레이트
 		bool strictCbr = false;        // 비트레이트 위로 넘지 않게 (VideoToolbox max_bitrate)
+		bool autoBitrate = true;       // 자동 비트레이트 (D-112): 인터넷이 밀리면 영상 비트레이트를 낮췄다가 나아지면 되돌린다 (OBS Dynamic Bitrate)
 		int delaySec = 0;              // 송출 지연 (초)
 		int audioTrack = 0;            // 오디오 채널 (vMix "Channels"): 0 MASTER, 1 BUS A … (= 믹서 트랙)
 		std::string aspect = "original"; // 비율/자르기 (vMix Aspect Ratio / Crop): original, square(1:1), vertical(9:16) — 가운데를 자른다
 		int sourceInput = 0;           // 영상 소스 (vMix Source): 0 = 프로그램, N = N번 입력만
-		// 키프레임 · 송출 지연 · CBR · 엄격한 CBR은 vMix처럼 "모든 목적지 공통" (1번 품질 값을 쓴다)
+		// 키프레임 · 송출 지연 · CBR · 엄격한 CBR · 자동 비트레이트는 vMix처럼 "모든 목적지 공통" (1번 품질 값을 쓴다)
 	};
 
 	// 송출 목적지 (프로젝트 파일에 저장. 스트림 키는 저장하지 않음)
@@ -73,6 +74,9 @@ public:
 		int reconnects = 0;    // 이번 송출에서 재접속한 횟수
 		bool weak = false;     // 송출 중인데 전송이 밀림 (최근 몇 초 프레임 빠짐 · 혼잡). 화면에서 주황
 		float congestion = 0;  // 0~1 (libobs obs_output_get_congestion)
+		bool autoBitrate = false; // 이 송출에 자동 비트레이트가 켜져 있음
+		int videoKbps = 0;     // 지금 영상 비트레이트 (자동 비트레이트가 낮췄으면 정한 값보다 작다)
+		int targetKbps = 0;    // 정한 영상 비트레이트
 	};
 
 	// vMix 품질 목록과 같은 프리셋 (D-058)

@@ -47,6 +47,7 @@ void writeStreamProfiles(obs_data_t *outputs, const Outputs &o)
 		obs_data_set_string(d, "speed", q.speed.c_str());
 		obs_data_set_bool(d, "cbr", q.cbr);
 		obs_data_set_bool(d, "strict_cbr", q.strictCbr);
+		obs_data_set_bool(d, "auto_bitrate", q.autoBitrate);
 		obs_data_set_int(d, "delay_sec", q.delaySec);
 		obs_data_set_int(d, "audio_track", q.audioTrack);
 		obs_data_set_string(d, "aspect", q.aspect.c_str());
@@ -103,6 +104,8 @@ void readStreamProfiles(obs_data_t *outputs, Outputs &o)
 		q.fps = int(obs_data_get_int(d, "fps"));
 		q.speed = obs_data_get_string(d, "speed");
 		q.strictCbr = obs_data_get_bool(d, "strict_cbr");
+		obs_data_set_default_bool(d, "auto_bitrate", true); // 예전 파일: 켬 (D-112)
+		q.autoBitrate = obs_data_get_bool(d, "auto_bitrate");
 		q.delaySec = int(obs_data_get_int(d, "delay_sec"));
 		q.audioTrack = int(obs_data_get_int(d, "audio_track"));
 		obs_data_set_default_string(d, "aspect", "original");

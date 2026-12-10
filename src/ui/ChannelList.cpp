@@ -184,7 +184,9 @@ public:
 			text += QLatin1Char(' ') + elapsedText(st.startedNs);
 			tone = QStringLiteral("live");
 			if (st.weak) { // 신호 약함 (D-110)
-				text += QStringLiteral("  · weak signal");
+				text += st.autoBitrate && st.videoKbps < st.targetKbps * 95 / 100
+						? QStringLiteral("  · weak signal, %1 kbps").arg(st.videoKbps)
+						: QStringLiteral("  · weak signal");
 				tone = QStringLiteral("weak");
 			}
 			break;

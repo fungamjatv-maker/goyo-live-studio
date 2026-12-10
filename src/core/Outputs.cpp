@@ -27,9 +27,12 @@ namespace goyo::core {
 namespace {
 
 // 재접속 (D-110). OBS 프론트엔드 기본은 2초 기다림 · 25회지만, vMix · PRISM처럼 끊기면 바로 다시 붙인다:
-// 1) libobs 재접속을 기다림 0초로 몇 번 (송출 지연 버퍼도 유지)
+// 1) libobs 재접속을 1초 간격으로 몇 번 (송출 지연 버퍼도 유지). 0초는 안 된다: 앞 연결의 정리(end_data_capture)가
+//    끝나기 전에 다시 시작하면 libobs 재접속 스레드가 실패를 모른 채 멈춘다 (2026-12-10 시험에서 확인)
 // 2) 그래도 안 되면 앱이 출력을 다시 시작: 처음엔 바로, 그다음 1초, 이후 2초마다 — 사용자가 멈출 때까지
-constexpr int kRetryDelaySec = 0;
+constexpr int kRetryDelaySec = 1;
+// 감시: 이 시간 넘게 libobs 재접속 중이면 출력을 강제로 끄고 앱이 새로 시작한다
+constexpr int64_t kReconnectWatchdogNs = 12000000000LL;
 constexpr int kMaxRetries = 3;
 int outerRetryMs(int attempt)
 {
@@ -281,6 +284,11 @@ struct Outputs::Live {
 	bool wanted = false;   // 사용자가 송출을 원함 (멈춤을 누르면 false)
 	bool everLive = false; // 이번 송출에서 한 번이라도 붙었음 → 끊기면 계속 다시 붙인다
 	int outerAttempts = 0; // 앱이 다시 시작한 횟수 (붙으면 0)
+	bool dbr = false;      // 자동 비트레이트를 켜고 시작함 (D-112)
+	int64_t reconnectingSinceNs = 0; // 재접속 중이 된 때 (감시용)
+	bool watchdogStop = false;       // 감시가 강제로 끔 → 멈춤 신호가 와도 다시 붙인다
+	int targetKbps = 0;    // 정한 영상 비트레이트
+	int lastKbps = 0;      // 마지막으로 기록한 영상 비트레이트
 	int64_t weakUntilNs = 0;
 	// 출력보다 나중에 선언 → 먼저 파괴되어 시그널부터 끊긴다
 	OBSSignal sigStart, sigStop, sigStopping, sigReconnect, sigReconnectOk;
@@ -801,6 +809,7 @@ Outputs::StreamSettings Outputs::effectiveQuality(const Channel &channel) const
 	q.delaySec = streamSettings_.delaySec;
 	q.cbr = streamSettings_.cbr;
 	q.strictCbr = streamSettings_.strictCbr;
+	q.autoBitrate = streamSettings_.autoBitrate;
 	return q;
 }
 
@@ -828,6 +837,18 @@ Outputs::ChannelStatus Outputs::status(const std::string &id) const
 		return {};
 	ChannelStatus st = live->status;
 	st.weak = st.state == State::Live && int64_t(os_gettime_ns()) < live->weakUntilNs;
+	st.autoBitrate = live->dbr;
+	st.targetKbps = live->targetKbps;
+	st.videoKbps = live->targetKbps;
+	if (st.state == State::Live && live->output)
+		if (obs_encoder_t *video = obs_output_get_video_encoder(live->output)) {
+			OBSDataAutoRelease s = obs_encoder_get_settings(video);
+			if (const int now = int(obs_data_get_int(s, "bitrate")); now > 0)
+				st.videoKbps = now;
+		}
+	// 자동 비트레이트가 화질을 낮춘 동안도 신호 약함 (주황)
+	if (st.state == State::Live && live->dbr && st.videoKbps < st.targetKbps * 95 / 100)
+		st.weak = true;
 	return st;
 }
 
@@ -950,6 +971,10 @@ void Outputs::setChannelState(const std::string &id, State state, const std::str
 		live->everLive = true;
 		live->outerAttempts = 0;
 	}
+	if (state != State::Reconnecting)
+		live->reconnectingSinceNs = 0;
+	else if (!live->reconnectingSinceNs)
+		live->reconnectingSinceNs = int64_t(os_gettime_ns());
 	if (state == State::Starting)
 		st.reconnects = 0;
 	if (state == State::Reconnecting && st.state != State::Reconnecting)
@@ -976,11 +1001,13 @@ void Outputs::onChannelStopped(const std::string &id, long long code, const std:
 	if (!live)
 		return;
 	// 사용자가 멈췄거나(정상 종료) 처음 접속부터 실패(주소 · 키 문제)면 그대로 끝
-	const bool retry = live->wanted && live->everLive && code != OBS_OUTPUT_SUCCESS && code != OBS_OUTPUT_BAD_PATH &&
-			   code != OBS_OUTPUT_UNSUPPORTED;
+	const bool watchdog = live->watchdogStop;
+	live->watchdogStop = false;
+	const bool retry = live->wanted && live->everLive &&
+			   (watchdog || (code != OBS_OUTPUT_SUCCESS && code != OBS_OUTPUT_BAD_PATH && code != OBS_OUTPUT_UNSUPPORTED));
 	if (!retry) {
 		live->wanted = false;
-		setChannelState(id, code == OBS_OUTPUT_SUCCESS ? State::Idle : State::Error, code == OBS_OUTPUT_SUCCESS ? std::string() : error);
+		setChannelState(id, code == OBS_OUTPUT_SUCCESS || watchdog ? State::Idle : State::Error, code == OBS_OUTPUT_SUCCESS ? std::string() : error);
 		return;
 	}
 	const int ms = outerRetryMs(++live->outerAttempts);
@@ -1198,6 +1225,26 @@ bool Outputs::startChannel(const std::string &id, std::string &error)
 	obs_output_set_video_encoder(live->output, enc->video);
 	obs_output_set_audio_encoder(live->output, enc->audio, 0);
 	obs_output_set_service(live->output, live->service);
+	// 자동 비트레이트 (D-112, OBS 프론트엔드 SimpleOutput/AdvancedOutput과 같이 출력 설정 "dyn_bitrate").
+	// RTMP 출력만, CBR일 때만 (OBS도 고정 비트레이트에서 쓴다), 송출 지연과는 함께 못 쓴다 (플러그인이 끔).
+	// 인코더를 여러 목적지가 같이 쓰면 비트레이트를 한 출력만 조절해야 하므로 먼저 켠 목적지만 켠다
+	live->dbr = false;
+	live->targetKbps = quality.videoBitrate;
+	live->lastKbps = 0;
+	if (live->outputType == "rtmp_output") {
+		bool shared = false;
+		for (const auto &other : lives_)
+			if (other.get() != live && other->dbr && other->output && obs_output_get_video_encoder(other->output) == enc->video &&
+			    other->status.state != State::Idle && other->status.state != State::Error)
+				shared = true;
+		live->dbr = quality.autoBitrate && quality.cbr && quality.delaySec == 0 && !shared;
+		OBSDataAutoRelease os = obs_data_create();
+		obs_data_set_bool(os, "dyn_bitrate", live->dbr);
+		obs_output_update(live->output, os);
+		if (quality.autoBitrate && !live->dbr)
+			blog(LOG_INFO, "[stream] %s: 자동 비트레이트 끔 (%s)", c->name.c_str(),
+			     !quality.cbr ? "CBR가 아님" : quality.delaySec ? "송출 지연을 씀" : "같은 인코더를 쓰는 목적지가 이미 조절 중");
+	}
 	// 송출 지연: OBS 프론트엔드처럼 재접속해도 지연을 유지 (PRESERVE)
 	obs_output_set_delay(live->output, uint32_t(std::max(0, quality.delaySec)),
 			     quality.delaySec > 0 ? OBS_OUTPUT_DELAY_PRESERVE : 0);
@@ -1401,12 +1448,39 @@ void Outputs::logStreamHealth()
 {
 	const int64_t now = int64_t(os_gettime_ns());
 	for (const auto &live : lives_) {
+		// 재접속 감시 (D-110): libobs 재접속이 오래 걸리면 출력을 끄고 앱이 바로 새로 시작한다
+		if (live->status.state == State::Reconnecting && live->wanted && live->output && obs_output_active(live->output) &&
+		    live->reconnectingSinceNs && now - live->reconnectingSinceNs > kReconnectWatchdogNs && !live->watchdogStop) {
+			const Channel *ch = channel(live->id);
+			blog(LOG_WARNING, "[stream] %s: 재접속이 %lld초째 끝나지 않음 → 출력을 새로 시작", ch ? ch->name.c_str() : live->id.c_str(),
+			     (long long)((now - live->reconnectingSinceNs) / 1000000000LL));
+			live->watchdogStop = true;
+			live->reconnectingSinceNs = now; // 다음 감시는 다시 12초 뒤
+			obs_output_force_stop(live->output);
+		}
 		if (live->status.state != State::Live || !live->output || !obs_output_active(live->output)) {
 			live->drops = live->minute = live->recent = {};
 			continue;
 		}
 		const Live::Mark cur = {now, obs_output_get_total_frames(live->output), obs_output_get_frames_dropped(live->output),
 					obs_output_get_total_bytes(live->output)};
+		// 자동 비트레이트가 바꾼 값을 기록 (D-112)
+		if (live->dbr)
+			if (obs_encoder_t *video = obs_output_get_video_encoder(live->output)) {
+				OBSDataAutoRelease es = obs_encoder_get_settings(video);
+				const int kbps = int(obs_data_get_int(es, "bitrate"));
+				if (kbps > 0 && live->lastKbps > 0 && std::abs(kbps - live->lastKbps) >= std::max(100, live->targetKbps / 20)) {
+					const Channel *ch = channel(live->id);
+					blog(LOG_INFO, "[stream] %s: 자동 비트레이트 %d → %d kbps (정한 값 %d)", ch ? ch->name.c_str() : live->id.c_str(),
+					     live->lastKbps, kbps, live->targetKbps);
+					addStreamLog(ch, live->id,
+						     "Auto bitrate " + std::to_string(live->lastKbps) + " → " + std::to_string(kbps) + " kbps (set " +
+							     std::to_string(live->targetKbps) + ")");
+					live->lastKbps = kbps;
+				} else if (live->lastKbps == 0 && kbps > 0) {
+					live->lastKbps = kbps;
+				}
+			}
 		// 신호 약함 (D-110): 2초 사이 프레임이 빠졌거나 혼잡하면 몇 초 동안 주황으로
 		{
 			Live::Mark &r = live->recent;

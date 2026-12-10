@@ -298,8 +298,10 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		QMetaObject::invokeMethod(this, std::move(fn), Qt::QueuedConnection);
 	};
 	studio_ = std::make_unique<core::Studio>(post);
-	// 송출 목적지는 앱 전체 설정: 프로젝트보다 먼저 읽는다 (D-110)
-	studio_->loadStreamConfig();
+	// 송출 목적지는 앱 전체 설정: 프로젝트보다 먼저 읽는다 (D-110).
+	// 자동 시험은 프로젝트의 목적지만 쓴다 (실제 방송 주소로 시험 송출이 나가지 않게)
+	if (!testMode_)
+		studio_->loadStreamConfig();
 
 	// ---- 화면 구성 ----
 	auto *central = new QWidget(this);
@@ -3031,7 +3033,7 @@ void MainWindow::refreshOutputs()
 	}
 
 	// ---- 방송 송출 버튼: 송출 중 채널 수, 재접속 중이면 주황 ----
-	int live = 0, busy = 0, reconnecting = 0, weak = 0;
+	int live = 0, busy = 0, reconnecting = 0, weak = 0, lowKbps = 0;
 	int64_t since = 0;
 	for (const core::Outputs::Channel &c : out.channels()) {
 		const core::Outputs::ChannelStatus st = out.status(c.id);
@@ -3039,6 +3041,8 @@ void MainWindow::refreshOutputs()
 			++live;
 			if (st.weak)
 				++weak;
+			if (st.autoBitrate && st.videoKbps < st.targetKbps * 95 / 100 && (!lowKbps || st.videoKbps < lowKbps))
+				lowKbps = st.videoKbps; // 자동 비트레이트가 낮춘 값 (D-112)
 			if (!since || (st.startedNs && st.startedNs < since))
 				since = st.startedNs;
 		}
@@ -3058,7 +3062,9 @@ void MainWindow::refreshOutputs()
 					 QStringLiteral("Reconnecting dropped destinations"));
 	} else if (live > 0 && weak > 0) {
 		// 신호 약함 (D-110): 송출은 되지만 인터넷 전송이 밀린다 → 빨강 대신 주황
-		toolbar_->setStreamState(QStringLiteral("Weak Signal  %1  (%2)").arg(clockText(since)).arg(live), QStringLiteral("weak"),
+		toolbar_->setStreamState(lowKbps ? QStringLiteral("Weak Signal  %1  %2 Mbps").arg(clockText(since)).arg(lowKbps / 1000.0, 0, 'f', 1)
+						 : QStringLiteral("Weak Signal  %1  (%2)").arg(clockText(since)).arg(live),
+					 QStringLiteral("weak"),
 					 QStringLiteral("Streaming, but the connection is slow: frames are being dropped.\nLower the bitrate or check the network.\nClick to stop all streams"));
 	} else if (live > 0) {
 		toolbar_->setStreamState(QStringLiteral("Streaming  %1  (%2)").arg(clockText(since)).arg(live),

@@ -343,6 +343,7 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 		q.delaySec = main.delaySec;
 		q.cbr = main.cbr;
 		q.strictCbr = main.strictCbr;
+		q.autoBitrate = main.autoBitrate;
 		QualityDialog dlg(q, title, usesMain(), outputs_.inputList ? outputs_.inputList() : std::vector<std::pair<int, std::string>>{},
 				  this);
 		if (dlg.exec() == QDialog::Accepted)
@@ -849,8 +850,14 @@ QualityDialog::QualityDialog(const core::Outputs::StreamSettings &initial, const
 	checks->addWidget(strict_);
 	checks->addStretch(1);
 	form->addRow(QString(), checks);
+	// 자동 비트레이트 (D-112): 인터넷이 밀리면 화질을 잠깐 낮춰 끊김을 막고, 나아지면 4초마다 10%씩 되돌린다
+	auto_ = new QCheckBox(QStringLiteral("Auto Bitrate (lower the bit rate when the connection is slow)"), this);
+	auto_->setToolTip(QStringLiteral("When the internet connection cannot keep up, the video bit rate is lowered for a moment"
+					 " instead of dropping frames or disconnecting, then raised back step by step.\n"
+					 "Works with CBR and RTMP destinations. Not used together with Stream Delay."));
+	form->addRow(QString(), auto_);
 	root->addLayout(form);
-	for (QWidget *w : std::initializer_list<QWidget *>{keyframe_, delay_, cbr_, strict_})
+	for (QWidget *w : std::initializer_list<QWidget *>{keyframe_, delay_, cbr_, strict_, auto_})
 		w->setEnabled(shared);
 	if (!shared)
 		root->addWidget(help(QStringLiteral("Change these settings in the quality of destination 1."), this));
@@ -904,6 +911,7 @@ QualityDialog::QualityDialog(const core::Outputs::StreamSettings &initial, const
 	delay_->setCurrentIndex(di);
 	cbr_->setChecked(s.cbr);
 	strict_->setChecked(s.strictCbr);
+	auto_->setChecked(s.autoBitrate);
 
 	connect(codec_, &QComboBox::activated, this, [this]() {
 		updateProfiles();
@@ -972,6 +980,7 @@ Outputs::StreamSettings QualityDialog::result() const
 	s.delaySec = delay_->currentData().toInt();
 	s.cbr = cbr_->isChecked();
 	s.strictCbr = strict_->isChecked();
+	s.autoBitrate = auto_->isChecked();
 	s.preset = Outputs::matchPreset(s);
 	return s;
 }
@@ -1088,6 +1097,8 @@ void StreamStatusDialog::tick()
 			const double dropPct = cs.totalFrames > 0 ? 100.0 * double(cs.droppedFrames) / double(cs.totalFrames) : 0.0;
 			line += QStringLiteral("  ·  Dropped %1 (%2%)").arg(cs.droppedFrames).arg(dropPct, 0, 'f', 1);
 		}
+		if (st.autoBitrate && cs.state == State::Live)
+			line += QStringLiteral("  ·  Auto bitrate %1 / %2 kbps").arg(st.videoKbps).arg(st.targetKbps);
 		if (st.weak)
 			line += QStringLiteral("  ·  WEAK SIGNAL (congestion %1%)").arg(qRound(st.congestion * 100));
 		if (st.reconnects > 0)
