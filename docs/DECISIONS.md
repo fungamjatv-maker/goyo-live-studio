@@ -1406,3 +1406,7 @@
 - Stream ▾: Start Landscape (16:9) / Start Shorts (9:16) / Start Landscape + Shorts Together / Stop All. 목적지 목록에 [9:16] 표시
 - 같은 서버(호스트+포트) · 같은 키로 이미 나가는 목적지가 있으면 시작을 막는다 (한 키 = 화면 하나, 둘이 서로 끊음). 송출 설정 창에서 같은 키를 저장하면 경고
 - 시험 훅 --show sepstream:폴더. 결과: Stream → 가로만, 9:16 → 쇼츠 추가, 가로 정지 → 쇼츠 계속, 같은 키 → 막힘. 1935=1920x1080, 1936=1080x1920
+## D-112 보완: NVENC baseline에서 자동 비트레이트가 실제로 안 바뀌던 문제 (2026-12-10)
+- 실제 YouTube 두 방송(가로+쇼츠) 중 "nvEncReconfigureEncoder ... Reconfiguration of number of B-frames not supported"가 1~2초마다. 설정값만 바뀌고 인코더는 6 Mbps 그대로라 YouTube 상태 "나쁨"
+- baseline 프로필은 B-프레임이 없는데 NVENC 기본값 bf=2가 남아 재설정이 거부됨 → baseline이면 bf=0
+- 시험: 느린 서버(-readrate 0.4)로 6000 → 200 kbps까지 내려가고 NVENC 오류 0, 가로가 쇼츠의 약 1/4 바이트만 보냄

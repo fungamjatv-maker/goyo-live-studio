@@ -126,6 +126,10 @@ void applyStreamVideoSettings(obs_encoder_t *enc, const Outputs::StreamSettings 
 	obs_data_set_int(s, "bitrate", q.videoBitrate);
 	obs_data_set_int(s, "keyint_sec", q.keyframeSec);
 	obs_data_set_string(s, "profile", q.codec == "h264" ? q.profile.c_str() : "main");
+	// baseline은 B-프레임이 없다. NVENC 기본값(bf=2)을 두면 자동 비트레이트가 비트레이트를 바꿀 때
+	// nvEncReconfigureEncoder가 "Reconfiguration of number of B-frames not supported"로 실패해 값이 안 바뀐다
+	if (q.codec == "h264" && q.profile == "baseline")
+		obs_data_set_int(s, "bf", 0);
 	if (!q.speed.empty())
 		obs_data_set_string(s, "preset", q.speed.c_str());
 	else if (std::strcmp(id, kX264) == 0)
