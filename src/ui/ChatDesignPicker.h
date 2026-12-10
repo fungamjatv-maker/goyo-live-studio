@@ -4,6 +4,12 @@
 #pragma once
 
 #include <QButtonGroup>
+#include <QDialog>
+#include <QEvent>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QVBoxLayout>
 #include <QGridLayout>
 #include <QPainter>
 #include <QPainterPath>
@@ -179,6 +185,8 @@ public:
 			b->setFocusPolicy(Qt::NoFocus);
 			b->setStyleSheet(QStringLiteral("QToolButton{border:2px solid transparent;border-radius:6px;padding:3px}"
 							"QToolButton:checked{border-color:#4dabf7;background:rgba(77,171,247,40);color:#0b4f8a;font-weight:700}"));
+			b->setToolTip(QStringLiteral("Click to choose, double-click to see it large"));
+			b->installEventFilter(this);
 			group_->addButton(b, i);
 			g->addWidget(b, i / 4, i % 4);
 		}
@@ -202,6 +210,43 @@ public:
 				return;
 			}
 		group_->button(0)->setChecked(true);
+	}
+
+protected:
+	// 더블클릭: 견본을 크게 보여 준다
+	bool eventFilter(QObject *watched, QEvent *e) override
+	{
+		if (e->type() == QEvent::MouseButtonDblClick)
+			if (auto *b = qobject_cast<QToolButton *>(watched)) {
+				showLarge(b->property("design").toString(), b->text());
+				return true;
+			}
+		return QWidget::eventFilter(watched, e);
+	}
+	void showLarge(const QString &key, const QString &name)
+	{
+		auto *d = new QDialog(window());
+		d->setAttribute(Qt::WA_DeleteOnClose);
+		d->setWindowTitle(QStringLiteral("Design: %1").arg(name));
+		auto *l = new QVBoxLayout(d);
+		auto *img = new QLabel(d);
+		img->setPixmap(chatDesignSample(key, QSize(800, 450)));
+		l->addWidget(img);
+		auto *buttons = new QHBoxLayout();
+		buttons->addStretch(1);
+		auto *use = new QPushButton(QStringLiteral("Use This Design"), d);
+		auto *close = new QPushButton(QStringLiteral("Close"), d);
+		buttons->addWidget(use);
+		buttons->addWidget(close);
+		l->addLayout(buttons);
+		connect(use, &QPushButton::clicked, d, [this, d, key]() {
+			setCurrent(key);
+			if (onChanged)
+				onChanged(key);
+			d->accept();
+		});
+		connect(close, &QPushButton::clicked, d, &QDialog::reject);
+		d->show();
 	}
 
 private:
