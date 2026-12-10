@@ -34,6 +34,8 @@ public:
 
 	// 1초마다 (MainWindow): 송출 상태 · 입력 목록
 	void refresh();
+	// 창 모습 + 미리보기 (시험용 그림, 다른 창에 가려도 됨)
+	QImage snapshot();
 
 signals:
 	void changed();                 // 꾸밈이 바뀜 (프로젝트 저장 표시)

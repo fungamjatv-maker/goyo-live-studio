@@ -65,7 +65,8 @@ signals:
 	void playlistClicked();
 	void playlistSettingsRequested();
 	void socialRequested(); // 소셜 창 (D-107)
-	void verticalRequested(); // 세로 화면 창 (D-113)
+	void verticalRequested(); // 세로 화면 창 (D-113, 톱니)
+	void verticalClicked();   // 세로 목적지 송출 시작 · 정지
 	// 매크로 버튼 (버튼 왼쪽 위 화면 좌표: 목록 메뉴를 띄울 자리)
 	void macroClicked(const QPoint &globalPos);
 	void overlaySettingsRequested();

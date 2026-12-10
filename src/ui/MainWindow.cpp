@@ -507,6 +507,38 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		socialWindow_->activateWindow();
 	});
 	connect(toolbar, &BottomToolbar::verticalRequested, this, &MainWindow::showVerticalWindow);
+	connect(toolbar, &BottomToolbar::verticalClicked, this, [this]() {
+		// 세로 목적지만 시작 · 정지 (하나라도 송출 중이면 모두 정지). 세로 목적지가 없으면 세로 화면 창
+		core::Outputs &out = studio_->outputs();
+		std::vector<std::string> ids;
+		bool any = false;
+		for (const auto &c : out.channels())
+			if (c.canvas == "vertical") {
+				ids.push_back(c.id);
+				const auto st = out.status(c.id).state;
+				any = any || (st != core::Outputs::State::Idle && st != core::Outputs::State::Error);
+			}
+		if (ids.empty()) {
+			showVerticalWindow();
+			return;
+		}
+		if (any) {
+			for (const std::string &id : ids)
+				out.stopChannel(id);
+		} else {
+			studio_->vertical().setEnabled(true);
+			QStringList errors;
+			for (const std::string &id : ids) {
+				std::string error;
+				if (!out.startChannel(id, error))
+					errors << QString::fromStdString(error);
+			}
+			if (!errors.isEmpty())
+				QMessageBox::warning(this, QStringLiteral("Vertical"), errors.join(QLatin1Char('\n')));
+		}
+		refreshOutputs();
+		refreshVertical();
+	});
 	connect(toolbar, &BottomToolbar::macroClicked, this, [this](const QPoint &pos) {
 		QMenu menu(this);
 		fillMacroMenu(&menu);
@@ -1911,6 +1943,105 @@ void MainWindow::showForTest(const QString &what)
 		QTimer::singleShot(0, this, [this, in = studio_->inputByNumber(number(1))]() { editTitle(in); });
 	} else if (p[0] == QLatin1String("title")) {
 		QTimer::singleShot(0, this, [this]() { addInput(int(core::Input::Kind::Template)); });
+	} else if (p[0] == QLatin1String("vtour")) { // vtour:폴더 → 세로 화면의 여러 모습을 차례로 저장 (D-113 시험)
+		const QString dir = p.mid(1).join(QLatin1Char(':'));
+		// 창을 직접 그림으로 (화면 캡처가 아니어서 다른 창에 가려도 된다). 세로 창은 미리보기까지
+		const auto shot = [this](QWidget *w, const QString &file) {
+			if (!w)
+				return;
+			const QImage img = w == verticalWindow_ ? verticalWindow_->snapshot() : w->grab().toImage();
+			blog(LOG_INFO, "[test] vtour %s %s", qUtf8Printable(QFileInfo(file).fileName()), img.save(file) ? "저장" : "실패");
+		};
+		const auto bar = [this, shot, dir](const QString &name) { shot(toolbar_, dir + QLatin1Char('/') + name); };
+		const auto layout = [this](const char *style, float chatScale) {
+			core::VerticalLayout l = core::VerticalLayout::preset(style);
+			l.chatInput = 2;
+			l.splitInput = 1;
+			l.chatScale = chatScale;
+			studio_->vertical().setLayout(l);
+			if (verticalWindow_)
+				verticalWindow_->refresh();
+		};
+		auto keys = std::make_shared<std::vector<std::string>>();
+		struct Step {
+			int ms;
+			std::function<void()> run;
+		};
+		const std::vector<Step> steps = {
+			{500, [this, bar]() {
+				 bar(QStringLiteral("tb-1-off.png"));
+				 studio_->vertical().setEnabled(true);
+				 showVerticalWindow();
+			 }},
+			{1000, [layout]() { layout("blur", 1.3f); }},
+			{6000, [this, shot, dir, bar]() {
+				 shot(verticalWindow_, dir + QStringLiteral("/v-1-blur.png"));
+				 bar(QStringLiteral("tb-2-on.png"));
+			 }},
+			{6500, [layout]() { layout("crop", 1.3f); }},
+			{9500, [this, shot, dir]() { shot(verticalWindow_, dir + QStringLiteral("/v-2-crop.png")); }},
+			{10000, [layout]() { layout("split", 1.3f); }},
+			{13000, [this, shot, dir]() { shot(verticalWindow_, dir + QStringLiteral("/v-3-split.png")); }},
+			{13500, [layout]() { layout("card", 1.3f); }},
+			{16500, [this, shot, dir]() { shot(verticalWindow_, dir + QStringLiteral("/v-4-card.png")); }},
+			{17000, [layout]() { layout("card", 2.0f); }},
+			{20000, [this, shot, dir]() { shot(verticalWindow_, dir + QStringLiteral("/v-5-card-bigchat.png")); }},
+			// 쇼츠 목적지 추가 단추 → 송출 설정 창
+			{20500, [this]() {
+				 for (QPushButton *b : verticalWindow_->findChildren<QPushButton *>())
+					 if (b->objectName() == QLatin1String("VShorts"))
+						 b->click();
+			 }},
+			{22500, [this, shot, dir]() {
+				 shot(streamDialog_, dir + QStringLiteral("/s-1-add-shorts.png"));
+				 if (streamDialog_)
+					 streamDialog_->hide();
+			 }},
+			// 가로 목적지를 9:16으로 → 경고 창
+			{23500, [this]() {
+				 verticalWindow_->raise();
+				 for (QPushButton *b : verticalWindow_->findChildren<QPushButton *>())
+					 if (b->objectName() == QLatin1String("VSeg") && b->text().startsWith(QLatin1String("9:16")) && !b->isChecked()) {
+						 QTimer::singleShot(0, b, &QPushButton::click);
+						 break;
+					 }
+			 }},
+			{25500, [shot, dir]() {
+				 QWidget *m = QApplication::activeModalWidget();
+				 shot(m, dir + QStringLiteral("/w-1-warning.png"));
+				 if (auto *box = qobject_cast<QMessageBox *>(m))
+					 box->reject();
+			 }},
+			// 하단 세로 단추: 세로 목적지만 시작
+			{27000, [this, keys]() {
+				 // 로컬 서버 목적지에 키가 없으면 시험 키를 잠깐 (끝나면 지움)
+				 core::Outputs &out = studio_->outputs();
+				 for (const auto &c : out.channels()) {
+					 std::string e;
+					 if (c.server.find("127.0.0.1") != std::string::npos && !out.hasStreamKey(c.id) && out.setStreamKey(c.id, "test", e))
+						 keys->push_back(c.id);
+				 }
+				 emit toolbar_->verticalClicked();
+			 }},
+			{35000, [this, shot, dir, bar]() {
+				 bar(QStringLiteral("tb-3-live.png"));
+				 shot(verticalWindow_, dir + QStringLiteral("/v-6-live.png"));
+				 for (const auto &c : studio_->outputs().channels())
+					 blog(LOG_INFO, "[test] vtour 목적지 %s (%s): %s", c.name.c_str(), c.canvas.c_str(),
+					      core::Outputs::stateText(studio_->outputs().status(c.id).state));
+			 }},
+			{36000, [this]() { emit toolbar_->verticalClicked(); }},
+			{40000, [this, bar, keys]() {
+				 bar(QStringLiteral("tb-4-stopped.png"));
+				 for (const std::string &id : *keys) {
+					 std::string e;
+					 studio_->outputs().setStreamKey(id, "", e);
+				 }
+				 blog(LOG_INFO, "[test] vtour 끝");
+			 }},
+		};
+		for (const Step &st : steps)
+			QTimer::singleShot(st.ms, this, st.run);
 	} else if (p[0] == QLatin1String("vertical")) { // vertical:꾸밈:채팅입력:아래입력:파일 → 세로 화면 창 (D-113)
 		core::VerticalLayout l = core::VerticalLayout::preset(p.value(1, QStringLiteral("blur")).toStdString());
 		l.chatInput = number(2);
@@ -3019,16 +3150,15 @@ void MainWindow::refreshVertical()
 	}
 	const bool on = studio_->vertical().enabled();
 	QString text = QStringLiteral("9:16  Vertical"), tone;
-	QString tip = QStringLiteral("Vertical Canvas: a separate 9:16 screen for YouTube Shorts, TikTok and Reels.\nClick to design it and choose destinations.");
+	QString tip = total ? QStringLiteral("Click to start the vertical (9:16) destinations: %1\nGear: Vertical Canvas settings").arg(total)
+			    : QStringLiteral("No 9:16 destination yet. Click (or the gear) to design the vertical screen and add a Shorts destination");
 	if (live > 0) {
 		tone = weak ? QStringLiteral("weak") : QStringLiteral("live");
-		text = QStringLiteral("9:16  LIVE  %1").arg(started ? clockText(started) : QString());
-		tip = QStringLiteral("Streaming the vertical screen to %1 destination(s)").arg(live);
+		text = QStringLiteral("9:16  %1").arg(started ? clockText(started) : QStringLiteral("LIVE"));
+		tip = QStringLiteral("Streaming the vertical screen to %1 destination(s). Click to stop them").arg(live);
 	} else if (on) {
 		tone = QStringLiteral("on");
-		text = QStringLiteral("9:16  Vertical  ON");
-		if (!total)
-			tip += QStringLiteral("\n\nNo destination is set to 9:16 yet.");
+		text = QStringLiteral("9:16  Vertical");
 	}
 	toolbar_->setVerticalState(text, tone, tip);
 	if (verticalWindow_ && verticalWindow_->isVisible())

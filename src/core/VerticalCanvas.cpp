@@ -601,7 +601,9 @@ void VerticalCanvas::load(obs_data_t *d)
 {
 	VerticalLayout l;
 	if (d) {
+		// 빠진 값은 그 꾸밈의 기본값으로
 		obs_data_set_default_string(d, "style", l.style.c_str());
+		l = VerticalLayout::preset(obs_data_get_string(d, "style"));
 		obs_data_set_default_double(d, "zoom", l.zoom);
 		obs_data_set_default_double(d, "offset_y", l.offsetY);
 		obs_data_set_default_double(d, "split_ratio", l.splitRatio);

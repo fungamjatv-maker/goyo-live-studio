@@ -194,15 +194,16 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	l->addWidget(streamGroup, 1);
 	stream_->setObjectName(QStringLiteral("StreamButton"));
 	// ---- 세로 화면 (D-113): 송출 바로 옆에 눈에 띄게 ----
-	vertical_ = new QPushButton(QStringLiteral("9:16  Vertical"), this);
+	// 단추 = 세로 목적지 송출 시작 · 정지, 톱니 = 세로 화면 창 (다른 단추들과 같은 모양)
+	QToolButton *verticalGear = nullptr;
+	l->addWidget(activeGroup(this, QIcon(), QStringLiteral("9:16  Vertical"), vertical_, verticalGear), 1);
 	vertical_->setObjectName(QStringLiteral("VerticalButton"));
-	vertical_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
-	vertical_->setMinimumWidth(118);
-	vertical_->setFocusPolicy(Qt::NoFocus);
+	vertical_->setMinimumWidth(130);
 	vertical_->setCursor(Qt::PointingHandCursor);
-	vertical_->setToolTip(QStringLiteral("Vertical Canvas: a separate 9:16 screen for YouTube Shorts, TikTok and Reels"));
-	l->addWidget(vertical_);
-	connect(vertical_, &QPushButton::clicked, this, &BottomToolbar::verticalRequested);
+	vertical_->setToolTip(QStringLiteral("Start or stop the vertical (9:16) destinations"));
+	verticalGear->setToolTip(QStringLiteral("Vertical Canvas Settings (layout, chat, destinations)"));
+	connect(vertical_, &QPushButton::clicked, this, &BottomToolbar::verticalClicked);
+	connect(verticalGear, &QToolButton::clicked, this, &BottomToolbar::verticalRequested);
 	streamMenu_ = new QMenu(streamDrop);
 	streamDrop->setMenu(streamMenu_);
 	streamDrop->setToolTip(QStringLiteral("Start All Streams, start or stop each destination, view status"));

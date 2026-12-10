@@ -3,6 +3,7 @@
 
 #include "core/ChatOverlay.h"
 #include "core/Input.h"
+#include "core/Picture.h"
 #include "core/Studio.h"
 #include "core/VerticalCanvas.h"
 #include "ui/DisplayWidget.h"
@@ -433,6 +434,20 @@ VerticalWindow::VerticalWindow(core::Studio &studio, QWidget *parent) : QWidget(
 
 	load();
 	refresh();
+}
+
+QImage VerticalWindow::snapshot()
+{
+	QImage img = grab().toImage().convertToFormat(QImage::Format_ARGB32);
+	const QSize sz = display_->size();
+	const std::vector<uint8_t> rgba = core::picture::grab(studio_.vertical().source(), uint32_t(sz.width()), uint32_t(sz.height()));
+	if (!rgba.empty()) {
+		const QImage pv(rgba.data(), sz.width(), sz.height(), sz.width() * 4, QImage::Format_RGBA8888);
+		QPainter p(&img);
+		const QPoint at = display_->mapTo(this, QPoint(0, 0)) * img.devicePixelRatio();
+		p.drawImage(QRect(at, sz * img.devicePixelRatio()), pv);
+	}
+	return img;
 }
 
 void VerticalWindow::load()
