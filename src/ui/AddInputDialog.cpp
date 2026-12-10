@@ -1250,6 +1250,9 @@ void AddInputDialog::addChatPage()
 	auto *avatar = new QCheckBox(QStringLiteral("Show profile pictures"), page);
 	avatar->setChecked(true);
 	form->addRow(QString(), avatar);
+	// 기본은 키 없는 방식 (유튜브 공식 채팅 창 + 템플릿). API 키는 고급 선택일 때만
+	auto *useApi = new QCheckBox(QStringLiteral("Advanced: read chat with my own YouTube Data API key"), page);
+	form->addRow(QString(), useApi);
 	// API 키는 자격 증명 관리자 · 키체인에만 저장 (CLAUDE.md: 비밀값 평문 저장 금지)
 	auto *key = new QLineEdit(page);
 	key->setEchoMode(QLineEdit::Password);
@@ -1258,30 +1261,43 @@ void AddInputDialog::addChatPage()
 					: QStringLiteral("YouTube Data API v3 key"));
 	form->addRow(QStringLiteral("API Key"), key);
 	l->addLayout(form);
+	auto *info = new QLabel(QStringLiteral(
+		"Just paste the live stream URL: no key or sign-in needed. The chat comes from YouTube's own chat window "
+		"and the chosen style is applied on top. Leave the URL empty to preview the style with sample messages."), page);
+	info->setWordWrap(true);
+	l->addWidget(info);
 	auto *help = new QLabel(QStringLiteral(
-		"Chat is read with the YouTube Data API. Create a key once: Google Cloud Console › APIs & Services › "
-		"enable <b>YouTube Data API v3</b> › Credentials › Create credentials › API key. "
-		"The key is kept in the system credential store, not in the project file."), page);
+		"Create a key once: Google Cloud Console › APIs & Services › enable <b>YouTube Data API v3</b> › "
+		"Credentials › Create credentials › API key. The key is kept in the system credential store, not in the project file."), page);
 	help->setWordWrap(true);
 	help->setTextFormat(Qt::RichText);
 	l->addWidget(help);
 	l->addStretch(1);
+	const auto showKey = [form, key, help](bool on) {
+		form->setRowVisible(key, on);
+		help->setVisible(on);
+	};
+	showKey(false);
+	connect(useApi, &QCheckBox::toggled, page, showKey);
 	addPage(QStringLiteral("chat"), QStringLiteral("YouTube Chat"), page,
-		[video, style, size, max, hold, align, avatar, key](Request &r) -> QString {
+		[video, style, size, max, hold, align, avatar, useApi, key](Request &r) -> QString {
 			const std::string id = core::chat_overlay::videoIdFrom(video->text().toStdString());
 			if (!video->text().trimmed().isEmpty() && id.empty())
 				return QStringLiteral("Please enter the URL of the live stream (youtube.com/live/… or youtube.com/watch?v=…).");
-			if (!key->text().trimmed().isEmpty()) {
+			const bool api = useApi->isChecked();
+			if (api && !key->text().trimmed().isEmpty()) {
 				std::string error;
 				if (!core::secret::store(core::chat_overlay::kApiKeySecret, key->text().trimmed().toStdString(), error))
 					return QStringLiteral("Could not save the API key: %1").arg(QString::fromStdString(error));
 				key->clear();
 			}
-			if (!id.empty() && !core::secret::exists(core::chat_overlay::kApiKeySecret))
+			if (api && !id.empty() && !core::secret::exists(core::chat_overlay::kApiKeySecret))
 				return QStringLiteral("Please enter the YouTube Data API key.");
 			QUrlQuery q;
 			if (!id.empty())
 				q.addQueryItem(QStringLiteral("v"), QString::fromStdString(id));
+			if (api)
+				q.addQueryItem(QStringLiteral("src"), QStringLiteral("api"));
 			q.addQueryItem(QStringLiteral("style"), style->currentData().toString());
 			q.addQueryItem(QStringLiteral("size"), QString::number(size->value()));
 			q.addQueryItem(QStringLiteral("max"), QString::number(max->value()));

@@ -27,10 +27,13 @@ constexpr const char *kApiKeySecret = "youtube-data-api-key";
 // 오버레이 주소의 앞부분
 constexpr const char *kScheme = "goyo-chat://youtube";
 
-// goyo-chat 주소면 true. videoId = 영상 ID (비어 있으면 샘플 메시지로 미리 보기)
-bool parse(const std::string &url, std::string &videoId);
-// 오버레이 페이지 주소 (http://absolute/…/chat-overlay.html?모양 설정). 페이지 파일을 없으면 만든다
+// goyo-chat 주소면 true. videoId = 영상 ID (비어 있으면 샘플 메시지로 미리 보기).
+// api = 주소에 src=api가 있으면 API 키로 받는 방식, 없으면 키 없는 방식(유튜브 공식 채팅 창 + 템플릿 CSS, 기본)
+bool parse(const std::string &url, std::string &videoId, bool *api = nullptr);
+// 엔진에 넣을 주소: 키 없는 방식이면 유튜브 팝업 채팅 주소, 아니면 앱이 쓴 오버레이 페이지(http://absolute/…)
 std::string pageUrl(const std::string &url);
+// 키 없는 방식일 때 채팅 창에 입힐 템플릿 CSS (아니면 빈 문자열)
+std::string pageCss(const std::string &url);
 // 사용자가 적은 유튜브 주소 · 영상 ID에서 영상 ID (못 찾으면 빈 문자열)
 std::string videoIdFrom(const std::string &text);
 

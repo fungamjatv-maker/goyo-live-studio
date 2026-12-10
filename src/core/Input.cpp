@@ -479,6 +479,7 @@ void Input::setName(const std::string &name)
 
 // 엔진 설정에 따로 적어 두는 사용자 원래 주소 (유튜브 주소일 때만 값이 있음)
 static constexpr const char *kUserUrlKey = "goyo_user_url";
+static constexpr const char *kUserCssKey = "goyo_user_css"; // 채팅 오버레이: 템플릿을 붙이기 전 사용자 CSS
 
 obs_data_t *Input::toEngine(Kind kind, obs_data_t *user)
 {
@@ -509,6 +510,10 @@ obs_data_t *Input::toEngine(Kind kind, obs_data_t *user)
 	if (!obs_data_get_bool(user, "is_local_file") && chat_overlay::parse(url, id)) { // 채팅 오버레이 (D-106)
 		obs_data_set_string(engine, kUserUrlKey, url.c_str());
 		obs_data_set_string(engine, "url", chat_overlay::pageUrl(url).c_str());
+		// 템플릿 CSS를 앞에, 사용자가 적은 CSS를 뒤에 (사용자 CSS는 따로 두었다가 fromEngine에서 돌려준다)
+		const std::string userCss = obs_data_get_string(user, "css");
+		obs_data_set_string(engine, kUserCssKey, userCss.c_str());
+		obs_data_set_string(engine, "css", (chat_overlay::pageCss(url) + "\n" + userCss).c_str());
 	} else if (!obs_data_get_bool(user, "is_local_file") && browser_player::parseYouTube(url, id, start)) {
 		obs_data_set_string(engine, kUserUrlKey, url.c_str());
 		obs_data_set_string(engine, "url", browser_player::playerUrl(id, start).c_str());
@@ -531,6 +536,9 @@ obs_data_t *Input::fromEngine(obs_data_t *engine) const
 		if (original && *original)
 			obs_data_set_string(user, "url", original);
 		obs_data_erase(user, kUserUrlKey);
+		if (obs_data_has_user_value(engine, kUserCssKey)) // 채팅 오버레이: 템플릿을 뺀 사용자 CSS
+			obs_data_set_string(user, "css", obs_data_get_string(engine, kUserCssKey));
+		obs_data_erase(user, kUserCssKey);
 	}
 	return user;
 }

@@ -144,7 +144,7 @@ bool validId(const std::string &id)
 
 } // namespace
 
-bool parse(const std::string &url, std::string &videoId)
+bool parse(const std::string &url, std::string &videoId, bool *api)
 {
 	if (url.rfind(kScheme, 0) != 0)
 		return false;
@@ -152,11 +152,101 @@ bool parse(const std::string &url, std::string &videoId)
 	videoId = query.queryItemValue(QStringLiteral("v")).toStdString();
 	if (!validId(videoId))
 		videoId.clear();
+	if (api)
+		*api = query.queryItemValue(QStringLiteral("src")) == QLatin1String("api");
 	return true;
+}
+
+// 키 없는 방식 (기본): 유튜브 공식 팝업 채팅 페이지를 열고 우리 템플릿을 CSS로 입힌다
+std::string pageCss(const std::string &url)
+{
+	std::string id;
+	bool api = false;
+	if (!parse(url, id, &api) || id.empty() || api)
+		return {};
+	const QUrlQuery q(QUrl(QString::fromStdString(url)).query());
+	const QString style = q.queryItemValue(QStringLiteral("style"));
+	const int size = std::clamp(q.queryItemValue(QStringLiteral("size")).toInt(), 0, 200);
+	const int max = std::clamp(q.queryItemValue(QStringLiteral("max")).toInt(), 0, 100);
+	const int hold = std::clamp(q.queryItemValue(QStringLiteral("hold")).toInt(), 0, 3600);
+	const bool right = q.queryItemValue(QStringLiteral("align")) == QLatin1String("right");
+	const bool avatar = q.queryItemValue(QStringLiteral("avatar")) != QLatin1String("0");
+
+	QString css = QStringLiteral(R"CSS(
+/* GOYO 채팅 템플릿 (유튜브 공식 채팅 창 위에) */
+:root{--goyo-size:%1px}
+html,body,yt-live-chat-app,yt-live-chat-renderer,yt-live-chat-item-list-renderer,#item-list,#item-scroller,#items,#contents,#chat,#item-offset{background:transparent!important;overflow:hidden!important}
+yt-live-chat-header-renderer,#panel-pages,#input-panel,yt-live-chat-ticker-renderer,#ticker,yt-live-chat-banner-manager,#separator,
+yt-live-chat-viewer-engagement-message-renderer,yt-live-chat-mode-change-message-renderer,yt-live-chat-restricted-participation-renderer,
+#show-more,#menu,#inline-action-button-container,#timestamp,yt-live-chat-placeholder-item-renderer,#reaction-control-panel-overlay,
+yt-reaction-control-panel-overlay-view-model,tp-yt-paper-tooltip{display:none!important}
+#item-scroller{padding:0 40px 40px!important}
+yt-live-chat-text-message-renderer{font-size:var(--goyo-size)!important;line-height:1.3!important;padding:calc(var(--goyo-size)*.2) 0!important;
+  align-items:flex-start!important;animation:goyo-in .35s cubic-bezier(.2,.9,.3,1.2) both%2}
+@keyframes goyo-in{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes goyo-out{to{opacity:0;transform:translateY(-12px)}}
+yt-live-chat-text-message-renderer #author-photo{width:calc(var(--goyo-size)*1.5)!important;height:calc(var(--goyo-size)*1.5)!important;
+  margin-right:calc(var(--goyo-size)*.45)!important;flex:none!important;box-shadow:0 2px 6px rgba(0,0,0,.4);border-radius:50%;%3}
+yt-live-chat-text-message-renderer #author-photo img{width:100%!important;height:100%!important;border-radius:50%}
+yt-live-chat-text-message-renderer #content{overflow:visible!important;max-width:100%}
+yt-live-chat-text-message-renderer #author-name,yt-live-chat-text-message-renderer #message{font-size:inherit!important;line-height:1.3!important}
+yt-live-chat-text-message-renderer #author-name{font-weight:800!important;color:#4dabf7!important;margin-right:.45em}
+yt-live-chat-text-message-renderer[author-type="owner"] #author-name{color:#ffcc33!important;background:none!important}
+yt-live-chat-text-message-renderer[author-type="moderator"] #author-name{color:#5ab0ff!important}
+yt-live-chat-text-message-renderer[author-type="member"] #author-name{color:#3ddc84!important}
+yt-live-chat-text-message-renderer #chat-badges img,yt-live-chat-text-message-renderer #chat-badges yt-icon{width:.8em!important;height:.8em!important}
+yt-live-chat-text-message-renderer #message img.emoji{width:1.2em!important;height:1.2em!important;vertical-align:middle}
+yt-live-chat-paid-message-renderer,yt-live-chat-membership-item-renderer,yt-live-chat-paid-sticker-renderer{font-size:calc(var(--goyo-size)*.8)!important;
+  margin:calc(var(--goyo-size)*.2) 0!important;animation:goyo-in .35s both%2}
+yt-live-chat-paid-message-renderer #card,yt-live-chat-membership-item-renderer #card{border-radius:.6em!important;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+yt-live-chat-paid-message-renderer #message,yt-live-chat-paid-message-renderer #author-name,yt-live-chat-paid-message-renderer #purchase-amount{font-size:inherit!important}
+)CSS")
+				      .arg(size > 0 ? size : 28)
+				      .arg(hold > 0 ? QStringLiteral(",goyo-out .5s ease %1s forwards").arg(hold) : QString())
+				      .arg(avatar ? QString() : QStringLiteral("display:none!important"));
+
+	if (style == QLatin1String("plain")) {
+		css += QStringLiteral(R"CSS(
+yt-live-chat-text-message-renderer #message,yt-live-chat-text-message-renderer #author-name{text-shadow:0 0 3px #000,0 0 3px #000,2px 2px 2px #000}
+yt-live-chat-text-message-renderer #message{color:#fff!important}
+)CSS");
+	} else if (style == QLatin1String("card")) {
+		css += QStringLiteral(R"CSS(
+yt-live-chat-text-message-renderer #content{background:rgba(255,255,255,.94);color:#1b1d24;padding:.4em .8em;border-radius:.4em;
+  border-left:.3em solid #4dabf7;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+yt-live-chat-text-message-renderer[author-type="owner"] #content{border-left-color:#ffcc33}
+yt-live-chat-text-message-renderer[author-type="moderator"] #content{border-left-color:#5ab0ff}
+yt-live-chat-text-message-renderer[author-type="member"] #content{border-left-color:#3ddc84}
+yt-live-chat-text-message-renderer #author-chip{display:block!important;font-size:.72em}
+yt-live-chat-text-message-renderer #message{display:block!important;color:#1b1d24!important}
+)CSS");
+	} else { // bubble
+		css += QStringLiteral(R"CSS(
+yt-live-chat-text-message-renderer #content{background:rgba(18,20,28,.78);padding:.4em .75em;border-radius:1em;border-top-left-radius:.25em;
+  box-shadow:0 4px 14px rgba(0,0,0,.35)}
+yt-live-chat-text-message-renderer #author-chip{display:block!important;font-size:.75em}
+yt-live-chat-text-message-renderer #message{display:block!important;color:#fff!important}
+)CSS");
+	}
+	if (right) // 사진을 오른쪽으로, 줄을 오른쪽에 붙여서
+		css += QStringLiteral(R"CSS(
+yt-live-chat-text-message-renderer{flex-direction:row-reverse!important;justify-content:flex-start!important}
+yt-live-chat-text-message-renderer #author-photo{margin-right:0!important;margin-left:calc(var(--goyo-size)*.45)!important}
+yt-live-chat-text-message-renderer #content{margin-left:auto;text-align:right}
+)CSS");
+	if (max > 0) // 최근 max개만 (예전 것은 숨김)
+		css += QStringLiteral("#items > *:nth-last-child(n+%1){display:none!important}\n").arg(max + 1);
+	return css.toStdString();
 }
 
 std::string pageUrl(const std::string &url)
 {
+	std::string id;
+	bool api = false;
+	parse(url, id, &api);
+	if (!id.empty() && !api)
+		return "https://www.youtube.com/live_chat?is_popout=1&v=" + id;
+
 	const std::string dir = logging::configDir() + "/browser";
 	const std::string path = dir + "/chat-overlay.html";
 	std::string current;
@@ -181,8 +271,6 @@ std::string pageUrl(const std::string &url)
 		if (in.hasQueryItem(key))
 			out.addQueryItem(key, in.queryItemValue(key));
 	}
-	std::string id;
-	parse(url, id);
 	if (id.empty())
 		out.addQueryItem(QStringLiteral("demo"), QStringLiteral("1"));
 	const std::string query = out.toString(QUrl::FullyEncoded).toStdString();
@@ -396,8 +484,9 @@ void ChatFeeds::sync(const std::vector<std::unique_ptr<Input>> &inputs)
 	std::set<std::string> wanted;
 	for (const auto &in : inputs) {
 		std::string id;
-		if (!chat_overlay::parse(in->userUrl(), id) || id.empty())
-			continue;
+		bool api = false;
+		if (!chat_overlay::parse(in->userUrl(), id, &api) || id.empty() || !api)
+			continue; // API로 받는 방식만 (키 없는 방식은 유튜브 채팅 창이 직접 받는다)
 		wanted.insert(id);
 		if (auto it = fresh.find(id); it != fresh.end())
 			for (const std::string &json : it->second)
