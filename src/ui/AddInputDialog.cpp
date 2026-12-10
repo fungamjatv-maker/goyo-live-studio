@@ -5,6 +5,7 @@
 #include "core/ChatOverlay.h"
 #include "core/Devices.h"
 #include "core/SecretStore.h"
+#include "ui/ChatBoxEditor.h"
 #include "core/NdiInput.h"
 #include "core/NdiOutput.h"
 #include "core/TitleDesign.h"
@@ -1250,6 +1251,10 @@ void AddInputDialog::addChatPage()
 	auto *avatar = new QCheckBox(QStringLiteral("Show profile pictures"), page);
 	avatar->setChecked(true);
 	form->addRow(QString(), avatar);
+	// 채팅 상자 위치 · 크기: 화면 모양 위에서 끌어 옮기고 가장자리로 크기 (나중에 입력 설정 General에서도)
+	auto *boxEditor = new ChatBoxEditor(page);
+	boxEditor->setMinimumSize(256, 144);
+	form->addRow(QStringLiteral("Position"), boxEditor);
 	// 기본은 키 없는 방식 (유튜브 공식 채팅 창 + 템플릿). API 키는 고급 선택일 때만
 	auto *useApi = new QCheckBox(QStringLiteral("Advanced: read chat with my own YouTube Data API key"), page);
 	form->addRow(QString(), useApi);
@@ -1280,7 +1285,7 @@ void AddInputDialog::addChatPage()
 	showKey(false);
 	connect(useApi, &QCheckBox::toggled, page, showKey);
 	addPage(QStringLiteral("chat"), QStringLiteral("YouTube Chat"), page,
-		[video, style, size, max, hold, align, avatar, useApi, key](Request &r) -> QString {
+		[video, style, size, max, hold, align, avatar, useApi, key, boxEditor](Request &r) -> QString {
 			const std::string id = core::chat_overlay::videoIdFrom(video->text().toStdString());
 			if (!video->text().trimmed().isEmpty() && id.empty())
 				return QStringLiteral("Please enter the URL of the live stream (youtube.com/live/… or youtube.com/watch?v=…).");
@@ -1304,6 +1309,11 @@ void AddInputDialog::addChatPage()
 			q.addQueryItem(QStringLiteral("hold"), QString::number(hold->value()));
 			q.addQueryItem(QStringLiteral("align"), align->currentData().toString());
 			q.addQueryItem(QStringLiteral("avatar"), avatar->isChecked() ? QStringLiteral("1") : QStringLiteral("0"));
+			const QRectF b = boxEditor->box();
+			q.addQueryItem(QStringLiteral("x"), QString::number(b.x()));
+			q.addQueryItem(QStringLiteral("y"), QString::number(b.y()));
+			q.addQueryItem(QStringLiteral("w"), QString::number(b.width()));
+			q.addQueryItem(QStringLiteral("h"), QString::number(b.height()));
 			const QString url = QString::fromLatin1(core::chat_overlay::kScheme) + QLatin1Char('?') + q.toString(QUrl::FullyEncoded);
 			r.kind = Kind::Browser;
 			OBSDataAutoRelease s = core::Input::defaultSettings(r.kind);

@@ -213,6 +213,7 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/AddInputDialog.h
   src/ui/SocialWindow.cpp
   src/ui/SocialWindow.h
+  src/ui/ChatBoxEditor.h
   src/ui/CameraForm.cpp
   src/ui/CameraForm.h
   src/ui/SlideImporter.cpp
