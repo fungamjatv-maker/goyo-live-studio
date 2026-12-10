@@ -29,6 +29,8 @@ public:
 	void setStreamDestinations(const QStringList &states, const QStringList &tooltips);
 	// 세로 화면 단추 (D-113). tone: "" 꺼짐 / "on" 켜짐 / "live" 세로 송출 중 / "weak"
 	void setVerticalState(const QString &text, const QString &tone, const QString &tooltip);
+	// 인터넷 단추 (D-116): 방송 중 인터넷이 모자라면 주황/빨강
+	void setSpeedState(const QString &text, const QString &tone, const QString &tooltip);
 	// Add Input ▾ 메뉴 (vMix: 최근 파일 · Blank · Output · Preview · More). MainWindow가 열 때마다 채운다
 	QMenu *addMenu() const { return addMenu_; }
 	// 방송 송출 ▼ 메뉴 (MainWindow가 열 때마다 채널 목록으로 채운다)
@@ -65,6 +67,7 @@ signals:
 	void playlistClicked();
 	void playlistSettingsRequested();
 	void socialRequested(); // 소셜 창 (D-107)
+	void speedTestRequested(); // 인터넷 속도 측정 창 (D-116)
 	void verticalRequested(); // 세로 화면 창 (D-113, 톱니)
 	void verticalClicked();   // 세로 목적지 송출 시작 · 정지
 	// 매크로 버튼 (버튼 왼쪽 위 화면 좌표: 목록 메뉴를 띄울 자리)
@@ -78,6 +81,7 @@ private:
 	QPushButton *record_ = nullptr;
 	QPushButton *stream_ = nullptr;
 	QPushButton *vertical_ = nullptr;
+	QPushButton *speed_ = nullptr;
 	QMenu *addMenu_ = nullptr;
 	QMenu *streamMenu_ = nullptr;
 	QPushButton *streamDest_[4] = {};

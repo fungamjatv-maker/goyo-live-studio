@@ -620,6 +620,9 @@ QPushButton#RecordButton[tone="live"], QPushButton#IsoButton[tone="live"] { back
 QPushButton#StreamButton[tone="live"] { background-color: #b3261e; color: #ffffff; font-weight: 700; }
 /* 신호 약함 (D-110): 송출 중인데 전송이 밀림 → 빨강 대신 주황 */
 QPushButton#StreamButton[tone="weak"] { background-color: #e8710a; color: #ffffff; font-weight: 700; }
+/* 인터넷 단추 (D-116): 방송 중 인터넷이 모자람 */
+QPushButton#SpeedButton[tone="warn"] { background-color: #e8710a; color: #ffffff; font-weight: 700; }
+QPushButton#SpeedButton[tone="bad"] { background-color: #b3261e; color: #ffffff; font-weight: 700; }
 QPushButton#ExternalButton[tone="live"], QPushButton#PlaylistButton[tone="live"], QPushButton#MacroButton[tone="live"] {
 	background-color: #006400; color: #ffffff; font-weight: 700;
 }

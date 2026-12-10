@@ -1442,3 +1442,7 @@
   - DeckLink 클린은 입력 하나를 내보낼 때와 같은 길(drawInput)로 채널 0 소스를 그린다. NDI 클린은 자기 뷰
   - 프로젝트 저장: record_feed, external.decklink_input_clean / ndi_input_clean, external.decklink2{...}
 - 시험: cleanrec(마스터 파일엔 채팅, 클린 파일엔 없음 확인, 클린만 녹화), dlclean(이 PC DeckLink Duo 2 (1)=마스터, (2)=클린 5초, 오류 없음 — SDI 화면 자체는 못 봄), cleandlg(창 그림)
+## D-116 보충: 하단 Speed Test 단추 (2026-12-10)
+- 사용자 요청: 속도 측정 창도 Social 옆에 단추로. 하단 툴바 Social 오른쪽에 [톱니] Speed Test (둘 다 같은 창)
+- 방송 중에 누르면 측정 대신 이번 방송의 최근 60초 실제 전송으로 권장 화질 (측정은 회선을 나눠 써서 막는다)
+- 경고 막대와 같은 조건에서 단추 글자 · 색이 바뀐다: Weak Internet(주황), Connection Lost(빨강). 막대를 Hide해도 단추에는 남는다

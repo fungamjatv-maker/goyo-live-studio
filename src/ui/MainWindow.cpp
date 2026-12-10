@@ -500,6 +500,10 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(toolbar, &BottomToolbar::lockToggled, this, [this](bool on) { locked_ = on; });
 	connect(toolbar, &BottomToolbar::playlistClicked, this, &MainWindow::togglePlaylist);
 	connect(toolbar, &BottomToolbar::playlistSettingsRequested, this, &MainWindow::showPlaylistWindow);
+	connect(toolbar, &BottomToolbar::speedTestRequested, this, [this]() {
+		// 방송 중이면 이번 방송의 실제 전송으로, 아니면 바로 잰다
+		openSpeedTest(studio_->outputs().isStreaming() ? healthObservedKbps() : 0);
+	});
 	connect(toolbar, &BottomToolbar::socialRequested, this, [this]() {
 		if (!socialWindow_)
 			socialWindow_ = new SocialWindow(*studio_, this);
@@ -3527,6 +3531,17 @@ void MainWindow::updateHealth()
 	}
 	if (health_->isVisible())
 		health_->setGeometry(0, 0, monitorRow_->width(), 58);
+	// 하단 Speed Test 단추도 같은 상태 (막대를 숨겨도 남는다)
+	if (toolbar_) {
+		const bool showBad = bad && healthBadSince_ && now - healthBadSince_ >= 4000;
+		if (showBad)
+			toolbar_->setSpeedState(lost ? QStringLiteral("Connection Lost") : QStringLiteral("Weak Internet"),
+						lost ? QStringLiteral("bad") : QStringLiteral("warn"),
+						QStringLiteral("The internet cannot keep up with the set quality. Click to see the recommended quality."));
+		else
+			toolbar_->setSpeedState(QStringLiteral("Speed Test"), QString(),
+						QStringLiteral("Test the upload speed and get the recommended quality for each destination"));
+	}
 }
 
 double MainWindow::healthObservedKbps() const

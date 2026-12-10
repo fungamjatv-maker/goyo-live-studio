@@ -109,6 +109,15 @@ void BottomToolbar::setVerticalState(const QString &text, const QString &tone, c
 	setTone(vertical_, tone);
 }
 
+void BottomToolbar::setSpeedState(const QString &text, const QString &tone, const QString &tooltip)
+{
+	if (!speed_ || (speed_->text() == text && speed_->property("tone").toString() == tone && speed_->toolTip() == tooltip))
+		return;
+	speed_->setText(text);
+	speed_->setToolTip(tooltip);
+	setTone(speed_, tone);
+}
+
 void BottomToolbar::setStreamDestinations(const QStringList &states, const QStringList &tooltips)
 {
 	for (int i = 0; i < 4; ++i) {
@@ -235,6 +244,14 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	socialGear->setToolTip(QStringLiteral("Social Window"));
 	connect(social, &QPushButton::clicked, this, &BottomToolbar::socialRequested);
 	connect(socialGear, &QToolButton::clicked, this, &BottomToolbar::socialRequested);
+	// ---- 인터넷 속도 (D-116): 누르면 속도 측정 창. 방송 중 인터넷이 모자라면 색이 바뀐다 ----
+	QToolButton *speedGear = nullptr;
+	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("globe")), QStringLiteral("Speed Test"), speed_, speedGear), 1);
+	speed_->setObjectName(QStringLiteral("SpeedButton"));
+	speed_->setToolTip(QStringLiteral("Test the upload speed and get the recommended quality for each destination"));
+	speedGear->setToolTip(QStringLiteral("Internet Speed Test"));
+	connect(speed_, &QPushButton::clicked, this, &BottomToolbar::speedTestRequested);
+	connect(speedGear, &QToolButton::clicked, this, &BottomToolbar::speedTestRequested);
 	// ---- 오른쪽 (vMix): Overlay · ☰ · Statistics · Shortcuts · Snapshot · Lock (D-067) ----
 	l->addStretch(1);
 	auto *overlay = new QPushButton(QStringLiteral("Overlay"), this);
