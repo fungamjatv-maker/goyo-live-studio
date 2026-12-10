@@ -501,6 +501,7 @@ QLabel#ChannelName { font-size: 12px; font-weight: 600; }
 QLabel#ChannelState { font-size: 11px; font-weight: 700; color: #4fd06a; }
 QLabel#ChannelState[tone="live"] { color: #ff4d4f; }
 QLabel#ChannelState[tone="warn"] { color: #f5a524; }
+QLabel#ChannelState[tone="weak"] { color: #ff8c1a; font-weight: 700; }
 QLabel#ChannelState[tone="off"] { color: #7a8590; }
 QLabel#ChannelDetail { color: #b4b4b4; font-size: 11px; }
 QLabel#ChannelDetail[sub="true"] { color: #8a949e; font-size: 11px; padding-left: 52px; }
@@ -617,6 +618,8 @@ QToolButton[role="toolDrop"]::menu-indicator { image: none; width: 0; }
 QPushButton#StreamButton { color: #eceff2; }
 QPushButton#RecordButton[tone="live"], QPushButton#IsoButton[tone="live"] { background-color: #b3261e; color: #ffffff; font-weight: 700; }
 QPushButton#StreamButton[tone="live"] { background-color: #b3261e; color: #ffffff; font-weight: 700; }
+/* 신호 약함 (D-110): 송출 중인데 전송이 밀림 → 빨강 대신 주황 */
+QPushButton#StreamButton[tone="weak"] { background-color: #e8710a; color: #ffffff; font-weight: 700; }
 QPushButton#ExternalButton[tone="live"], QPushButton#PlaylistButton[tone="live"], QPushButton#MacroButton[tone="live"] {
 	background-color: #006400; color: #ffffff; font-weight: 700;
 }
@@ -691,6 +694,7 @@ QPushButton#StreamDestMini { font-size: 11px; font-weight: 800; padding: 0; bord
 QPushButton#StreamDestMini:hover { border-color: #8a8a8a; }
 QPushButton#StreamDestMini[tone="live"] { background: #c62828; border-color: #e53935; color: #ffffff; }
 QPushButton#StreamDestMini[tone="warn"] { background: #b45309; border-color: #f59e0b; color: #ffffff; }
+QPushButton#StreamDestMini[tone="weak"] { background: #e8710a; border-color: #ffa94d; color: #ffffff; }
 QPushButton#StreamDestMini[tone="error"] { background: #5a1f1f; border-color: #aa3333; color: #ffaaaa; }
 
 /* ---------- 송출 창 (D-056) ---------- */
@@ -700,6 +704,7 @@ QPushButton#StreamDest:checked { background: #006400; border: 1px solid #2c8a2c;
 QPushButton#StreamDest[state="live"] { background: #c62828; border-color: #e53935; color: #ffffff; }
 QPushButton#StreamDest[state="live"]:checked { border: 2px solid #2c8a2c; }
 QPushButton#StreamDest[state="retry"] { background: #b45309; border-color: #f59e0b; color: #ffffff; }
+QPushButton#StreamDest[state="weak"] { background: #e8710a; border-color: #ffa94d; color: #ffffff; }
 QPushButton#StreamDest[state="error"] { background: #5a1f1f; border-color: #aa3333; color: #ffffff; }
 QPushButton#StreamDest[state="empty"] { color: #7a8590; }
 QPlainTextEdit#StreamStatusText { background: #0a0f14; color: #d8d8d8; border: 1px solid #323b44; font-family: Menlo, monospace; font-size: 12px; }

@@ -2,7 +2,9 @@
 // 녹화와 동시 송출 (설계: DECISIONS.md D-025). OBS Studio 프론트엔드(SimpleOutput, BasicOutputHandler)와 같은 방식:
 // - 송출 채널 여러 개가 영상·오디오 인코더 한 벌을 함께 쓴다 (채널마다 출력 + 서비스만 따로)
 // - 출력 종류는 서비스 프로토콜로 고른다: RTMP/RTMPS → rtmp_output, SRT/RIST → ffmpeg_mpegts_muxer
-// - 끊기면 libobs 재접속 (기본 2초 간격, 25회) → "reconnect"/"reconnect_success"/"stop" 시그널로 상태 표시
+// - 끊기면 바로 다시 붙는다 (D-110, vMix · PRISM처럼): libobs 재접속을 기다림 없이 몇 번, 그래도 안 되면 앱이 1~2초마다 멈출 때까지 계속
+//   → "reconnect"/"reconnect_success"/"stop" 시그널로 상태 표시
+// - 전송이 밀리면(프레임 빠짐 · 혼잡) "신호 약함"으로 표시 (빨강 → 주황)
 // - 녹화는 따로 품질 기준 인코더: MP4 = mp4_output(하이브리드 MP4), MKV = ffmpeg_muxer
 // - 하드웨어 영상 인코더 자동 선택 (Mac VideoToolbox, Windows NVENC/AMF/QSV, 없으면 x264)
 // - 오디오는 MASTER 버스 = 트랙 1 (믹서 0)
@@ -69,6 +71,8 @@ public:
 		int retrySeconds = 0;  // 재접속 대기 (Reconnecting 상태)
 		int64_t startedNs = 0; // 송출 시작 시각 (os_gettime_ns)
 		int reconnects = 0;    // 이번 송출에서 재접속한 횟수
+		bool weak = false;     // 송출 중인데 전송이 밀림 (최근 몇 초 프레임 빠짐 · 혼잡). 화면에서 주황
+		float congestion = 0;  // 0~1 (libobs obs_output_get_congestion)
 	};
 
 	// vMix 품질 목록과 같은 프리셋 (D-058)
@@ -278,6 +282,9 @@ private:
 	Live *liveOf(const std::string &id) const;
 	void addStreamLog(const Channel *channel, const std::string &id, const std::string &text); // 상태 창 한 줄
 	void setChannelState(const std::string &id, State state, const std::string &error = {}, int retry = 0);
+	// 출력이 멈췄을 때 (메인 스레드). 사용자가 멈춘 게 아니고 한 번이라도 송출됐으면 다시 붙인다 (D-110)
+	void onChannelStopped(const std::string &id, long long code, const std::string &error);
+	void retryChannel(const std::string &id);
 	void notify();
 
 	MainThreadPoster post_;

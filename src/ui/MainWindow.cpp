@@ -297,6 +297,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		QMetaObject::invokeMethod(this, std::move(fn), Qt::QueuedConnection);
 	};
 	studio_ = std::make_unique<core::Studio>(post);
+	// 송출 목적지는 앱 전체 설정: 프로젝트보다 먼저 읽는다 (D-110)
+	studio_->loadStreamConfig();
 
 	// ---- 화면 구성 ----
 	auto *central = new QWidget(this);
@@ -707,6 +709,8 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		for (const auto &in : studio_->inputs())
 			in->syncPlayerActive();
 		chatFeeds_->sync(studio_->inputs());
+		if (!testMode_)
+			studio_->saveStreamConfig(); // 바뀐 때만 쓴다
 		updateAlerts();
 		if (++lastSaveSeconds_ >= 60) {
 			lastSaveSeconds_ = 0;
@@ -1071,6 +1075,8 @@ MainWindow::~MainWindow()
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+	if (!testMode_)
+		studio_->saveStreamConfig(); // 마지막 1초 안의 바뀐 송출 설정도 남긴다
 	// 업데이트 설치로 종료할 때는 이미 확인했으므로 묻지 않는다
 	if (updateQuit_) {
 		event->accept();
@@ -3018,12 +3024,14 @@ void MainWindow::refreshOutputs()
 	}
 
 	// ---- 방송 송출 버튼: 송출 중 채널 수, 재접속 중이면 주황 ----
-	int live = 0, busy = 0, reconnecting = 0;
+	int live = 0, busy = 0, reconnecting = 0, weak = 0;
 	int64_t since = 0;
 	for (const core::Outputs::Channel &c : out.channels()) {
 		const core::Outputs::ChannelStatus st = out.status(c.id);
 		if (st.state == State::Live) {
 			++live;
+			if (st.weak)
+				++weak;
 			if (!since || (st.startedNs && st.startedNs < since))
 				since = st.startedNs;
 		}
@@ -3041,6 +3049,10 @@ void MainWindow::refreshOutputs()
 	} else if (reconnecting > 0) {
 		toolbar_->setStreamState(QStringLiteral("Reconnecting (%1/%2)").arg(live).arg(busy), QStringLiteral("warn"),
 					 QStringLiteral("Reconnecting dropped destinations"));
+	} else if (live > 0 && weak > 0) {
+		// 신호 약함 (D-110): 송출은 되지만 인터넷 전송이 밀린다 → 빨강 대신 주황
+		toolbar_->setStreamState(QStringLiteral("Weak Signal  %1  (%2)").arg(clockText(since)).arg(live), QStringLiteral("weak"),
+					 QStringLiteral("Streaming, but the connection is slow: frames are being dropped.\nLower the bitrate or check the network.\nClick to stop all streams"));
 	} else if (live > 0) {
 		toolbar_->setStreamState(QStringLiteral("Streaming  %1  (%2)").arg(clockText(since)).arg(live),
 					 QStringLiteral("live"), QStringLiteral("Click to stop all streams"));
@@ -3058,7 +3070,8 @@ void MainWindow::refreshOutputs()
 		}
 		const core::Outputs::ChannelStatus st = out.status(c->id);
 		const bool on = st.state != State::Idle && st.state != State::Error;
-		states << (st.state == State::Live           ? QStringLiteral("live")
+		states << (st.state == State::Live && st.weak ? QStringLiteral("weak")
+			   : st.state == State::Live           ? QStringLiteral("live")
 			   : st.state == State::Error         ? QStringLiteral("error")
 			   : on                               ? QStringLiteral("warn")
 							      : QStringLiteral("idle"));

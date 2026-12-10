@@ -11,6 +11,7 @@
 
 #include <graphics/vec2.h>
 #include <util/platform.h>
+#include <QTimer>
 
 #include <algorithm>
 #include <cmath>
@@ -25,9 +26,18 @@ namespace goyo::core {
 
 namespace {
 
-// OBS 프론트엔드 기본값 (OBSBasic.cpp: Reconnect=true, RetryDelay=2, MaxRetries=25)
-constexpr int kRetryDelaySec = 2;
-constexpr int kMaxRetries = 25;
+// 재접속 (D-110). OBS 프론트엔드 기본은 2초 기다림 · 25회지만, vMix · PRISM처럼 끊기면 바로 다시 붙인다:
+// 1) libobs 재접속을 기다림 0초로 몇 번 (송출 지연 버퍼도 유지)
+// 2) 그래도 안 되면 앱이 출력을 다시 시작: 처음엔 바로, 그다음 1초, 이후 2초마다 — 사용자가 멈출 때까지
+constexpr int kRetryDelaySec = 0;
+constexpr int kMaxRetries = 3;
+int outerRetryMs(int attempt)
+{
+	return attempt <= 1 ? 0 : attempt <= 3 ? 1000 : 2000;
+}
+// 신호 약함: 최근 이 시간 안에 프레임이 빠졌거나 혼잡이 이 값보다 크면. 깜빡이지 않게 몇 초 유지
+constexpr float kWeakCongestion = 0.30f;
+constexpr int64_t kWeakHoldNs = 4000000000LL;
 
 constexpr const char *kAppleH264 = "com.apple.videotoolbox.videoencoder.ave.avc";
 constexpr const char *kAppleHevc = "com.apple.videotoolbox.videoencoder.ave.hevc";
@@ -267,7 +277,11 @@ struct Outputs::Live {
 	struct Mark { // 전송 상태를 마지막으로 적은 때의 누적값
 		int64_t ns = 0, total = 0, dropped = 0;
 		uint64_t bytes = 0;
-	} drops, minute;
+	} drops, minute, recent;
+	bool wanted = false;   // 사용자가 송출을 원함 (멈춤을 누르면 false)
+	bool everLive = false; // 이번 송출에서 한 번이라도 붙었음 → 끊기면 계속 다시 붙인다
+	int outerAttempts = 0; // 앱이 다시 시작한 횟수 (붙으면 0)
+	int64_t weakUntilNs = 0;
 	// 출력보다 나중에 선언 → 먼저 파괴되어 시그널부터 끊긴다
 	OBSSignal sigStart, sigStop, sigStopping, sigReconnect, sigReconnectOk;
 
@@ -313,7 +327,12 @@ struct Outputs::Live {
 		std::string error = stopCodeText(code);
 		if (last && *last)
 			error += " — " + std::string(last);
-		self->postState(State::Error, error);
+		Outputs *o = self->owner;
+		std::weak_ptr<bool> alive = o->alive_;
+		o->post_([o, alive, channelId = self->id, code, error = std::move(error)]() {
+			if (!alive.expired())
+				o->onChannelStopped(channelId, code, error);
+		});
 	}
 };
 
@@ -805,7 +824,11 @@ Outputs::Live *Outputs::liveOf(const std::string &id) const
 Outputs::ChannelStatus Outputs::status(const std::string &id) const
 {
 	Live *live = liveOf(id);
-	return live ? live->status : ChannelStatus{};
+	if (!live)
+		return {};
+	ChannelStatus st = live->status;
+	st.weak = st.state == State::Live && int64_t(os_gettime_ns()) < live->weakUntilNs;
+	return st;
 }
 
 std::string Outputs::addChannel(const Channel &channel)
@@ -923,6 +946,10 @@ void Outputs::setChannelState(const std::string &id, State state, const std::str
 	ChannelStatus &st = live->status;
 	if (state == State::Live && st.state != State::Reconnecting)
 		st.startedNs = int64_t(os_gettime_ns());
+	if (state == State::Live) {
+		live->everLive = true;
+		live->outerAttempts = 0;
+	}
 	if (state == State::Starting)
 		st.reconnects = 0;
 	if (state == State::Reconnecting && st.state != State::Reconnecting)
@@ -941,6 +968,45 @@ void Outputs::setChannelState(const std::string &id, State state, const std::str
 		line += " — " + error;
 	addStreamLog(c, id, line);
 	notify();
+}
+
+void Outputs::onChannelStopped(const std::string &id, long long code, const std::string &error)
+{
+	Live *live = liveOf(id);
+	if (!live)
+		return;
+	// 사용자가 멈췄거나(정상 종료) 처음 접속부터 실패(주소 · 키 문제)면 그대로 끝
+	const bool retry = live->wanted && live->everLive && code != OBS_OUTPUT_SUCCESS && code != OBS_OUTPUT_BAD_PATH &&
+			   code != OBS_OUTPUT_UNSUPPORTED;
+	if (!retry) {
+		live->wanted = false;
+		setChannelState(id, code == OBS_OUTPUT_SUCCESS ? State::Idle : State::Error, code == OBS_OUTPUT_SUCCESS ? std::string() : error);
+		return;
+	}
+	const int ms = outerRetryMs(++live->outerAttempts);
+	const Channel *c = channel(id);
+	blog(LOG_WARNING, "[stream] %s: 끊김 (%s) → %d번째 다시 붙이기 %dms 뒤", c ? c->name.c_str() : id.c_str(), error.c_str(),
+	     live->outerAttempts, ms);
+	setChannelState(id, State::Reconnecting, error, (ms + 999) / 1000);
+	std::weak_ptr<bool> alive = alive_;
+	QTimer::singleShot(ms, [this, alive, id]() {
+		if (!alive.expired())
+			retryChannel(id);
+	});
+}
+
+void Outputs::retryChannel(const std::string &id)
+{
+	Live *live = liveOf(id);
+	if (!live || !live->wanted || !live->output || live->status.state != State::Reconnecting)
+		return; // 그사이 멈춤을 눌렀다
+	if (obs_output_active(live->output))
+		return;
+	if (!obs_output_start(live->output)) {
+		const char *last = obs_output_get_last_error(live->output);
+		onChannelStopped(id, OBS_OUTPUT_CONNECT_FAILED,
+				 stopCodeText(OBS_OUTPUT_CONNECT_FAILED) + (last && *last ? " — " + std::string(last) : std::string()));
+	}
 }
 
 // ---------------------------------------------------------------- 송출
@@ -1136,6 +1202,10 @@ bool Outputs::startChannel(const std::string &id, std::string &error)
 	obs_output_set_delay(live->output, uint32_t(std::max(0, quality.delaySec)),
 			     quality.delaySec > 0 ? OBS_OUTPUT_DELAY_PRESERVE : 0);
 	obs_output_set_reconnect_settings(live->output, kMaxRetries, kRetryDelaySec);
+	live->wanted = true;
+	live->everLive = false;
+	live->outerAttempts = 0;
+	live->weakUntilNs = 0;
 
 	setChannelState(id, State::Starting);
 	if (!obs_output_start(live->output)) {
@@ -1153,9 +1223,15 @@ void Outputs::stopChannel(const std::string &id)
 	Live *live = liveOf(id);
 	if (!live || !live->output)
 		return;
+	live->wanted = false;
 	const State st = live->status.state;
 	if (st == State::Idle || st == State::Error)
 		return;
+	// 앱이 다시 붙이려고 기다리는 중(출력은 꺼져 있음): 기다림만 그만둔다
+	if (st == State::Reconnecting && !obs_output_active(live->output)) {
+		setChannelState(id, State::Idle);
+		return;
+	}
 	// OBS 프론트엔드: 이미 멈추는 중이거나 재접속 중이면 바로(force) 멈춘다
 	if (st == State::Stopping || st == State::Reconnecting || st == State::Starting)
 		obs_output_force_stop(live->output);
@@ -1326,11 +1402,23 @@ void Outputs::logStreamHealth()
 	const int64_t now = int64_t(os_gettime_ns());
 	for (const auto &live : lives_) {
 		if (live->status.state != State::Live || !live->output || !obs_output_active(live->output)) {
-			live->drops = live->minute = {};
+			live->drops = live->minute = live->recent = {};
 			continue;
 		}
 		const Live::Mark cur = {now, obs_output_get_total_frames(live->output), obs_output_get_frames_dropped(live->output),
 					obs_output_get_total_bytes(live->output)};
+		// 신호 약함 (D-110): 2초 사이 프레임이 빠졌거나 혼잡하면 몇 초 동안 주황으로
+		{
+			Live::Mark &r = live->recent;
+			if (!r.ns || cur.dropped < r.dropped)
+				r = cur;
+			const float congestion = obs_output_get_congestion(live->output);
+			live->status.congestion = congestion;
+			if (cur.dropped > r.dropped || congestion > kWeakCongestion)
+				live->weakUntilNs = now + kWeakHoldNs;
+			if (now - r.ns >= 2000000000LL)
+				r = cur;
+		}
 		// 처음이거나 다시 접속해 누적값이 줄었으면 여기부터 센다
 		for (Live::Mark *m : {&live->drops, &live->minute})
 			if (!m->ns || cur.total < m->total || cur.dropped < m->dropped || cur.bytes < m->bytes)
@@ -1865,6 +1953,8 @@ std::vector<Outputs::IsoStatus> Outputs::isoStatus() const
 
 void Outputs::shutdown()
 {
+	for (auto &live : lives_)
+		live->wanted = false; // 종료 중에는 다시 붙이지 않는다
 	for (auto &live : lives_)
 		if (live->output && obs_output_active(live->output))
 			obs_output_force_stop(live->output);

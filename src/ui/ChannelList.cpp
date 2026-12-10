@@ -183,6 +183,10 @@ public:
 		case State::Live:
 			text += QLatin1Char(' ') + elapsedText(st.startedNs);
 			tone = QStringLiteral("live");
+			if (st.weak) { // 신호 약함 (D-110)
+				text += QStringLiteral("  · weak signal");
+				tone = QStringLiteral("weak");
+			}
 			break;
 		case State::Starting:
 		case State::Stopping:

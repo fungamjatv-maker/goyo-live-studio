@@ -678,6 +678,7 @@ void StreamDialog::refreshStatus()
 			const Outputs::ChannelStatus st = outputs_.status(ch->id);
 			state = st.state == State::Error           ? QStringLiteral("error")
 				: st.state == State::Reconnecting  ? QStringLiteral("retry")
+				: st.weak                           ? QStringLiteral("weak")
 				: busy(st.state)                    ? QStringLiteral("live")
 								    : QStringLiteral("idle");
 			tip = QStringLiteral("%1: %2 - %3").arg(i + 1).arg(QString::fromStdString(ch->name),
@@ -1087,6 +1088,8 @@ void StreamStatusDialog::tick()
 			const double dropPct = cs.totalFrames > 0 ? 100.0 * double(cs.droppedFrames) / double(cs.totalFrames) : 0.0;
 			line += QStringLiteral("  ·  Dropped %1 (%2%)").arg(cs.droppedFrames).arg(dropPct, 0, 'f', 1);
 		}
+		if (st.weak)
+			line += QStringLiteral("  ·  WEAK SIGNAL (congestion %1%)").arg(qRound(st.congestion * 100));
 		if (st.reconnects > 0)
 			line += QStringLiteral("  ·  Reconnected %1 times").arg(st.reconnects);
 		if (cs.state == State::Error && !st.error.empty())

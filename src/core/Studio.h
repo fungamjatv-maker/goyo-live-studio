@@ -178,6 +178,10 @@ public:
 	// 프로젝트 파일(JSON) 저장/열기. 실패하면 false와 오류 설명
 	bool saveProject(const std::string &path, std::string &error) const;
 	bool loadProject(const std::string &path, std::string &error);
+	// 송출 목적지 · 품질 · 프로필은 vMix처럼 앱 전체 설정 (설정 폴더 streaming.json, 스트림 키는 키체인). D-110
+	// 프리셋을 새로 만들거나 다른 프로젝트를 열어도 남는다. 바뀌었을 때만 쓴다 (화면 타이머가 1초마다 부른다)
+	void loadStreamConfig();
+	void saveStreamConfig();
 
 	// 입력이 해제되기 직전 (UI가 이 입력을 쓰는 화면·미터를 떼야 함)
 	std::function<void(Input *)> onInputRemoving;
@@ -212,6 +216,8 @@ private:
 	std::unique_ptr<Playlist> playlist_; // 스위처를 쓰므로 스위처보다 먼저 파괴
 	std::unique_ptr<AudioMixer> audio_; // 입력보다 먼저 파괴 (장면 항목·모니터링 정리)
 	std::unique_ptr<Outputs> outputs_;  // 가장 먼저 파괴 (출력이 멈춘 뒤 장면을 정리)
+	bool streamConfigLoaded_ = false;   // streaming.json에 목적지가 있었음 → 프로젝트의 송출 설정은 쓰지 않는다
+	std::string streamConfigSaved_;     // 마지막으로 쓴 내용 (같으면 다시 쓰지 않음)
 	std::unique_ptr<ExternalOutputs> external_; // outputs_와 함께 먼저 파괴
 	std::unique_ptr<Triggers> triggers_;
 	std::unique_ptr<Macros> macros_; // 위의 모든 것을 쓰므로 가장 먼저 파괴
