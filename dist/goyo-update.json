@@ -1,17 +1,17 @@
 {
     "app":  "GOYO LIVE STUDIO",
-    "version":  "0.8.16",
+    "version":  "0.8.17",
     "date":  "2026-12-10",
     "engine":  "33.0.1",
     "minimum_os":  {
                        "windows":  "10.0"
                    },
-    "notes":  "YouTube Chat 입력 창 정리: 어두운 바탕, 알맞은 주소 칸 + Paste 단추, 디자인 9개가 한눈에, 창 자동 확대",
+    "notes":  "인터넷 속도 측정과 목적지별 권장 화질, 방송 중 인터넷 경고 막대, 쇼츠 클립 저장(9:16 창에서 버퍼를 켜고 누를 때만 저장)",
     "assets":  {
                    "windows-x64":  {
-                                       "url":  "GOYO-Live-Studio-Setup-0.8.16.exe",
-                                       "sha256":  "84f4713c60195f0b9e18a1e69dede1bdda8d07d89f59d7442d38267b4aaae04f",
-                                       "size":  168570123
+                                       "url":  "GOYO-Live-Studio-Setup-0.8.17.exe",
+                                       "sha256":  "5361b3b7c58b66316ac9c0369fc9d51e22645104ee169c41dcc4252c059a01c2",
+                                       "size":  168583947
                                    }
                }
 }
