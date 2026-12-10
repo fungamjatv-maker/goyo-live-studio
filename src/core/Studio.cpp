@@ -1130,6 +1130,7 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	obs_data_set_int(outputs, "record_audio_bitrate", rec.audioBitrate);
 	obs_data_set_int(outputs, "record_split_minutes", rec.splitMinutes);
 	obs_data_set_bool(outputs, "record_wav", rec.wav);
+	obs_data_set_string(outputs, "record_feed", rec.feed.c_str()); // D-118
 	const Outputs::IsoSettings &iso = outputs_->isoSettings();
 	OBSDataAutoRelease multi = obs_data_create();
 	obs_data_set_string(multi, "format", iso.format.c_str());
@@ -1163,12 +1164,24 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	obs_data_set_string(external, "fullscreen_source", ExternalOutputs::sourceKey(es.fullscreenSource));
 	obs_data_set_int(external, "fullscreen_input", numberOf(es.fullscreenInput));
 	// 없음 = 본 출력, 입력 번호, -1 = 지워진 입력
-	const auto saveFrom = [&](const char *key, const ExternalOutputs::From &from) {
+	const auto saveFrom = [&](obs_data_t *d, const char *key, const ExternalOutputs::From &from) {
 		if (from.onInput)
-			obs_data_set_int(external, key, from.input ? from.input->number() : -1);
+			obs_data_set_int(d, key, from.input ? from.input->number() : -1);
+		if (from.clean) // 클린 (D-118)
+			obs_data_set_bool(d, (std::string(key) + "_clean").c_str(), true);
 	};
-	saveFrom("decklink_input", es.deckLinkFrom);
-	saveFrom("ndi_input", es.ndiFrom);
+	saveFrom(external, "decklink_input", es.deckLinkFrom);
+	saveFrom(external, "ndi_input", es.ndiFrom);
+	// 두 번째 DeckLink (D-118)
+	OBSDataAutoRelease dl2 = obs_data_create();
+	obs_data_set_bool(dl2, "enabled", es.deckLink2.enabled);
+	obs_data_set_string(dl2, "device_hash", es.deckLink2.deviceHash.c_str());
+	obs_data_set_string(dl2, "device_name", es.deckLink2.deviceName.c_str());
+	obs_data_set_int(dl2, "mode_id", es.deckLink2.modeId);
+	obs_data_set_string(dl2, "mode_name", es.deckLink2.modeName.c_str());
+	obs_data_set_int(dl2, "keyer", es.deckLink2.keyer);
+	saveFrom(dl2, "input", es.deckLink2.from);
+	obs_data_set_obj(external, "decklink2", dl2);
 	obs_data_set_obj(root, "external", external);
 
 	OBSDataArrayAutoRelease multiViews = obs_data_array_create();
@@ -1402,6 +1415,8 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		rs.audioBitrate = int(obs_data_get_int(outputs, "record_audio_bitrate"));
 		rs.splitMinutes = int(obs_data_get_int(outputs, "record_split_minutes"));
 		rs.wav = obs_data_get_bool(outputs, "record_wav");
+		obs_data_set_default_string(outputs, "record_feed", rs.feed.c_str());
+		rs.feed = obs_data_get_string(outputs, "record_feed");
 		outputs_->setRecordSettings(rs);
 		Outputs::IsoSettings is;
 		if (OBSDataAutoRelease multi = obs_data_get_obj(outputs, "multicorder"); multi) {
@@ -1439,12 +1454,23 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 		es.ndiName = obs_data_get_string(external, "ndi_name");
 		es.fullscreenSource = ExternalOutputs::sourceFromKey(obs_data_get_string(external, "fullscreen_source"));
 		es.fullscreenInput = inputByNumber(int(obs_data_get_int(external, "fullscreen_input")));
-		const auto loadFrom = [&](const char *key) {
-			const int number = int(obs_data_get_int(external, key));
-			return ExternalOutputs::From{number != 0, inputByNumber(number)};
+		const auto loadFrom = [&](obs_data_t *d, const char *key) {
+			const int number = int(obs_data_get_int(d, key));
+			return ExternalOutputs::From{number != 0, inputByNumber(number),
+						     number == 0 && obs_data_get_bool(d, (std::string(key) + "_clean").c_str())};
 		};
-		es.deckLinkFrom = loadFrom("decklink_input");
-		es.ndiFrom = loadFrom("ndi_input");
+		es.deckLinkFrom = loadFrom(external, "decklink_input");
+		es.ndiFrom = loadFrom(external, "ndi_input");
+		if (OBSDataAutoRelease dl2 = obs_data_get_obj(external, "decklink2"); dl2) {
+			obs_data_set_default_int(dl2, "mode_id", -1);
+			es.deckLink2.enabled = obs_data_get_bool(dl2, "enabled");
+			es.deckLink2.deviceHash = obs_data_get_string(dl2, "device_hash");
+			es.deckLink2.deviceName = obs_data_get_string(dl2, "device_name");
+			es.deckLink2.modeId = obs_data_get_int(dl2, "mode_id");
+			es.deckLink2.modeName = obs_data_get_string(dl2, "mode_name");
+			es.deckLink2.keyer = int(obs_data_get_int(dl2, "keyer"));
+			es.deckLink2.from = loadFrom(dl2, "input");
+		}
 		external_->setSettings(es);
 	}
 	// 없으면(예전 프로젝트) 기본 배치

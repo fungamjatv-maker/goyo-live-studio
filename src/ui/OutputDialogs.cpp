@@ -116,6 +116,15 @@ RecordSettingsDialog::RecordSettingsDialog(core::Outputs &outputs, QWidget *pare
 	auto *form = new QFormLayout();
 	form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 	form->setLabelAlignment(Qt::AlignRight);
+	// 녹화할 화면 (D-118): 클린 = 오버레이 1~8(자막 · 채팅 · 그래픽)을 뺀 본 출력
+	feed_ = new QComboBox(this);
+	feed_->addItem(QStringLiteral("Master (Output as seen, with titles and chat)"), QStringLiteral("master"));
+	feed_->addItem(QStringLiteral("Clean (no overlays: titles, chat and graphics removed)"), QStringLiteral("clean"));
+	feed_->addItem(QStringLiteral("Master + Clean (two files at once)"), QStringLiteral("both"));
+	feed_->setCurrentIndex(std::max(0, feed_->findData(QString::fromStdString(s.feed))));
+	feed_->setToolTip(QStringLiteral("Clean removes everything shown with the Overlay 1-8 buttons.\n"
+					 "Titles or chat added straight into the Output (not as an overlay) stay in the picture."));
+	form->addRow(QStringLiteral("Picture"), feed_);
 	auto *folderRow = new QHBoxLayout();
 	folder_ = new QLineEdit(QString::fromStdString(outputs_.recordFolder()), this);
 	auto *browse = new QPushButton(QStringLiteral("Browse"), this);
@@ -134,14 +143,18 @@ RecordSettingsDialog::RecordSettingsDialog(core::Outputs &outputs, QWidget *pare
 	example->setWordWrap(false); // 한 줄 (줄바꿈 라벨은 칸 높이를 크게 잡는다)
 	const auto showExample = [this, example]() {
 		QAbstractButton *b = format_->checkedButton();
-		example->setText(QStringLiteral("Example: %1 %2.%3")
-					 .arg(name_->text().trimmed().isEmpty() ? QStringLiteral("GOYO") : name_->text().trimmed(),
-					      QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH-mm-ss")),
-					      b ? b->property("format").toString() : QStringLiteral("mp4")));
+		const QString name = name_->text().trimmed().isEmpty() ? QStringLiteral("GOYO") : name_->text().trimmed();
+		const QString tail = QStringLiteral(" %1.%2").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH-mm-ss")),
+								   b ? b->property("format").toString() : QStringLiteral("mp4"));
+		const QString feed = feed_->currentData().toString();
+		example->setText(feed == QLatin1String("clean")  ? QStringLiteral("Example: %1 CLEAN%2").arg(name, tail)
+				 : feed == QLatin1String("both") ? QStringLiteral("Example: %1%2  +  %1 CLEAN%2").arg(name, tail)
+								 : QStringLiteral("Example: %1%2").arg(name, tail));
 	};
 	showExample();
 	connect(name_, &QLineEdit::textChanged, this, showExample);
 	connect(format_, &QButtonGroup::idClicked, this, showExample);
+	connect(feed_, &QComboBox::currentIndexChanged, this, showExample);
 	form->addRow(QString(), example);
 
 	codec_ = new QComboBox(this);
@@ -230,6 +243,7 @@ void RecordSettingsDialog::accept()
 	s.audioBitrate = audioBitrate_->currentData().toInt();
 	s.splitMinutes = split_->value();
 	s.wav = wav_->isChecked();
+	s.feed = feed_->currentData().toString().toStdString();
 	// Settings 창 안에 있을 때는 녹화 중이어도 바꾼 것이 없으면 그대로 닫힌다
 	if (!(s == before) && !outputs_.setRecordSettings(s)) {
 		QMessageBox::warning(this, windowTitle(), QStringLiteral("Cannot be changed while recording."));
@@ -526,25 +540,31 @@ void IsoDialog::reject()
 // ---- 외부 출력 설정 ----
 namespace {
 
-// DeckLink · NDI의 화면: 본 출력 또는 입력 하나 (0 = 본 출력, 1 = 지워진 입력, 그 밖에는 입력)
+// DeckLink · NDI의 화면: 본 출력, 클린, 또는 입력 하나 (0 = 본 출력, 1 = 지워진 입력, 2 = 클린(D-118), 그 밖에는 입력)
+constexpr quintptr kCleanData = 2;
 QComboBox *fromCombo(const core::Studio &studio, const core::ExternalOutputs::From &from, QWidget *parent)
 {
 	auto *c = new QComboBox(parent);
-	c->addItem(QStringLiteral("Output"), quintptr(0));
+	c->addItem(QStringLiteral("Output (Master)"), quintptr(0));
+	c->addItem(QStringLiteral("Clean (Output without overlays)"), kCleanData);
 	for (const auto &in : studio.inputs())
 		if (in->hasVideo())
 			c->addItem(QStringLiteral("%1 %2").arg(in->number()).arg(QString::fromStdString(in->name())), quintptr(in.get()));
 	if (from.onInput && !from.input)
 		c->addItem(QStringLiteral("Input not found"), quintptr(1));
 	c->setMaxVisibleItems(20);
-	c->setCurrentIndex(std::max(0, c->findData(from.onInput ? (from.input ? quintptr(from.input) : quintptr(1)) : quintptr(0))));
+	c->setCurrentIndex(std::max(0, c->findData(from.onInput ? (from.input ? quintptr(from.input) : quintptr(1))
+							 : from.clean ? kCleanData
+								      : quintptr(0))));
 	return c;
 }
 
 core::ExternalOutputs::From fromOf(const QComboBox *c)
 {
 	const quintptr v = c->currentData().value<quintptr>();
-	return {v != 0, v > 1 ? reinterpret_cast<core::Input *>(v) : nullptr};
+	if (v == kCleanData)
+		return {false, nullptr, true};
+	return {v != 0, v > kCleanData ? reinterpret_cast<core::Input *>(v) : nullptr};
 }
 
 } // namespace
@@ -560,7 +580,8 @@ ExternalOutputDialog::ExternalOutputDialog(core::Studio &studio, QWidget *parent
 	root->setContentsMargins(16, 14, 16, 12);
 	root->setSpacing(10);
 	root->addWidget(helpLabel(QStringLiteral("The External button turns on the outputs enabled below. "
-						 "Select an input such as a Mix as the source to send a different picture from the Output. The audio is always Master."),
+						 "Clean is the Output without Overlay 1-8 (titles, chat, graphics). "
+						 "Select an input such as a Mix to send a different picture. The audio is always Master."),
 				  this));
 
 	// 전체화면 출력
@@ -609,50 +630,66 @@ ExternalOutputDialog::ExternalOutputDialog(core::Studio &studio, QWidget *parent
 	mvLayout->addWidget(multiView_);
 	root->addWidget(mvBox);
 
-	// DeckLink
-	auto *dlBox = new QGroupBox(QStringLiteral("Blackmagic DeckLink (SDI, HDMI)"), this);
-	auto *dlForm = new QFormLayout(dlBox);
-	dlForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-	deckLink_ = new QCheckBox(QStringLiteral("Enabled"), dlBox);
-	deckLink_->setChecked(s.deckLinkEnabled);
-	dlForm->addRow(deckLink_);
-	deckLinkSource_ = fromCombo(studio, s.deckLinkFrom, dlBox);
-	dlForm->addRow(QStringLiteral("Source"), deckLinkSource_);
-	device_ = new QComboBox(dlBox);
-	mode_ = new QComboBox(dlBox);
-	keyer_ = new QComboBox(dlBox);
-	dlForm->addRow(QStringLiteral("Device"), device_);
-	dlForm->addRow(QStringLiteral("Mode"), mode_);
-	dlForm->addRow(QStringLiteral("Alpha Channel"), keyer_);
+	// DeckLink 1, 2 (D-118): 예) 1 = 마스터, 2 = 클린을 서로 다른 단자로
 	const bool available = core::ExternalOutputs::deckLinkAvailable();
 	if (available)
 		devices_ = core::ExternalOutputs::deckLinkDevices();
-	for (const auto &d : devices_)
-		device_->addItem(QString::fromStdString(d.name), QString::fromStdString(d.hash));
-	if (!s.deviceHash.empty() && device_->findData(QString::fromStdString(s.deviceHash)) < 0)
-		device_->addItem(QStringLiteral("%1 (not connected)").arg(QString::fromStdString(s.deviceName)),
-				 QString::fromStdString(s.deviceHash));
-	device_->setCurrentIndex(std::max(0, device_->findData(QString::fromStdString(s.deviceHash))));
-	connect(device_, &QComboBox::currentIndexChanged, this, &ExternalOutputDialog::fillModes);
-	fillModes();
-	if (!available) {
-		dlForm->addRow(helpLabel(QStringLiteral("The Blackmagic Desktop Video driver is not installed."),
-					 dlBox));
-	} else if (devices_.empty()) {
-		dlForm->addRow(helpLabel(QStringLiteral("No DeckLink devices connected."), dlBox));
-	} else {
-		dlForm->addRow(helpLabel(QStringLiteral("Only modes with the Master Frame Rate are listed. For 1080i59.94 set the Master Frame Rate to 29.97p, for 1080i50 to 25p."), dlBox));
+	auto *dlRow = new QHBoxLayout();
+	for (int i = 0; i < 2; ++i) {
+		core::ExternalOutputs::DeckLinkSlot slot =
+			i == 0 ? core::ExternalOutputs::DeckLinkSlot{s.deckLinkEnabled, s.deckLinkFrom, s.deviceHash, s.deviceName, s.modeId, s.modeName, s.keyer}
+			       : s.deckLink2;
+		const bool fresh2 = i == 1 && slot.deviceHash.empty(); // 2를 처음 설정: 클린, 1과 다른 단자
+		if (fresh2)
+			slot.from = {false, nullptr, true};
+		DeckLinkUi &u = dl_[size_t(i)];
+		auto *box = new QGroupBox(i == 0 ? QStringLiteral("Blackmagic DeckLink 1 (SDI, HDMI)") : QStringLiteral("Blackmagic DeckLink 2"), this);
+		auto *form = new QFormLayout(box);
+		form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+		u.enabled = new QCheckBox(QStringLiteral("Enabled"), box);
+		u.enabled->setChecked(slot.enabled);
+		form->addRow(u.enabled);
+		u.source = fromCombo(studio, slot.from, box);
+		form->addRow(QStringLiteral("Source"), u.source);
+		u.device = new QComboBox(box);
+		u.mode = new QComboBox(box);
+		u.keyer = new QComboBox(box);
+		form->addRow(QStringLiteral("Device"), u.device);
+		form->addRow(QStringLiteral("Mode"), u.mode);
+		form->addRow(QStringLiteral("Alpha Channel"), u.keyer);
+		for (const auto &d : devices_)
+			u.device->addItem(QString::fromStdString(d.name), QString::fromStdString(d.hash));
+		if (!slot.deviceHash.empty() && u.device->findData(QString::fromStdString(slot.deviceHash)) < 0)
+			u.device->addItem(QStringLiteral("%1 (not connected)").arg(QString::fromStdString(slot.deviceName)),
+					  QString::fromStdString(slot.deviceHash));
+		// 2는 처음이면 1과 다른 장치(단자)를 고른다
+		int at = u.device->findData(QString::fromStdString(slot.deviceHash));
+		if (at < 0 && fresh2 && u.device->count() > 1)
+			at = dl_[0].device->currentIndex() == 0 ? 1 : 0;
+		u.device->setCurrentIndex(std::max(0, at));
+		connect(u.device, &QComboBox::currentIndexChanged, this, [this, i]() { fillModes(i); });
+		fillModes(i);
+		if (!available) {
+			form->addRow(helpLabel(QStringLiteral("The Blackmagic Desktop Video driver is not installed."), box));
+		} else if (devices_.empty()) {
+			form->addRow(helpLabel(QStringLiteral("No DeckLink devices connected."), box));
+		} else if (i == 0) {
+			form->addRow(helpLabel(QStringLiteral("Only modes with the Master Frame Rate are listed. For 1080i59.94 set the Master Frame Rate to 29.97p, for 1080i50 to 25p."), box));
+		} else {
+			form->addRow(helpLabel(QStringLiteral("Use a different device or connector from DeckLink 1, e.g. Master on 1 and Clean on 2."), box));
+		}
+		if (external_.deckLinkActive(i)) {
+			form->addRow(helpLabel(QStringLiteral("Cannot be changed while this output is active."), box));
+			box->setEnabled(false);
+		} else if (!available || u.device->count() == 0) {
+			u.enabled->setEnabled(slot.enabled); // 켜져 있던 값은 끌 수 있게
+			u.device->setEnabled(false);
+			u.mode->setEnabled(false);
+			u.keyer->setEnabled(false);
+		}
+		dlRow->addWidget(box, 1);
 	}
-	if (external_.deckLinkActive()) {
-		dlForm->addRow(helpLabel(QStringLiteral("Cannot be changed while the DeckLink output is active."), dlBox));
-		dlBox->setEnabled(false);
-	} else if (!available || device_->count() == 0) {
-		deckLink_->setEnabled(s.deckLinkEnabled); // 켜져 있던 값은 끌 수 있게
-		device_->setEnabled(false);
-		mode_->setEnabled(false);
-		keyer_->setEnabled(false);
-	}
-	root->addWidget(dlBox);
+	root->addLayout(dlRow);
 
 	// NDI
 	auto *ndiBox = new QGroupBox(QStringLiteral("NDI (send to computers on the same network)"), this);
@@ -689,26 +726,32 @@ ExternalOutputDialog::ExternalOutputDialog(core::Studio &studio, QWidget *parent
 	root->addWidget(okCancel(this));
 }
 
-void ExternalOutputDialog::fillModes()
+void ExternalOutputDialog::fillModes(int slot)
 {
 	const core::ExternalOutputs::Settings &s = external_.settings();
-	mode_->clear();
-	keyer_->clear();
-	const std::string hash = device_->currentData().toString().toStdString();
+	const int64_t savedMode = slot == 0 ? s.modeId : s.deckLink2.modeId;
+	const std::string savedModeName = slot == 0 ? s.modeName : s.deckLink2.modeName;
+	const int savedKeyer = slot == 0 ? s.keyer : s.deckLink2.keyer;
+	DeckLinkUi &u = dl_[size_t(slot)];
+	u.mode->clear();
+	u.keyer->clear();
+	const std::string hash = u.device->currentData().toString().toStdString();
 	auto it = std::find_if(devices_.begin(), devices_.end(), [&](const auto &d) { return d.hash == hash; });
 	if (it == devices_.end()) {
 		// 연결 안 된 장치: 저장된 값만 보여 준다
-		if (!s.modeName.empty())
-			mode_->addItem(QString::fromStdString(s.modeName), qlonglong(s.modeId));
-		keyer_->addItem(QStringLiteral("Off"), 0);
+		if (!savedModeName.empty())
+			u.mode->addItem(QString::fromStdString(savedModeName), qlonglong(savedMode));
+		u.keyer->addItem(QStringLiteral("Off"), 0);
 		return;
 	}
 	for (const auto &m : it->modes)
-		mode_->addItem(QString::fromStdString(m.name), qlonglong(m.id));
+		u.mode->addItem(QString::fromStdString(m.name), qlonglong(m.id));
 	for (const auto &[value, text] : it->keyers)
-		keyer_->addItem(QString::fromStdString(text), value);
-	mode_->setCurrentIndex(std::max(0, mode_->findData(qlonglong(s.modeId))));
-	keyer_->setCurrentIndex(std::max(0, keyer_->findData(s.keyer)));
+		u.keyer->addItem(QString::fromStdString(text), value);
+	// 2를 처음 고르면 1과 같은 모드
+	const int64_t want = savedMode >= 0 ? savedMode : s.modeId;
+	u.mode->setCurrentIndex(std::max(0, u.mode->findData(qlonglong(want))));
+	u.keyer->setCurrentIndex(std::max(0, u.keyer->findData(savedKeyer)));
 }
 
 void ExternalOutputDialog::accept()
@@ -721,23 +764,44 @@ void ExternalOutputDialog::accept()
 	s.fullscreenSource = input ? core::ExternalOutputs::Source::Input : core::ExternalOutputs::Source(int(source));
 	s.fullscreenInput = input ? reinterpret_cast<core::Input *>(source) : nullptr;
 	s.screenName = screen_->currentData().toString().toStdString();
-	if (!external_.deckLinkActive()) {
-		s.deckLinkEnabled = deckLink_->isChecked();
-		s.deckLinkFrom = fromOf(deckLinkSource_);
-		if (device_->count() > 0) {
-			s.deviceHash = device_->currentData().toString().toStdString();
-			auto it = std::find_if(devices_.begin(), devices_.end(),
-					       [&](const auto &d) { return d.hash == s.deviceHash; });
+	for (int i = 0; i < 2; ++i) {
+		if (external_.deckLinkActive(i))
+			continue;
+		const DeckLinkUi &u = dl_[size_t(i)];
+		core::ExternalOutputs::DeckLinkSlot slot =
+			i == 0 ? core::ExternalOutputs::DeckLinkSlot{s.deckLinkEnabled, s.deckLinkFrom, s.deviceHash, s.deviceName, s.modeId, s.modeName, s.keyer}
+			       : s.deckLink2;
+		slot.enabled = u.enabled->isChecked();
+		slot.from = fromOf(u.source);
+		if (u.device->count() > 0) {
+			slot.deviceHash = u.device->currentData().toString().toStdString();
+			auto it = std::find_if(devices_.begin(), devices_.end(), [&](const auto &d) { return d.hash == slot.deviceHash; });
 			if (it != devices_.end())
-				s.deviceName = it->name;
-			s.modeId = mode_->count() > 0 ? mode_->currentData().toLongLong() : -1;
-			s.modeName = mode_->currentText().toStdString();
-			s.keyer = keyer_->count() > 0 ? keyer_->currentData().toInt() : 0;
+				slot.deviceName = it->name;
+			slot.modeId = u.mode->count() > 0 ? u.mode->currentData().toLongLong() : -1;
+			slot.modeName = u.mode->currentText().toStdString();
+			slot.keyer = u.keyer->count() > 0 ? u.keyer->currentData().toInt() : 0;
 		}
-		if (s.deckLinkEnabled && (s.deviceHash.empty() || s.modeId < 0)) {
-			QMessageBox::warning(this, windowTitle(), QStringLiteral("Please select a DeckLink device and mode."));
+		if (slot.enabled && (slot.deviceHash.empty() || slot.modeId < 0)) {
+			QMessageBox::warning(this, windowTitle(), QStringLiteral("Please select a device and mode for DeckLink %1.").arg(i + 1));
 			return;
 		}
+		if (i == 0) {
+			s.deckLinkEnabled = slot.enabled;
+			s.deckLinkFrom = slot.from;
+			s.deviceHash = slot.deviceHash;
+			s.deviceName = slot.deviceName;
+			s.modeId = slot.modeId;
+			s.modeName = slot.modeName;
+			s.keyer = slot.keyer;
+		} else {
+			s.deckLink2 = slot;
+		}
+	}
+	if (s.deckLinkEnabled && s.deckLink2.enabled && s.deviceHash == s.deckLink2.deviceHash) {
+		QMessageBox::warning(this, windowTitle(),
+				     QStringLiteral("DeckLink 1 and DeckLink 2 use the same device. Select a different device (connector) for DeckLink 2."));
+		return;
 	}
 	if (!external_.ndiActive()) {
 		s.ndiEnabled = ndi_->isChecked();

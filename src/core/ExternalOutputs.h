@@ -40,10 +40,22 @@ public:
 	}
 	// DeckLink · NDI로 내보낼 화면 (D-085). onInput이 꺼져 있으면 본 출력.
 	// 켜졌는데 입력이 없으면 지워진 입력: 본 출력으로 바꾸지 않고 검은 화면을 보낸다
+	// clean (D-118): 본 출력에서 오버레이 1~8(자막 · 채팅 등)을 뺀 화면 = 출력 채널 0만
 	struct From {
 		bool onInput = false;
 		core::Input *input = nullptr;
+		bool clean = false;
 		bool operator==(const From &) const = default;
+	};
+	// 두 번째 DeckLink 출력 (D-118): 예) 1 = 마스터, 2 = 클린을 서로 다른 SDI 단자로
+	struct DeckLinkSlot {
+		bool enabled = false;
+		From from;
+		std::string deviceHash, deviceName;
+		int64_t modeId = -1;
+		std::string modeName;
+		int keyer = 0;
+		bool operator==(const DeckLinkSlot &) const = default;
 	};
 	struct Settings {
 		// 전체화면 출력
@@ -58,6 +70,7 @@ public:
 		int64_t modeId = -1;
 		std::string modeName;
 		int keyer = 0; // 0 끔, 1 외부, 2 내부 (decklink 플러그인 값)
+		DeckLinkSlot deckLink2;
 		// NDI
 		bool ndiEnabled = false;
 		From ndiFrom;
@@ -88,9 +101,11 @@ public:
 	static bool deckLinkAvailable();
 	static std::vector<DeckLinkDevice> deckLinkDevices();
 
+	// 켜 둔 DeckLink 출력(1, 2)을 모두 시작한다. 하나라도 시작하면 true (실패한 쪽은 error에 쓴다)
 	bool startDeckLink(std::string &error);
 	void stopDeckLink();
-	bool deckLinkActive() const { return deckLinkActive_; }
+	bool deckLinkActive() const { return deckLinkActive_; } // 1, 2 중 하나라도
+	bool deckLinkActive(int slot) const { return slot == 0 ? deckLink_ != nullptr : deckLink2_ != nullptr; }
 	const std::string &deckLinkError() const { return deckLinkError_; }
 
 	// NDI 런타임이 있는지 (처음 부를 때 찾아 연다)
@@ -111,7 +126,10 @@ private:
 	MainThreadPoster post_;
 	std::shared_ptr<bool> alive_;
 	Settings settings_;
+	DeckLinkSlot slot(int index) const; // 0 = 첫 번째 (Settings의 낱 값), 1 = deckLink2
+	bool startDeckLinkSlot(int index, std::string &error);
 	std::unique_ptr<DeckLink> deckLink_;
+	std::unique_ptr<DeckLink> deckLink2_;
 	bool deckLinkActive_ = false;
 	std::string deckLinkError_;
 	std::unique_ptr<Ndi> ndi_;

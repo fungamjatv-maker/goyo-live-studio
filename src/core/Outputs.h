@@ -124,6 +124,9 @@ public:
 		int audioBitrate = 192;
 		int splitMinutes = 0;        // 이 시간마다 새 파일 (0 = 끔)
 		bool wav = false;            // 소리를 WAV 파일로도 저장 (vMix WAV File Record, D-080)
+		// 녹화할 화면 (D-118): "master" 본 출력, "clean" 오버레이 1~8(자막 · 채팅)을 뺀 화면,
+		// "both" 두 파일을 함께 (클린 파일 이름에는 CLEAN)
+		std::string feed = "master";
 		bool operator==(const RecordSettings &) const = default;
 	};
 	// 개별 녹화 설정 (vMix MultiCorder 창, D-080). 파일 이름 앞부분 · 코덱 · 품질 · 오디오 비트레이트는 RecordSettings와 함께 쓴다
@@ -209,6 +212,7 @@ public:
 	State recordingState() const { return recordState_; }
 	bool isRecording() const { return recordState_ == State::Live || recordState_ == State::Starting; }
 	const std::string &recordingPath() const { return recordPath_; }
+	const std::string &cleanRecordingPath() const { return cleanPath_; } // "both"일 때 클린 파일 (D-118)
 	const std::string &recordingError() const { return recordError_; }
 	int64_t recordingStartedNs() const { return recordStartedNs_; }
 	const RecordSettings &recordSettings() const { return recordSettings_; }
@@ -341,6 +345,16 @@ private:
 	OBSEncoderAutoRelease recordAudio_;
 	State recordState_ = State::Idle;
 	std::string recordPath_;
+	// 클린 화면 (D-118): 출력 채널 0만 그리는 뷰. 녹화에 쓰는 동안만 둔다
+	struct CleanFeed;
+	struct CleanRecorder;
+	std::unique_ptr<CleanFeed> clean_;
+	std::unique_ptr<CleanRecorder> cleanRec_; // "both"의 두 번째 파일
+	bool recordOnClean_ = false;              // recordVideo_가 클린 화면을 받음
+	std::string cleanPath_;
+	video_t *cleanVideo(std::string &error);
+	bool startCleanRecorder(const std::string &folder, const std::string &name, const std::string &stamp, std::string &error);
+	void releaseCleanIfIdle();
 	std::string recordError_;
 	int64_t recordStartedNs_ = 0;
 	int64_t recordParts_ = 0, isoParts_ = 0; // 지금까지 나눈 횟수

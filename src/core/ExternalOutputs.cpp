@@ -42,9 +42,22 @@ const char *keyerText(int value)
 	}
 }
 
-obs_source_t *sourceOf(const ExternalOutputs::From &from)
+// 내보낼 소스: 입력 하나, 클린(출력 채널 0 = 오버레이 없는 프로그램, D-118), 또는 없음(본 출력)
+OBSSource sourceOf(const ExternalOutputs::From &from)
 {
-	return from.onInput && from.input ? from.input->source() : nullptr;
+	if (from.onInput)
+		return from.input ? OBSSource(from.input->source()) : OBSSource();
+	if (from.clean) {
+		OBSSourceAutoRelease program = obs_get_output_source(0);
+		return OBSSource(program.Get());
+	}
+	return OBSSource();
+}
+
+// 본 출력 텍스처 대신 소스를 따로 그리는지
+bool ownPicture(const ExternalOutputs::From &from)
+{
+	return from.onInput || from.clean;
 }
 
 } // namespace
@@ -52,6 +65,7 @@ obs_source_t *sourceOf(const ExternalOutputs::From &from)
 // ---- DeckLink 출력 하나 (decklink-ui-main.cpp 의 decklink_ui_output 과 같은 구성) ----
 struct ExternalOutputs::DeckLink {
 	ExternalOutputs *owner = nullptr;
+	int index = 0; // 0 = DeckLink 1, 1 = DeckLink 2
 	OBSOutputAutoRelease output;
 	OBSSignal sigStop;
 
@@ -75,13 +89,13 @@ struct ExternalOutputs::DeckLink {
 		OBSSource next = sourceOf(from), old;
 		std::lock_guard lock(fromMutex);
 		old = source; // 잠금을 푼 뒤에 놓는다
-		onInput = from.onInput;
+		onInput = ownPicture(from);
 		source = next;
 	}
 
 	bool start(obs_data_t *settings, std::string &error)
 	{
-		output = obs_output_create(kDeckLinkOutputId, "goyo_decklink_output", settings, nullptr);
+		output = obs_output_create(kDeckLinkOutputId, index ? "goyo_decklink_output_2" : "goyo_decklink_output", settings, nullptr);
 		if (!output) {
 			error = "Unable to create the DeckLink output";
 			return false;
@@ -119,7 +133,7 @@ struct ExternalOutputs::DeckLink {
 		vi.cache_size = 16;
 		vi.colorspace = VIDEO_CS_DEFAULT;
 		vi.range = VIDEO_RANGE_FULL;
-		vi.name = "goyo_decklink_output";
+		vi.name = index ? "goyo_decklink_output_2" : "goyo_decklink_output";
 		video_output_open(&videoQueue, &vi);
 
 		running = true;
@@ -132,7 +146,7 @@ struct ExternalOutputs::DeckLink {
 			stop();
 			return false;
 		}
-		blog(LOG_INFO, "[external] DeckLink 출력 시작 %ux%u", width, height);
+		blog(LOG_INFO, "[external] DeckLink %d 출력 시작 %ux%u", index + 1, width, height);
 		return true;
 	}
 
@@ -163,7 +177,7 @@ struct ExternalOutputs::DeckLink {
 			videoQueue = nullptr;
 		}
 		obs_remove_tick_callback(&DeckLink::tick, this);
-		blog(LOG_INFO, "[external] DeckLink 출력 멈춤");
+		blog(LOG_INFO, "[external] DeckLink %d 출력 멈춤", index + 1);
 	}
 
 	// 그래픽 스레드
@@ -267,13 +281,14 @@ struct ExternalOutputs::DeckLink {
 		auto *self = static_cast<DeckLink *>(p);
 		ExternalOutputs *o = self->owner;
 		const long long code = calldata_int(cd, "code");
+		const int index = self->index;
 		std::weak_ptr<bool> alive = o->alive_;
-		o->post_([o, alive, code]() {
+		o->post_([o, alive, code, index]() {
 			if (alive.expired() || !o->deckLinkActive_)
 				return;
-			blog(LOG_WARNING, "[external] DeckLink 출력이 멈춤 (code %lld)", code);
-			o->deckLink_.reset();
-			o->deckLinkActive_ = false;
+			blog(LOG_WARNING, "[external] DeckLink %d 출력이 멈춤 (code %lld)", index + 1, code);
+			(index ? o->deckLink2_ : o->deckLink_).reset();
+			o->deckLinkActive_ = o->deckLink_ || o->deckLink2_;
 			o->deckLinkError_ = code == OBS_OUTPUT_SUCCESS ? "" : "The DeckLink output stopped";
 			o->notify();
 		});
@@ -311,7 +326,7 @@ struct ExternalOutputs::Ndi {
 	bool start(const std::string &name, const From &from, std::string &error)
 	{
 		video_t *video = obs_get_video();
-		if (from.onInput) {
+		if (ownPicture(from)) {
 			obs_video_info ovi;
 			view = obs_view_create();
 			setSource(sourceOf(from));
@@ -408,6 +423,7 @@ ExternalOutputs::~ExternalOutputs()
 {
 	alive_.reset();
 	deckLink_.reset();
+	deckLink2_.reset();
 	ndi_.reset();
 }
 
@@ -416,7 +432,9 @@ void ExternalOutputs::setSettings(const Settings &settings)
 	settings_ = settings;
 	if (deckLink_)
 		deckLink_->setFrom(settings_.deckLinkFrom);
-	if (ndi_ && ndi_->onInput() == settings_.ndiFrom.onInput) {
+	if (deckLink2_)
+		deckLink2_->setFrom(settings_.deckLink2.from);
+	if (ndi_ && ndi_->onInput() == ownPicture(settings_.ndiFrom)) {
 		ndi_->setSource(sourceOf(settings_.ndiFrom));
 	} else if (ndi_) {
 		// 본 출력 ↔ 입력은 영상 줄기가 달라 다시 연결한다 (다른 프로젝트를 열 때)
@@ -430,10 +448,11 @@ void ExternalOutputs::setSettings(const Settings &settings)
 void ExternalOutputs::forgetInput(const core::Input *input)
 {
 	Settings s = settings_;
-	for (core::Input **p : {&s.fullscreenInput, &s.deckLinkFrom.input, &s.ndiFrom.input})
+	for (core::Input **p : {&s.fullscreenInput, &s.deckLinkFrom.input, &s.deckLink2.from.input, &s.ndiFrom.input})
 		if (!input || *p == input)
 			*p = nullptr;
-	if (s.fullscreenInput != settings_.fullscreenInput || !(s.deckLinkFrom == settings_.deckLinkFrom) || !(s.ndiFrom == settings_.ndiFrom))
+	if (s.fullscreenInput != settings_.fullscreenInput || !(s.deckLinkFrom == settings_.deckLinkFrom) ||
+	    !(s.deckLink2 == settings_.deckLink2) || !(s.ndiFrom == settings_.ndiFrom))
 		setSettings(s);
 }
 
@@ -481,46 +500,85 @@ std::vector<ExternalOutputs::DeckLinkDevice> ExternalOutputs::deckLinkDevices()
 	return result;
 }
 
+ExternalOutputs::DeckLinkSlot ExternalOutputs::slot(int index) const
+{
+	if (index == 1)
+		return settings_.deckLink2;
+	DeckLinkSlot s;
+	s.enabled = settings_.deckLinkEnabled;
+	s.from = settings_.deckLinkFrom;
+	s.deviceHash = settings_.deviceHash;
+	s.deviceName = settings_.deviceName;
+	s.modeId = settings_.modeId;
+	s.modeName = settings_.modeName;
+	s.keyer = settings_.keyer;
+	return s;
+}
+
+bool ExternalOutputs::startDeckLinkSlot(int index, std::string &error)
+{
+	std::unique_ptr<DeckLink> &target = index ? deckLink2_ : deckLink_;
+	if (target)
+		return true;
+	const DeckLinkSlot s = slot(index);
+	if (s.deviceHash.empty() || s.modeId < 0) {
+		error = index ? "Select a device and mode for DeckLink 2 in Settings - External Output"
+			      : "Select a DeckLink device and mode in Settings - External Output";
+		return false;
+	}
+	// 같은 장치를 두 출력이 함께 쓸 수 없다
+	const DeckLinkSlot other = slot(1 - index);
+	if ((index ? deckLink_ : deckLink2_) && other.deviceHash == s.deviceHash) {
+		error = "DeckLink 1 and DeckLink 2 must use different devices (connectors)";
+		return false;
+	}
+	OBSDataAutoRelease settings = obs_data_create();
+	obs_data_set_string(settings, kDeviceHash, s.deviceHash.c_str());
+	obs_data_set_string(settings, kDeviceName, s.deviceName.c_str());
+	obs_data_set_int(settings, kModeId, s.modeId);
+	obs_data_set_string(settings, kModeName, s.modeName.c_str());
+	obs_data_set_int(settings, kKeyer, s.keyer);
+
+	auto dl = std::make_unique<DeckLink>();
+	dl->owner = this;
+	dl->index = index;
+	dl->setFrom(s.from);
+	if (!dl->start(settings, error)) {
+		blog(LOG_WARNING, "[external] DeckLink %d 시작 실패: %s", index + 1, error.c_str());
+		return false;
+	}
+	target = std::move(dl);
+	return true;
+}
+
 bool ExternalOutputs::startDeckLink(std::string &error)
 {
-	if (deckLinkActive_)
-		return true;
 	if (!deckLinkAvailable()) {
 		error = "The DeckLink driver (Blackmagic Desktop Video) is not installed";
 		return false;
 	}
-	if (settings_.deviceHash.empty() || settings_.modeId < 0) {
-		error = "Select a DeckLink device and mode in Settings - External Output";
-		return false;
-	}
-	OBSDataAutoRelease settings = obs_data_create();
-	obs_data_set_string(settings, kDeviceHash, settings_.deviceHash.c_str());
-	obs_data_set_string(settings, kDeviceName, settings_.deviceName.c_str());
-	obs_data_set_int(settings, kModeId, settings_.modeId);
-	obs_data_set_string(settings, kModeName, settings_.modeName.c_str());
-	obs_data_set_int(settings, kKeyer, settings_.keyer);
-
-	auto dl = std::make_unique<DeckLink>();
-	dl->owner = this;
-	dl->setFrom(settings_.deckLinkFrom);
-	if (!dl->start(settings, error)) {
-		deckLinkError_ = error;
-		blog(LOG_WARNING, "[external] DeckLink 시작 실패: %s", error.c_str());
-		notify();
-		return false;
-	}
-	deckLink_ = std::move(dl);
-	deckLinkActive_ = true;
-	deckLinkError_.clear();
+	// 1은 켜 두었거나 2를 안 쓸 때 (예전처럼 메뉴에서 직접 켤 수 있게), 2는 켜 두었을 때만
+	std::string e1, e2;
+	const bool want1 = settings_.deckLinkEnabled || !settings_.deckLink2.enabled;
+	const bool ok1 = want1 && startDeckLinkSlot(0, e1);
+	const bool ok2 = settings_.deckLink2.enabled ? startDeckLinkSlot(1, e2) : false;
+	error.clear();
+	if (!e1.empty())
+		error = settings_.deckLink2.enabled ? "DeckLink 1: " + e1 : e1;
+	if (!e2.empty())
+		error += (error.empty() ? "" : "\n") + std::string("DeckLink 2: ") + e2;
+	deckLinkActive_ = deckLink_ || deckLink2_;
+	deckLinkError_ = error;
 	notify();
-	return true;
+	return ok1 || ok2;
 }
 
 void ExternalOutputs::stopDeckLink()
 {
-	if (!deckLink_)
+	if (!deckLink_ && !deckLink2_)
 		return;
 	deckLink_.reset();
+	deckLink2_.reset();
 	deckLinkActive_ = false;
 	notify();
 }

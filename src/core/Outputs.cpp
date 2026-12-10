@@ -434,6 +434,8 @@ struct Outputs::Recorder {
 				o->recordStartedNs_ = int64_t(os_gettime_ns());
 			if ((state == State::Idle || state == State::Error) && o->recorder_)
 				o->recorder_->wav = nullptr;
+			if (state == State::Idle || state == State::Error)
+				o->releaseCleanIfIdle();
 			blog(state == State::Error ? LOG_WARNING : LOG_INFO, "[record] %s %s",
 			     state == State::Live ? "녹화 중" : stateText(state), error.c_str());
 			o->notify();
@@ -455,6 +457,82 @@ struct Outputs::Recorder {
 		if (last && *last)
 			error += " — " + std::string(last);
 		self->postState(State::Error, error);
+	}
+};
+
+// 클린 화면 (D-118): 출력 채널 0(프로그램 전환)만 그리는 뷰 = 오버레이 1~8이 없는 본 출력
+struct Outputs::CleanFeed {
+	obs_view_t *view = nullptr;
+	video_t *video = nullptr;
+
+	bool create(std::string &error)
+	{
+		obs_video_info ovi = {};
+		if (!obs_get_video_info(&ovi)) {
+			error = "Video is not ready";
+			return false;
+		}
+		view = obs_view_create();
+		follow();
+		video = obs_view_add2(view, &ovi);
+		if (!video) {
+			error = "Unable to create the clean picture";
+			return false;
+		}
+		blog(LOG_INFO, "[record] 클린 화면 시작 %ux%u", ovi.output_width, ovi.output_height);
+		return true;
+	}
+	// 출력 채널 0이 바뀌면 따라간다
+	void follow()
+	{
+		if (!view)
+			return;
+		OBSSourceAutoRelease program = obs_get_output_source(0);
+		obs_view_set_source(view, 0, program);
+	}
+	~CleanFeed()
+	{
+		if (view) {
+			obs_view_remove(view);
+			obs_view_set_source(view, 0, nullptr);
+			obs_view_destroy(view);
+			blog(LOG_INFO, "[record] 클린 화면 끝");
+		}
+	}
+};
+
+// 마스터 + 클린을 함께 녹화할 때 클린 파일 (D-118)
+struct Outputs::CleanRecorder {
+	Outputs *owner = nullptr;
+	OBSOutputAutoRelease output;
+	OBSEncoderAutoRelease video;
+	OBSEncoderAutoRelease audio;
+	OBSSignal sigStop;
+
+	static void onStop(void *p, calldata_t *cd)
+	{
+		auto *self = static_cast<CleanRecorder *>(p);
+		Outputs *o = self->owner;
+		const long long code = calldata_int(cd, "code");
+		std::weak_ptr<bool> alive = o->alive_;
+		o->post_([o, alive, code]() {
+			if (alive.expired())
+				return;
+			blog(code == OBS_OUTPUT_SUCCESS ? LOG_INFO : LOG_WARNING, "[record] 클린 녹화 멈춤 (code %lld)", code);
+			if (code != OBS_OUTPUT_SUCCESS && o->recordState_ == State::Live)
+				o->recordError_ = "Clean recording stopped: " + stopCodeText(code);
+			o->releaseCleanIfIdle();
+			o->notify();
+		});
+	}
+	~CleanRecorder()
+	{
+		sigStop.Disconnect();
+		if (output && obs_output_active(output))
+			obs_output_force_stop(output);
+		output = nullptr; // 출력 → 인코더 순서
+		video = nullptr;
+		audio = nullptr;
 	}
 };
 
@@ -755,6 +833,8 @@ void Outputs::onChannelChange(void *param, calldata_t *)
 			return;
 		for (const auto &e : self->encoderSets_)
 			e->rebuildProgram();
+		if (self->clean_)
+			self->clean_->follow();
 	});
 }
 
@@ -767,6 +847,9 @@ Outputs::~Outputs()
 	lives_.clear();
 	encoderSets_.clear(); // 출력을 놓은 뒤 인코더·자르기 뷰
 	recorder_.reset();
+	cleanRec_.reset();
+	recordVideo_ = nullptr; // 클린 뷰보다 먼저
+	clean_.reset();
 	isos_.clear(); // 출력 → 인코더 → 뷰 순서로 해제 (Iso::destroy)
 	clip_.reset();
 }
@@ -1641,6 +1724,8 @@ bool Outputs::setRecordSettings(const RecordSettings &settings)
 	n.audioBitrate = std::clamp(n.audioBitrate, 64, 320);
 	n.bitrate = n.bitrate <= 0 ? 0 : std::clamp(n.bitrate, 500, 300000);
 	n.splitMinutes = std::clamp(n.splitMinutes, 0, 24 * 60);
+	if (n.feed != "clean" && n.feed != "both")
+		n.feed = "master";
 	// 인코더 종류 · 오디오 트랙이 바뀌었을 수 있으므로 다음 녹화에서 새로 만든다
 	if (recorder_ && recorder_->output) {
 		obs_output_set_video_encoder(recorder_->output, nullptr);
@@ -1673,7 +1758,12 @@ bool Outputs::ensureRecordEncoders(std::string &error)
 		recordVideoId_ = id;
 		blog(LOG_INFO, "[record] 영상 인코더: %s", id);
 	}
-	obs_encoder_set_video(recordVideo_, obs_get_video()); // 출력 크기를 바꾸면 영상 줄기가 새로 생긴다 (D-086)
+	// 출력 크기를 바꾸면 영상 줄기가 새로 생긴다 (D-086). 클린만 녹화하면 클린 뷰 (D-118)
+	recordOnClean_ = recordSettings_.feed == "clean";
+	video_t *recordFrames = recordOnClean_ ? cleanVideo(error) : obs_get_video();
+	if (!recordFrames)
+		return false;
+	obs_encoder_set_video(recordVideo_, recordFrames);
 	if (!recordAudio_) {
 		const char *id = pickAudioEncoder();
 		if (!id) {
@@ -1780,7 +1870,12 @@ void Outputs::tick()
 			recorder_->wav->split(recordFolder() + kSep + safeFileName(recordSettings_.name.empty() ? "GOYO" : recordSettings_.name) + " " +
 					      timeStamp() + ".wav");
 	}
+	if (rec > recordParts_ && cleanRec_ && cleanRec_->output && obs_output_active(cleanRec_->output))
+		split(cleanRec_->output);
 	recordParts_ = rec;
+	// 녹화가 끝났으면 클린 뷰를 놓는다 (멈춤 신호 때는 아직 활성일 수 있어 여기서 다시 본다)
+	if (clean_ && (recordState_ == State::Idle || recordState_ == State::Error))
+		releaseCleanIfIdle();
 	const int64_t iso = parts(isoStartedNs_, isoSettings_.splitMinutes);
 	for (auto &i : isos_) {
 		i->countDropped();
@@ -1806,8 +1901,10 @@ bool Outputs::startRecording(std::string &error)
 		return false;
 	}
 	const std::string stamp = timeStamp();
-	const std::string name = safeFileName(recordSettings_.name.empty() ? "GOYO" : recordSettings_.name);
+	const std::string base = safeFileName(recordSettings_.name.empty() ? "GOYO" : recordSettings_.name);
+	const std::string name = recordOnClean_ ? base + " CLEAN" : base;
 	recordPath_ = folder + kSep + name + " " + stamp + "." + recordSettings_.format;
+	cleanPath_.clear();
 
 	const char *type = recordOutputType(recordSettings_.format);
 	if (!recorder_ || recorder_->type != type) {
@@ -1835,10 +1932,20 @@ bool Outputs::startRecording(std::string &error)
 		error = "Unable to start recording" + (last && *last ? " — " + std::string(last) : std::string());
 		recordState_ = State::Error;
 		recordError_ = error;
+		releaseCleanIfIdle();
 		notify();
 		return false;
 	}
 	blog(LOG_INFO, "[record] 시작: %s", recordPath_.c_str());
+	// 마스터 + 클린 (D-118): 클린 파일을 따로. 실패해도 마스터 녹화는 계속
+	if (recordSettings_.feed == "both") {
+		std::string cleanError;
+		if (!startCleanRecorder(folder, base + " CLEAN", stamp, cleanError)) {
+			blog(LOG_WARNING, "[record] 클린 녹화 시작 실패: %s", cleanError.c_str());
+			recordError_ = "Clean recording: " + cleanError;
+			releaseCleanIfIdle();
+		}
+	}
 	if (recordSettings_.wav) {
 		std::string wavError;
 		recorder_->wav = WavWriter::start(BusAudio::audio(), size_t(recordSettings_.audioTrack), folder + kSep + name + " " + stamp + ".wav", wavError);
@@ -1848,8 +1955,86 @@ bool Outputs::startRecording(std::string &error)
 	return true;
 }
 
+video_t *Outputs::cleanVideo(std::string &error)
+{
+	if (!clean_) {
+		auto c = std::make_unique<CleanFeed>();
+		if (!c->create(error))
+			return nullptr;
+		clean_ = std::move(c);
+	}
+	return clean_->video;
+}
+
+bool Outputs::startCleanRecorder(const std::string &folder, const std::string &name, const std::string &stamp, std::string &error)
+{
+	cleanRec_.reset();
+	video_t *frames = cleanVideo(error);
+	if (!frames)
+		return false;
+	const char *vid = recordEncoderId();
+	const char *aid = pickAudioEncoder();
+	if (!vid || !aid) {
+		error = "No encoder available";
+		return false;
+	}
+	auto c = std::make_unique<CleanRecorder>();
+	c->owner = this;
+	c->video = obs_video_encoder_create(vid, "goyo_record_clean_video", nullptr, nullptr);
+	c->audio = obs_audio_encoder_create(aid, "goyo_record_clean_audio", nullptr, size_t(recordSettings_.audioTrack), nullptr);
+	c->output = obs_output_create(recordOutputType(recordSettings_.format), "goyo_record_clean", nullptr, nullptr);
+	if (!c->video || !c->audio || !c->output) {
+		error = "Unable to prepare the clean recording";
+		return false;
+	}
+	applyRecordVideoSettings(c->video, recordSettings_, streamSettings_.videoBitrate);
+	obs_encoder_set_video(c->video, frames);
+	applyAudioSettings(c->audio, recordSettings_.audioBitrate);
+	obs_encoder_set_audio(c->audio, BusAudio::audio());
+	const std::string path = folder + kSep + name + " " + stamp + "." + recordSettings_.format;
+	OBSDataAutoRelease s = recordOutputSettings(path, folder, name, recordSettings_.format, recordSettings_.splitMinutes > 0);
+	obs_output_update(c->output, s);
+	obs_output_set_video_encoder(c->output, c->video);
+	obs_output_set_audio_encoder(c->output, c->audio, 0);
+	c->sigStop.Connect(obs_output_get_signal_handler(c->output), "stop", &CleanRecorder::onStop, c.get());
+	if (!obs_output_start(c->output)) {
+		const char *last = obs_output_get_last_error(c->output);
+		error = "Unable to start" + (last && *last ? " — " + std::string(last) : std::string());
+		return false;
+	}
+	cleanPath_ = path;
+	blog(LOG_INFO, "[record] 클린 녹화 시작: %s", path.c_str());
+	cleanRec_ = std::move(c);
+	return true;
+}
+
+// 녹화가 모두 멈췄으면 클린 뷰를 놓는다 (렌더 비용). 인코더가 뷰의 영상 줄기를 잡고 있으므로 먼저 놓는다
+void Outputs::releaseCleanIfIdle()
+{
+	if (!clean_)
+		return;
+	if (recorder_ && recorder_->output && obs_output_active(recorder_->output))
+		return;
+	if (cleanRec_ && cleanRec_->output && obs_output_active(cleanRec_->output))
+		return;
+	cleanRec_.reset();
+	if (recordOnClean_) {
+		if (recorder_ && recorder_->output)
+			obs_output_set_video_encoder(recorder_->output, nullptr);
+		recordVideo_ = nullptr; // 다음 녹화에서 새로
+		recordOnClean_ = false;
+	}
+	clean_.reset();
+}
+
 void Outputs::stopRecording()
 {
+	if (cleanRec_ && cleanRec_->output && obs_output_active(cleanRec_->output)) {
+		if (recordState_ == State::Stopping)
+			obs_output_force_stop(cleanRec_->output);
+		else
+			obs_output_stop(cleanRec_->output);
+	}
 	if (!recorder_ || !recorder_->output)
 		return;
 	if (recordState_ == State::Stopping)
@@ -2096,6 +2281,8 @@ void Outputs::shutdown()
 	// 하이브리드 MP4/MKV는 강제 정지해도 파일 끝을 정리한다
 	if (recorder_ && recorder_->output && obs_output_active(recorder_->output))
 		obs_output_force_stop(recorder_->output);
+	if (cleanRec_ && cleanRec_->output && obs_output_active(cleanRec_->output))
+		obs_output_force_stop(cleanRec_->output);
 	for (auto &iso : isos_)
 		if (iso->output && obs_output_active(iso->output))
 			obs_output_force_stop(iso->output);

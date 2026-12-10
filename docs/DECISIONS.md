@@ -1433,3 +1433,12 @@
 - 웹 컨트롤(스트림덱·휴대폰): StartShortsClipBuffer / StopShortsClipBuffer / SaveShortsClip. 길이는 QSettings shortsClip/seconds
 - 해제 순서: 신호 끊기 → 출력 → 인코더 → 뷰 (Iso와 같은 순서). 종료(shutdown) 때 정지
 - 시험: --show clip:폴더 → 1080x1920 h264+aac 8.4초 파일, 겹친 저장 막힘, 정지 확인
+## D-118: 클린 녹화 · 클린 외부 출력 · DeckLink 2 (2026-12-10)
+- 사용자 요청: "크린 녹화 항목, 자막이나 댓글 빠진 크린만 녹화, 마스터와 크린을 컴퓨터 녹화도 하고 블랙매직 등 장치로도 빼게"
+- 클린의 뜻: 본 출력에서 오버레이 1~8(자막 · 채팅 · 그래픽)을 뺀 화면 = libobs 출력 채널 0(프로그램 전환)만. 오버레이 단추로 올리지 않고 출력 장면에 직접 넣은 것은 남는다 (툴팁에 안내)
+- 녹화 (Recording Setup › Picture): Master / Clean / Master + Clean. 클린 파일 이름에 CLEAN. 둘 다면 같은 코덱·품질로 두 번째 출력(goyo_record_clean)을 따로 돌린다. 클린이 실패해도 마스터는 계속
+  - 클린 화면은 obs_view(채널 0) → 녹화에 쓸 때만 만들고, 녹화가 모두 끝나면 놓는다(렌더 비용). 멈춤 신호 때는 출력이 아직 활성일 수 있어 1초 tick에서도 다시 본다. 채널 0이 바뀌면 따라간다(channel_change)
+- 외부 출력 (External Output): DeckLink · NDI Source에 "Clean" 추가. DeckLink는 1, 2 두 출력 — 예) 1 = Master, 2 = Clean을 서로 다른 단자로. 같은 장치는 막는다. External 단추는 켜 둔 출력을 모두 시작
+  - DeckLink 클린은 입력 하나를 내보낼 때와 같은 길(drawInput)로 채널 0 소스를 그린다. NDI 클린은 자기 뷰
+  - 프로젝트 저장: record_feed, external.decklink_input_clean / ndi_input_clean, external.decklink2{...}
+- 시험: cleanrec(마스터 파일엔 채팅, 클린 파일엔 없음 확인, 클린만 녹화), dlclean(이 PC DeckLink Duo 2 (1)=마스터, (2)=클린 5초, 오류 없음 — SDI 화면 자체는 못 봄), cleandlg(창 그림)

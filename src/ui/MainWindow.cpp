@@ -1951,6 +1951,91 @@ void MainWindow::showForTest(const QString &what)
 		QTimer::singleShot(0, this, [this, in = studio_->inputByNumber(number(1))]() { editTitle(in); });
 	} else if (p[0] == QLatin1String("title")) {
 		QTimer::singleShot(0, this, [this]() { addInput(int(core::Input::Kind::Template)); });
+	} else if (p[0] == QLatin1String("cleandlg")) { // cleandlg:폴더 → 녹화 설정 · 외부 출력 설정 창 그림 (D-118 시험)
+		const QString dir = p.mid(1).join(QLatin1Char(':'));
+		QTimer::singleShot(1500, this, [this, dir]() {
+			auto *rec = new RecordSettingsDialog(studio_->outputs(), this);
+			rec->show();
+			auto *ext = new ExternalOutputDialog(*studio_, this);
+			ext->show();
+			QTimer::singleShot(800, this, [rec, ext, dir]() {
+				rec->grab().save(dir + QStringLiteral("/record.png"));
+				ext->grab().save(dir + QStringLiteral("/external.png"));
+				QApplication::exit(0);
+			});
+		});
+	} else if (p[0] == QLatin1String("dlclean")) { // dlclean → DeckLink 장치 목록, 1 = 마스터 · 2 = 클린으로 5초 (D-118 시험)
+		QTimer::singleShot(1500, this, [this]() {
+			core::ExternalOutputs &ext = studio_->external();
+			const auto devices = core::ExternalOutputs::deckLinkDevices();
+			blog(LOG_INFO, "[test] dlclean 드라이버 %d, 장치 %d개", core::ExternalOutputs::deckLinkAvailable(), int(devices.size()));
+			for (const auto &d : devices)
+				blog(LOG_INFO, "[test] dlclean 장치 '%s' 모드 %d개 (첫 모드 %s)", d.name.c_str(), int(d.modes.size()),
+				     d.modes.empty() ? "-" : d.modes.front().name.c_str());
+			if (devices.empty() || devices.front().modes.empty()) {
+				QApplication::exit(0);
+				return;
+			}
+			core::ExternalOutputs::Settings s = ext.settings();
+			s.deckLinkEnabled = true;
+			s.deckLinkFrom = {};
+			s.deviceHash = devices[0].hash;
+			s.deviceName = devices[0].name;
+			s.modeId = devices[0].modes.front().id;
+			s.modeName = devices[0].modes.front().name;
+			s.keyer = 0;
+			if (devices.size() > 1 && !devices[1].modes.empty()) {
+				s.deckLink2 = {true, {false, nullptr, true}, devices[1].hash, devices[1].name, devices[1].modes.front().id,
+					       devices[1].modes.front().name, 0};
+			} else {
+				s.deckLink2 = {};
+				s.deckLinkFrom = {false, nullptr, true}; // 장치가 하나면 클린으로
+			}
+			ext.setSettings(s);
+			std::string error;
+			const bool ok = ext.startDeckLink(error);
+			blog(LOG_INFO, "[test] dlclean 시작 %d (1: %d, 2: %d) %s", ok, ext.deckLinkActive(0), ext.deckLinkActive(1), error.c_str());
+		});
+		QTimer::singleShot(7000, this, [this]() {
+			core::ExternalOutputs &ext = studio_->external();
+			blog(LOG_INFO, "[test] dlclean 5초 뒤 (1: %d, 2: %d) 오류 '%s'", ext.deckLinkActive(0), ext.deckLinkActive(1), ext.deckLinkError().c_str());
+			ext.stopDeckLink();
+		});
+		QTimer::singleShot(8500, this, []() { QApplication::exit(0); });
+	} else if (p[0] == QLatin1String("cleanrec")) { // cleanrec:폴더 → 채팅을 오버레이 1에 올리고 마스터+클린, 이어서 클린만 녹화 (D-118 시험)
+		const QString dir = p.mid(1).join(QLatin1Char(':'));
+		auto before = std::make_shared<core::Outputs::RecordSettings>(studio_->outputs().recordSettings());
+		const auto record = [this, dir](const char *feed) {
+			core::Outputs::RecordSettings rs = studio_->outputs().recordSettings();
+			rs.folder = dir.toStdString();
+			rs.feed = feed;
+			rs.splitMinutes = 0;
+			rs.wav = false;
+			blog(LOG_INFO, "[test] cleanrec 설정 %s: %d", feed, studio_->outputs().setRecordSettings(rs));
+			std::string error;
+			blog(LOG_INFO, "[test] cleanrec 시작 %s: %d %s", feed, studio_->outputs().startRecording(error), error.c_str());
+		};
+		QTimer::singleShot(1500, this, [this]() {
+			for (const auto &in : studio_->inputs())
+				if (in->number() == 2)
+					studio_->overlays().show(0, in.get(), false);
+		});
+		QTimer::singleShot(3000, this, [record]() { record("both"); });
+		QTimer::singleShot(9000, this, [this]() {
+			blog(LOG_INFO, "[test] cleanrec 파일: %s / %s", studio_->outputs().recordingPath().c_str(),
+			     studio_->outputs().cleanRecordingPath().c_str());
+			studio_->outputs().stopRecording();
+		});
+		QTimer::singleShot(13000, this, [record]() { record("clean"); });
+		QTimer::singleShot(18000, this, [this]() {
+			blog(LOG_INFO, "[test] cleanrec 클린만 파일: %s", studio_->outputs().recordingPath().c_str());
+			studio_->outputs().stopRecording();
+		});
+		QTimer::singleShot(22000, this, [this, before]() {
+			blog(LOG_INFO, "[test] cleanrec 끝: 녹화 중 %d", studio_->outputs().isRecording());
+			studio_->outputs().setRecordSettings(*before);
+			QApplication::exit(0);
+		});
 	} else if (p[0] == QLatin1String("clip")) { // clip:폴더 → 쇼츠 클립 버퍼 켜고 8초 뒤 저장 (D-117 시험). 파일은 폴더로 옮긴다
 		const QString dir = p.mid(1).join(QLatin1Char(':'));
 		QTimer::singleShot(500, this, [this]() {
@@ -3788,7 +3873,7 @@ void MainWindow::toggleExternal()
 void MainWindow::startExternal()
 {
 	const core::ExternalOutputs::Settings &s = studio_->external().settings();
-	if (!s.fullscreenEnabled && !s.deckLinkEnabled && !s.ndiEnabled) {
+	if (!s.fullscreenEnabled && !s.deckLinkEnabled && !s.deckLink2.enabled && !s.ndiEnabled) {
 		QMessageBox::information(this, QStringLiteral("External"),
 					 QStringLiteral("No external outputs are enabled. Select them in the External Output settings."));
 		editExternalSettings();
@@ -3796,7 +3881,7 @@ void MainWindow::startExternal()
 	}
 	if (s.fullscreenEnabled && !externalProjector_)
 		externalProjector_ = openProjector(externalKind(), externalScreen(), externalInput());
-	if (s.deckLinkEnabled && !studio_->external().deckLinkActive()) {
+	if ((s.deckLinkEnabled || s.deckLink2.enabled) && !studio_->external().deckLinkActive()) {
 		std::string error;
 		if (!studio_->external().startDeckLink(error))
 			QMessageBox::warning(this, QStringLiteral("External"),
@@ -3873,9 +3958,19 @@ void MainWindow::fillExternalMenu(QMenu *menu)
 	fs->setCheckable(true);
 	fs->setChecked(externalProjector_ != nullptr);
 
-	const bool deckLinkReady = core::ExternalOutputs::deckLinkAvailable() && !s.deviceHash.empty();
+	const bool deckLinkReady = core::ExternalOutputs::deckLinkAvailable() && (!s.deviceHash.empty() || !s.deckLink2.deviceHash.empty());
+	// 무엇을 내보내는지 함께 (D-118): "DeckLink - 장치 (Master) + 장치 (Clean)"
+	const auto fromText = [](const core::ExternalOutputs::From &f) {
+		return f.clean ? QStringLiteral("Clean") : f.onInput ? QStringLiteral("Input") : QStringLiteral("Master");
+	};
+	QString dlText;
+	if (s.deckLinkEnabled || !s.deckLink2.enabled)
+		dlText = QStringLiteral("%1 (%2)").arg(QString::fromStdString(s.deviceName), fromText(s.deckLinkFrom));
+	if (s.deckLink2.enabled)
+		dlText += (dlText.isEmpty() ? QString() : QStringLiteral(" + ")) +
+			  QStringLiteral("%1 (%2)").arg(QString::fromStdString(s.deckLink2.deviceName), fromText(s.deckLink2.from));
 	QAction *dl = menu->addAction(
-		deckLinkReady ? QStringLiteral("DeckLink - %1").arg(QString::fromStdString(s.deviceName))
+		deckLinkReady ? QStringLiteral("DeckLink - %1").arg(dlText)
 			      : QStringLiteral("DeckLink (setup required)"),
 		this, [this]() {
 			core::ExternalOutputs &e = studio_->external();
@@ -3931,8 +4026,10 @@ void MainWindow::refreshExternal()
 		parts << (externalProjector_->targetScreen()
 				  ? QStringLiteral("Fullscreen %1").arg(ProjectorWindow::screenLabel(externalProjector_->targetScreen()))
 				  : QStringLiteral("Window"));
-	if (ext.deckLinkActive())
+	if (ext.deckLinkActive(0))
 		parts << QStringLiteral("DeckLink %1").arg(QString::fromStdString(ext.settings().deviceName));
+	if (ext.deckLinkActive(1))
+		parts << QStringLiteral("DeckLink %1").arg(QString::fromStdString(ext.settings().deckLink2.deviceName));
 	if (ext.ndiActive())
 		parts << QStringLiteral("NDI %1").arg(QString::fromStdString(ext.settings().ndiName));
 	if (parts.isEmpty()) {

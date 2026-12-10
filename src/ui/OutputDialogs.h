@@ -8,6 +8,7 @@
 
 #include <QDialog>
 #include <QSet>
+#include <array>
 
 #include <functional>
 #include <string>
@@ -51,6 +52,7 @@ private:
 	QCheckBox *wav_ = nullptr;
 	QButtonGroup *format_ = nullptr;
 	QLineEdit *name_ = nullptr;
+	QComboBox *feed_ = nullptr; // 마스터 · 클린 · 둘 다 (D-118)
 	QComboBox *codec_ = nullptr;
 	QComboBox *quality_ = nullptr;
 	QSpinBox *bitrate_ = nullptr;
@@ -68,20 +70,24 @@ public:
 	void accept() override;
 
 private:
-	void fillModes();
+	void fillModes(int slot);
 
 	core::ExternalOutputs &external_;
 	std::vector<core::ExternalOutputs::DeckLinkDevice> devices_;
 	QCheckBox *fullscreen_ = nullptr;
 	QComboBox *source_ = nullptr;
-	QComboBox *deckLinkSource_ = nullptr;
 	QComboBox *ndiSource_ = nullptr;
 	MultiViewEdit *multiView_ = nullptr;
 	QComboBox *screen_ = nullptr;
-	QCheckBox *deckLink_ = nullptr;
-	QComboBox *device_ = nullptr;
-	QComboBox *mode_ = nullptr;
-	QComboBox *keyer_ = nullptr;
+	// DeckLink 1, 2 (D-118)
+	struct DeckLinkUi {
+		QCheckBox *enabled = nullptr;
+		QComboBox *source = nullptr;
+		QComboBox *device = nullptr;
+		QComboBox *mode = nullptr;
+		QComboBox *keyer = nullptr;
+	};
+	std::array<DeckLinkUi, 2> dl_;
 	QCheckBox *ndi_ = nullptr;
 	QLineEdit *ndiName_ = nullptr;
 };
