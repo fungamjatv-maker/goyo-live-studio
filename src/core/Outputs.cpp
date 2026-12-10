@@ -12,6 +12,7 @@
 #include <graphics/vec2.h>
 #include <util/platform.h>
 #include <QTimer>
+#include <QUrl>
 
 #include <algorithm>
 #include <cmath>
@@ -1194,6 +1195,24 @@ bool Outputs::startChannel(const std::string &id, std::string &error)
 		setChannelState(id, State::Error, error);
 		return false;
 	}
+	// 같은 스트림 키로 이미 나가는 목적지가 있으면 막는다 (한 키 = 화면 하나. 둘이 서로 끊는다) (D-115)
+	if (!key.empty())
+		for (const Channel &o : channels_) {
+			if (o.id == id)
+				continue;
+			const Live *ol = liveOf(o.id);
+			if (!ol || ol->status.state == State::Idle || ol->status.state == State::Error)
+				continue;
+			std::string okey, e;
+			const QUrl ou(QString::fromStdString(o.server)), su(QString::fromStdString(server));
+			if (ou.host() == su.host() && ou.port() == su.port() &&
+			    secret::exists(secretKey(o.id)) && secret::load(secretKey(o.id), okey, e) && okey == key) {
+				error = c->name + ": destination " + std::to_string(o.slot + 1) + " (" + o.name +
+					") is already streaming with the same stream key. One key can carry only one picture: use a separate key for Shorts.";
+				setChannelState(id, State::Error, error);
+				return false;
+			}
+		}
 	const StreamSettings quality = effectiveQuality(*c);
 	EncoderSet *enc = ensureStreamEncoders(quality, error);
 	if (!enc) {
@@ -1313,13 +1332,13 @@ void Outputs::stopChannel(const std::string &id)
 		obs_output_stop(live->output);
 }
 
-bool Outputs::startStreaming(std::string &error)
+bool Outputs::startStreaming(std::string &error, Group group)
 {
 	bool any = false;
 	bool attempted = false;
 	std::string errors;
 	for (const Channel &c : std::vector<Channel>(channels_)) {
-		if (!c.enabled)
+		if (!c.enabled || !inGroup(c, group))
 			continue;
 		attempted = true;
 		std::string e;
@@ -1329,22 +1348,30 @@ bool Outputs::startStreaming(std::string &error)
 			errors += (errors.empty() ? "" : "\n") + e;
 	}
 	if (!attempted)
-		errors = "No streaming destination is enabled";
+		errors = group == Group::Vertical    ? "No 9:16 (Shorts) destination is enabled"
+			 : group == Group::Landscape ? "No 16:9 (landscape) destination is enabled"
+						     : "No streaming destination is enabled";
 	error = errors;
 	return any;
 }
 
-void Outputs::stopStreaming()
+void Outputs::stopStreaming(Group group)
 {
-	for (const Channel &c : channels_)
-		stopChannel(c.id);
+	for (const Channel &c : std::vector<Channel>(channels_))
+		if (inGroup(c, group))
+			stopChannel(c.id);
 }
 
-bool Outputs::isStreaming() const
+bool Outputs::isStreaming(Group group) const
 {
-	return std::any_of(lives_.begin(), lives_.end(), [](const std::unique_ptr<Live> &l) {
-		return l->status.state != State::Idle && l->status.state != State::Error;
-	});
+	for (const Channel &c : channels_) {
+		if (!inGroup(c, group))
+			continue;
+		const auto it = std::find_if(lives_.begin(), lives_.end(), [&](const std::unique_ptr<Live> &l) { return l->id == c.id; });
+		if (it != lives_.end() && (*it)->status.state != State::Idle && (*it)->status.state != State::Error)
+			return true;
+	}
+	return false;
 }
 
 bool Outputs::setStreamSettings(const StreamSettings &settings)

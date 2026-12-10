@@ -684,6 +684,21 @@ bool StreamDialog::commit(bool quiet)
 		if (id.empty())
 			return fail(QStringLiteral("This destination is not available."));
 	}
+	// 다른 번호와 같은 키면 알린다 (한 키 = 화면 하나. 쇼츠는 따로 받은 세로 키) (D-115)
+	if (!key.empty())
+		for (const Outputs::Channel &o : outputs_.channels()) {
+			std::string other;
+			if (o.id != id && outputs_.streamKey(o.id, other) && other == key) {
+				QMessageBox::warning(this, windowTitle(),
+						     QStringLiteral("Destination %1 uses the same stream key as destination %2 (%3).\n\n"
+								    "One stream key can carry only one picture, so both cannot stream at once.\n"
+								    "For Shorts, use the separate vertical key from YouTube Studio.")
+							     .arg(slot_ + 1)
+							     .arg(o.slot + 1)
+							     .arg(QString::fromStdString(o.name)));
+				break;
+			}
+		}
 	std::string error;
 	if (!key.empty() && !outputs_.setStreamKey(id, key, error))
 		return fail(QStringLiteral("Unable to save the stream key in the keychain.\n%1").arg(QString::fromStdString(error)));

@@ -185,11 +185,18 @@ public:
 
 	// ---- 송출 ----
 	// 사용(enabled) 채널을 모두 시작. 하나라도 시작하면 true. 실패 내용은 error에 모음
-	bool startStreaming(std::string &error);
-	void stopStreaming();
+	// 화면 묶음 (D-115): Stream 단추 = 가로(16:9), 9:16 단추 = 세로(쇼츠), 따로 시작 · 정지
+	enum class Group { All, Landscape, Vertical };
+	static bool inGroup(const Channel &c, Group g)
+	{
+		return g == Group::All || (g == Group::Vertical) == (c.canvas == "vertical");
+	}
+	bool startStreaming(std::string &error, Group group = Group::All);
+	void stopStreaming(Group group = Group::All);
+	bool isStreaming(Group group) const;
 	bool startChannel(const std::string &id, std::string &error);
 	void stopChannel(const std::string &id);
-	bool isStreaming() const; // 한 채널이라도 Starting/Live/Reconnecting/Stopping
+	bool isStreaming() const { return isStreaming(Group::All); } // 한 채널이라도 Starting/Live/Reconnecting/Stopping
 	const StreamSettings &streamSettings() const { return streamSettings_; }
 	// 1번 품질. 이 품질을 쓰는 목적지가 송출 중이면 false
 	bool setStreamSettings(const StreamSettings &settings);

@@ -393,9 +393,10 @@ VerticalWindow::VerticalWindow(core::Studio &studio, QWidget *parent) : QWidget(
 	destList_->setSpacing(6);
 	dl->addLayout(destList_);
 	rl->addWidget(destCard);
-	rl->addWidget(hint(QStringLiteral("Landscape and Shorts at the same time: keep your YouTube destination on 16:9, and add a SECOND "
-					  "destination for Shorts with its own stream key (YouTube Studio: Dual stream vertical key, or a separate "
-					  "live stream key for a Shorts-only broadcast). One stream key can carry only one picture."),
+	rl->addWidget(hint(QStringLiteral("The Stream button starts only the 16:9 destinations, and the 9:16 button only the Shorts "
+					  "destinations, so each can go live on its own (Stream ▾ › Start Landscape + Shorts for both). "
+					  "Keep your YouTube destination on 16:9 and add a SECOND destination for Shorts with its own stream key "
+					  "(YouTube Studio vertical / encoder key, or a separate live stream). One stream key can carry only one picture."),
 			   panel));
 	auto *actions = new QHBoxLayout();
 	auto *addShorts = new QPushButton(QStringLiteral("+  Add YouTube Shorts Destination"), panel);

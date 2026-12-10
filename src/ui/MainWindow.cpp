@@ -522,19 +522,20 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 			showVerticalWindow();
 			return;
 		}
+		using Group = core::Outputs::Group;
 		if (any) {
-			for (const std::string &id : ids)
-				out.stopChannel(id);
+			if (!prefs::flag(prefs::kConfirmStream) ||
+			    askConfirm(this, QStringLiteral("9:16 Shorts"), QStringLiteral("Stop the Shorts (9:16) streams?\nThe 16:9 streams keep running."),
+				       QStringLiteral("Stop Shorts")))
+				out.stopStreaming(Group::Vertical);
 		} else {
 			studio_->vertical().setEnabled(true);
-			QStringList errors;
-			for (const std::string &id : ids) {
-				std::string error;
-				if (!out.startChannel(id, error))
-					errors << QString::fromStdString(error);
-			}
-			if (!errors.isEmpty())
-				QMessageBox::warning(this, QStringLiteral("Vertical"), errors.join(QLatin1Char('\n')));
+			std::string error;
+			const bool started = out.startStreaming(error, Group::Vertical);
+			if (!error.empty())
+				QMessageBox::warning(this, QStringLiteral("9:16 Shorts"),
+						     started ? QStringLiteral("Some destinations could not be started.\n\n%1").arg(QString::fromStdString(error))
+							     : QString::fromStdString(error));
 		}
 		refreshOutputs();
 		refreshVertical();
@@ -1943,6 +1944,68 @@ void MainWindow::showForTest(const QString &what)
 		QTimer::singleShot(0, this, [this, in = studio_->inputByNumber(number(1))]() { editTitle(in); });
 	} else if (p[0] == QLatin1String("title")) {
 		QTimer::singleShot(0, this, [this]() { addInput(int(core::Input::Kind::Template)); });
+	} else if (p[0] == QLatin1String("sepstream")) { // sepstream:폴더 → Stream(16:9)과 9:16 단추가 따로 송출하는지 (D-115 시험)
+		const QString dir = p.mid(1).join(QLatin1Char(':'));
+		using Group = core::Outputs::Group;
+		auto keys = std::make_shared<std::vector<std::string>>();
+		const auto report = [this](const char *step) {
+			for (const auto &c : studio_->outputs().channels())
+				blog(LOG_INFO, "[test] sep %s: %s (%s) %s", step, c.name.c_str(), c.canvas.c_str(),
+				     core::Outputs::stateText(studio_->outputs().status(c.id).state));
+		};
+		const auto bar = [this, dir](const QString &name) {
+			blog(LOG_INFO, "[test] sep %s %s", qUtf8Printable(name),
+			     toolbar_->grab().save(dir + QLatin1Char('/') + name) ? "저장" : "실패");
+		};
+		QTimer::singleShot(500, this, [this, keys]() {
+			core::Outputs &out = studio_->outputs();
+			for (const auto &c : out.channels()) {
+				std::string e;
+				if (c.server.find("127.0.0.1") != std::string::npos && !out.hasStreamKey(c.id) && out.setStreamKey(c.id, "test", e))
+					keys->push_back(c.id);
+			}
+			toggleStreaming(); // Stream 단추
+		});
+		QTimer::singleShot(6000, this, [report, bar]() {
+			report("1 Stream 단추");
+			bar(QStringLiteral("sep-1-stream.png"));
+		});
+		QTimer::singleShot(6500, this, [this]() { emit toolbar_->verticalClicked(); }); // 9:16 단추
+		QTimer::singleShot(12000, this, [report, bar]() {
+			report("2 9:16 단추");
+			bar(QStringLiteral("sep-2-both.png"));
+		});
+		QTimer::singleShot(12500, this, [this]() { studio_->outputs().stopStreaming(Group::Landscape); });
+		QTimer::singleShot(15000, this, [report, bar]() {
+			report("3 가로만 정지");
+			bar(QStringLiteral("sep-3-shorts-only.png"));
+		});
+		QTimer::singleShot(15500, this, [this]() { studio_->outputs().stopStreaming(); });
+		// 같은 서버 · 같은 키 막기: 쇼츠 목적지를 가로와 같은 서버로 바꾸고 둘 다 시작
+		QTimer::singleShot(18000, this, [this, report]() {
+			core::Outputs &out = studio_->outputs();
+			const core::Outputs::Channel *v = out.channelAt(1);
+			const core::Outputs::Channel *m = out.channelAt(0);
+			if (!v || !m)
+				return;
+			core::Outputs::Channel c = *v;
+			c.server = m->server;
+			out.updateChannel(c);
+			std::string e1, e2;
+			out.startChannel(m->id, e1);
+			const bool ok = out.startChannel(c.id, e2);
+			blog(LOG_INFO, "[test] sep 4 같은 키: %s / %s", ok ? "시작됨(잘못)" : "막힘(정상)", e2.c_str());
+			report("4 같은 키");
+		});
+		QTimer::singleShot(20000, this, [this, keys]() {
+			studio_->outputs().stopStreaming();
+			for (const std::string &id : *keys) {
+				std::string e;
+				studio_->outputs().setStreamKey(id, "", e);
+			}
+			blog(LOG_INFO, "[test] sep 끝");
+		});
+		QTimer::singleShot(23000, this, []() { QApplication::exit(0); });
 	} else if (p[0] == QLatin1String("vtour")) { // vtour:폴더 → 세로 화면의 여러 모습을 차례로 저장 (D-113 시험)
 		const QString dir = p.mid(1).join(QLatin1Char(':'));
 		// 창을 직접 그림으로 (화면 캡처가 아니어서 다른 창에 가려도 된다). 세로 창은 미리보기까지
@@ -3019,19 +3082,25 @@ void MainWindow::startIsoForTest(int seconds)
 
 void MainWindow::toggleStreaming()
 {
+	// Stream 단추 = 16:9 가로 목적지만 (D-115). 쇼츠(9:16)는 9:16 단추가 따로 켜고 끈다
 	core::Outputs &out = studio_->outputs();
-	if (out.isStreaming()) {
+	using Group = core::Outputs::Group;
+	if (out.isStreaming(Group::Landscape)) {
 		if (!prefs::flag(prefs::kConfirmStream) ||
-		    askConfirm(this, QStringLiteral("Stream"), QStringLiteral("Stop all streams?"), QStringLiteral("Stop Streaming")))
-			out.stopStreaming();
+		    askConfirm(this, QStringLiteral("Stream"), QStringLiteral("Stop the 16:9 streams?\nShorts (9:16) keep running; stop them with the 9:16 button."),
+			       QStringLiteral("Stop Streaming")))
+			out.stopStreaming(Group::Landscape);
 		return;
 	}
-	if (out.channels().empty()) {
+	bool anyLandscape = false;
+	for (const auto &c : out.channels())
+		anyLandscape = anyLandscape || core::Outputs::inGroup(c, Group::Landscape);
+	if (!anyLandscape) {
 		openStreamDialog(QStringLiteral("new"));
 		return;
 	}
 	std::string error;
-	const bool started = out.startStreaming(error);
+	const bool started = out.startStreaming(error, Group::Landscape);
 	if (!error.empty())
 		QMessageBox::warning(this, QStringLiteral("Stream"),
 				     started ? QStringLiteral("Some destinations could not be started.\n\n%1").arg(QString::fromStdString(error))
@@ -3053,26 +3122,40 @@ void MainWindow::fillStreamMenu(QMenu *menu)
 
 	const bool recording = out.isRecording() || out.recordingState() == State::Stopping;
 	// vMix 방송 송출 ▾: 모두 시작 / 모두 정지 / 목적지별 시작·정지 / 상태 보기 (D-056)
-	QAction *startAll = menu->addAction(QStringLiteral("Start All Streams"), this, [this]() {
-		std::string error;
-		const bool started = studio_->outputs().startStreaming(error);
-		if (!error.empty())
-			QMessageBox::warning(this, QStringLiteral("Stream"),
-					     started ? QStringLiteral("Some destinations could not be started.\n\n%1")
-							       .arg(QString::fromStdString(error))
-						     : QString::fromStdString(error));
-	});
-	startAll->setEnabled(!out.channels().empty());
-	QAction *stopAll = menu->addAction(QStringLiteral("Stop All Streams"), this, [this]() { studio_->outputs().stopStreaming(); });
+	// D-115: 가로 · 쇼츠 · 둘 다
+	using Group = core::Outputs::Group;
+	bool hasL = false, hasV = false;
+	for (const auto &c : out.channels()) {
+		hasL = hasL || core::Outputs::inGroup(c, Group::Landscape);
+		hasV = hasV || core::Outputs::inGroup(c, Group::Vertical);
+	}
+	const auto starter = [this](Group g) {
+		return [this, g]() {
+			std::string error;
+			const bool started = studio_->outputs().startStreaming(error, g);
+			if (g != Group::Landscape)
+				studio_->vertical().setEnabled(true);
+			if (!error.empty())
+				QMessageBox::warning(this, QStringLiteral("Stream"),
+						     started ? QStringLiteral("Some destinations could not be started.\n\n%1")
+								       .arg(QString::fromStdString(error))
+							     : QString::fromStdString(error));
+		};
+	};
+	menu->addAction(QStringLiteral("Start Landscape (16:9)"), this, starter(Group::Landscape))->setEnabled(hasL);
+	menu->addAction(QStringLiteral("Start Shorts (9:16)"), this, starter(Group::Vertical))->setEnabled(hasV);
+	menu->addAction(QStringLiteral("Start Landscape + Shorts Together"), this, starter(Group::All))->setEnabled(hasL && hasV);
+	QAction *stopAll = menu->addAction(QStringLiteral("Stop All Streams (16:9 + 9:16)"), this, [this]() { studio_->outputs().stopStreaming(); });
 	stopAll->setEnabled(out.isStreaming());
 	menu->addSeparator();
 	for (const core::Outputs::Channel &c : out.channels()) {
 		const int number = c.slot + 1;
 		const core::Outputs::ChannelStatus st = out.status(c.id);
 		const bool busy = st.state != State::Idle && st.state != State::Error;
-		QAction *a = menu->addAction(QStringLiteral("%1  %2 — %3  →  %4")
+		QAction *a = menu->addAction(QStringLiteral("%1  %2%3 — %4  →  %5")
 						     .arg(number)
 						     .arg(QString::fromStdString(c.name),
+							  c.canvas == "vertical" ? QStringLiteral("  [9:16]") : QString(),
 							  QString::fromUtf8(core::Outputs::stateText(st.state)),
 							  busy ? QStringLiteral("Stop") : QStringLiteral("Start")));
 		a->setCheckable(true);
@@ -3259,11 +3342,16 @@ void MainWindow::refreshOutputs()
 		lastIsoState_ = int(is);
 	}
 
-	// ---- 방송 송출 버튼: 송출 중 채널 수, 재접속 중이면 주황 ----
-	int live = 0, busy = 0, reconnecting = 0, weak = 0, lowKbps = 0;
-	int64_t since = 0;
+	// ---- 방송 송출 버튼: 16:9 목적지만 센다 (D-115, 쇼츠는 9:16 단추). 재접속 중이면 주황 ----
+	int live = 0, busy = 0, reconnecting = 0, weak = 0, lowKbps = 0, landscapeCount = 0;
+	int64_t since = 0, anySince = 0;
 	for (const core::Outputs::Channel &c : out.channels()) {
 		const core::Outputs::ChannelStatus st = out.status(c.id);
+		if (st.state == State::Live && (!anySince || (st.startedNs && st.startedNs < anySince)))
+			anySince = st.startedNs;
+		if (c.canvas == "vertical")
+			continue;
+		++landscapeCount;
 		if (st.state == State::Live) {
 			++live;
 			if (st.weak)
@@ -3279,11 +3367,11 @@ void MainWindow::refreshOutputs()
 			++busy;
 	}
 	// 전환 패널 아래 ON AIR 송출 시간 (D-053). 재접속 중에도 송출은 이어지는 중으로 본다
-	transitions_->setOnAir(live > 0, since);
+	transitions_->setOnAir(out.isStreaming() && anySince, anySince);
 	if (busy == 0) {
 		toolbar_->setStreamState(QStringLiteral("Stream"), QString(),
-					 out.channels().empty() ? QStringLiteral("Click to add a streaming destination")
-								: QStringLiteral("Click to start all enabled streams"));
+					 !landscapeCount ? QStringLiteral("Click to add a 16:9 streaming destination")
+							 : QStringLiteral("Click to start the 16:9 (landscape) destinations.\nShorts (9:16) start with the 9:16 button."));
 	} else if (reconnecting > 0) {
 		toolbar_->setStreamState(QStringLiteral("Reconnecting (%1/%2)").arg(live).arg(busy), QStringLiteral("warn"),
 					 QStringLiteral("Reconnecting dropped destinations"));
@@ -3292,10 +3380,10 @@ void MainWindow::refreshOutputs()
 		toolbar_->setStreamState(lowKbps ? QStringLiteral("Weak Signal  %1  %2 Mbps").arg(clockText(since)).arg(lowKbps / 1000.0, 0, 'f', 1)
 						 : QStringLiteral("Weak Signal  %1  (%2)").arg(clockText(since)).arg(live),
 					 QStringLiteral("weak"),
-					 QStringLiteral("Streaming, but the connection is slow: frames are being dropped.\nLower the bitrate or check the network.\nClick to stop all streams"));
+					 QStringLiteral("Streaming, but the connection is slow: frames are being dropped.\nLower the bitrate or check the network.\nClick to stop the 16:9 streams"));
 	} else if (live > 0) {
 		toolbar_->setStreamState(QStringLiteral("Streaming  %1  (%2)").arg(clockText(since)).arg(live),
-					 QStringLiteral("live"), QStringLiteral("Click to stop all streams"));
+					 QStringLiteral("live"), QStringLiteral("Click to stop the 16:9 streams (Shorts keep running)"));
 	} else {
 		toolbar_->setStreamState(QStringLiteral("Connecting"), QStringLiteral("warn"), QString());
 	}
@@ -3303,7 +3391,7 @@ void MainWindow::refreshOutputs()
 	QStringList states, tips;
 	for (int i = 0; i < core::Outputs::kMaxChannels; ++i) {
 		const core::Outputs::Channel *c = out.channelAt(i);
-		if (!c) {
+		if (!c || c->canvas == "vertical") { // 쇼츠 목적지는 9:16 단추 쪽
 			states << QString();
 			tips << QString();
 			continue;
