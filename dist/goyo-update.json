@@ -1,0 +1,17 @@
+{
+    "app":  "GOYO LIVE STUDIO",
+    "version":  "0.8.13",
+    "date":  "2026-12-10",
+    "engine":  "33.0.1",
+    "minimum_os":  {
+                       "windows":  "10.0"
+                   },
+    "notes":  "쇼츠 분리: 세로 화면 창에 \u0027+ Add YouTube Shorts Destination\u0027 (가로 목적지는 16:9 그대로, 쇼츠는 세로 키로 따로)\n가로 목적지를 9:16으로 바꾸면 경고 (이 키의 방송 전체가 세로가 됨)\n하단 9:16 단추에 톱니: 단추는 세로 목적지만 송출 시작·정지, 톱니는 세로 화면 설정\n예전 프로젝트의 세로 꾸밈 값을 기본값으로 채움",
+    "assets":  {
+                   "windows-x64":  {
+                                       "url":  "GOYO-Live-Studio-Setup-0.8.13.exe",
+                                       "sha256":  "25e5377a25c28f5188ec364c6ea3d3753b66b6609607ad2ee338dc162dc2a17f",
+                                       "size":  168571553
+                                   }
+               }
+}
