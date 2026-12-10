@@ -536,16 +536,20 @@ void StreamDialog::loadSlot(int slot)
 							  : QStringLiteral("custom"));
 		platform_->setCurrentIndex(idx);
 		server_->setText(QString::fromStdString(c->server));
-		const bool hasKey = outputs_.hasStreamKey(c->id);
-		key_->setPlaceholderText(hasKey ? QStringLiteral("Saved in the keychain. Enter only to change") : QStringLiteral("Key from the streaming platform"));
+		std::string saved;
+		outputs_.streamKey(c->id, saved);
+		savedKey_ = QString::fromStdString(saved);
+		key_->setPlaceholderText(QStringLiteral("Key from the streaming platform"));
 	} else {
 		// 빈 목적지 = 없음 (vMix 2~5번 기본값 "None"). 1번은 바로 쓰도록 사용자 지정 RTMP
 		platform_->setCurrentIndex(platform_->findData(slot == 0 ? QStringLiteral("custom") : QStringLiteral("none")));
 		server_->clear();
 		key_->setPlaceholderText(QStringLiteral("Key from the streaming platform"));
+		savedKey_.clear();
 		platformChanged();
 	}
-	key_->clear();
+	// 저장된 키는 vMix처럼 ●●●로 채워 둔다 (돋보기로 보기). 고치지 않으면 다시 저장하지 않는다
+	key_->setText(c ? savedKey_ : QString());
 	key_->setEchoMode(QLineEdit::Password);
 	loading_ = false;
 	dirty_ = false;
@@ -644,7 +648,9 @@ bool StreamDialog::commit(bool quiet)
 		if (!host.isEmpty())
 			c.name = host.toStdString();
 	}
-	const std::string key = key_->text().trimmed().toStdString();
+	std::string key = key_->text().trimmed().toStdString();
+	if (existing && QString::fromStdString(key) == savedKey_)
+		key.clear(); // 그대로 = 바꾸지 않음
 	const QString server = QString::fromStdString(c.server);
 	const bool srt = server.startsWith(QLatin1String("srt://")) || server.startsWith(QLatin1String("rist://"));
 

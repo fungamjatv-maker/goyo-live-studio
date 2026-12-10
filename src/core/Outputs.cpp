@@ -953,6 +953,13 @@ bool Outputs::hasStreamKey(const std::string &id) const
 	return secret::exists(secretKey(id));
 }
 
+bool Outputs::streamKey(const std::string &id, std::string &key) const
+{
+	std::string error;
+	key.clear();
+	return secret::exists(secretKey(id)) && secret::load(secretKey(id), key, error);
+}
+
 bool Outputs::setStreamKey(const std::string &id, const std::string &key, std::string &error)
 {
 	if (key.empty())

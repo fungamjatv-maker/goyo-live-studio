@@ -2908,6 +2908,13 @@ void MainWindow::startStreamingForTest(int seconds, bool showDialogs)
 						  out.inputList ? out.inputList() : std::vector<std::pair<int, std::string>>{}, this);
 		quality->setAttribute(Qt::WA_DeleteOnClose);
 		quality->show();
+		// GOYO_TEST_SHOTS 폴더가 있으면 송출 설정 창을 그림으로 저장 (키 칸 ●●● 확인)
+		const QString shots = qEnvironmentVariable("GOYO_TEST_SHOTS");
+		if (!shots.isEmpty())
+			QTimer::singleShot(3000, this, [this, shots]() {
+				if (streamDialog_)
+					streamDialog_->grab().save(shots + QStringLiteral("/stream-dialog.png"));
+			});
 	}
 	QTimer::singleShot(seconds * 1000, this, [this, testIds]() {
 		core::Outputs &o = studio_->outputs();

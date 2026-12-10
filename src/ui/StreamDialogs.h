@@ -77,6 +77,7 @@ private:
 	QComboBox *platform_ = nullptr;      // vMix "Destination" (첫 항목 = 없음)
 	QLineEdit *server_ = nullptr;
 	QLineEdit *key_ = nullptr;
+	QString savedKey_; // 지금 번호의 저장된 키 (보여 주기만, 평문 파일에는 안 씀)
 	QPushButton *advanced_ = nullptr;    // vMix "Advanced" (RTMP 인증)
 	QString username_;                   // 고급: 사용자 이름 (저장 전)
 	QString password_;                   // 고급: 새 비밀번호 (저장 전, 비어 있으면 그대로)

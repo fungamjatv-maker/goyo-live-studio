@@ -162,6 +162,8 @@ public:
 	void removeChannel(const std::string &id);
 	void setChannels(const std::vector<Channel> &channels); // 프로젝트 열기 (송출 중이 아닐 때만)
 	bool hasStreamKey(const std::string &id) const;
+	// 키체인에 저장된 키 (송출 설정 창이 vMix처럼 ●●●로 채워 보여 준다)
+	bool streamKey(const std::string &id, std::string &key) const;
 	bool setStreamKey(const std::string &id, const std::string &key, std::string &error);
 	// RTMP 인증 비밀번호 (vMix Advanced). 키체인에만 저장. 빈 값이면 지운다
 	bool hasStreamPassword(const std::string &id) const;
