@@ -2,6 +2,7 @@
 #include "core/Input.h"
 
 #include "core/BrowserPlayer.h"
+#include "core/ChatOverlay.h"
 #include "core/Devices.h"
 #include "core/InputAudio.h"
 #include "core/LiveInput.h"
@@ -505,7 +506,10 @@ obs_data_t *Input::toEngine(Kind kind, obs_data_t *user)
 	const std::string url = obs_data_get_string(user, "url");
 	std::string id;
 	int start = 0;
-	if (!obs_data_get_bool(user, "is_local_file") && browser_player::parseYouTube(url, id, start)) {
+	if (!obs_data_get_bool(user, "is_local_file") && chat_overlay::parse(url, id)) { // 채팅 오버레이 (D-106)
+		obs_data_set_string(engine, kUserUrlKey, url.c_str());
+		obs_data_set_string(engine, "url", chat_overlay::pageUrl(url).c_str());
+	} else if (!obs_data_get_bool(user, "is_local_file") && browser_player::parseYouTube(url, id, start)) {
 		obs_data_set_string(engine, kUserUrlKey, url.c_str());
 		obs_data_set_string(engine, "url", browser_player::playerUrl(id, start).c_str());
 	} else {
@@ -1226,6 +1230,29 @@ void Input::sendKey(const std::string &text, bool up, const InteractMods &mods, 
 	e.native_scancode = nativeScanCode;
 	e.native_vkey = nativeVirtualKey;
 	obs_source_send_key_click(content_, &e, up);
+}
+
+std::string Input::userUrl() const
+{
+	if (kind_ != Kind::Browser)
+		return {};
+	OBSDataAutoRelease engine = obs_source_get_settings(content_);
+	const char *original = obs_data_get_string(engine, kUserUrlKey);
+	return original && *original ? original : obs_data_get_string(engine, "url");
+}
+
+void Input::sendPageEvent(const char *name, const std::string &json)
+{
+	if (kind_ != Kind::Browser)
+		return;
+	proc_handler_t *ph = obs_source_get_proc_handler(content_);
+	if (!ph)
+		return;
+	calldata_t cd = {};
+	calldata_set_string(&cd, "eventName", name);
+	calldata_set_string(&cd, "jsonString", json.c_str());
+	proc_handler_call(ph, "javascript_event", &cd);
+	calldata_free(&cd);
 }
 
 void Input::syncPlayerActive()

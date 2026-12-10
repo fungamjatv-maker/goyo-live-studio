@@ -2,7 +2,9 @@
 #include "ui/TitleDesigner.h"
 #include "ui/AddInputDialog.h"
 
+#include "core/ChatOverlay.h"
 #include "core/Devices.h"
+#include "core/SecretStore.h"
 #include "core/NdiInput.h"
 #include "core/NdiOutput.h"
 #include "core/TitleDesign.h"
@@ -199,6 +201,7 @@ AddInputDialog::AddInputDialog(int nextNumber, QWidget *parent) : QDialog(parent
 	addAudioInputPage();
 	addTitlePage();
 	addBrowserPage();
+	addChatPage();
 
 	// ---- 아래 줄 (vMix): 번호 | 확인 · 취소 ----
 	auto *bar = new QWidget(this);
@@ -1209,6 +1212,90 @@ void AddInputDialog::addBrowserPage()
 		r.name = u.host();
 		return {};
 	});
+}
+
+// 유튜브 채팅 오버레이 (D-106): 웹 브라우저 입력 + 앱이 만든 오버레이 페이지. 채팅은 앱이 YouTube Data API로 받는다
+void AddInputDialog::addChatPage()
+{
+	auto *page = new QWidget(pages_);
+	auto *l = pageLayout(page);
+	auto *form = formLayout();
+	auto *video = new QLineEdit(page);
+	video->setPlaceholderText(QStringLiteral("https://www.youtube.com/live/…  (empty = preview with sample messages)"));
+	form->addRow(QStringLiteral("Live URL"), video);
+	auto *style = new QComboBox(page);
+	style->addItem(QStringLiteral("Bubble"), QStringLiteral("bubble"));
+	style->addItem(QStringLiteral("Plain text"), QStringLiteral("plain"));
+	style->addItem(QStringLiteral("Card"), QStringLiteral("card"));
+	form->addRow(QStringLiteral("Style"), style);
+	auto spin = [page](int lo, int hi, int v, const QString &suffix) {
+		auto *s = new QSpinBox(page);
+		s->setRange(lo, hi);
+		s->setValue(v);
+		s->setSuffix(suffix);
+		s->setMaximumWidth(120);
+		return s;
+	};
+	auto *size = spin(12, 96, 28, QStringLiteral(" px"));
+	auto *max = spin(1, 30, 8, QString());
+	auto *hold = spin(0, 600, 0, QStringLiteral(" s"));
+	hold->setSpecialValueText(QStringLiteral("Always"));
+	form->addRow(QStringLiteral("Font Size"), size);
+	form->addRow(QStringLiteral("Max Messages"), max);
+	form->addRow(QStringLiteral("Show For"), hold);
+	auto *align = new QComboBox(page);
+	align->addItem(QStringLiteral("Left"), QStringLiteral("left"));
+	align->addItem(QStringLiteral("Right"), QStringLiteral("right"));
+	form->addRow(QStringLiteral("Align"), align);
+	auto *avatar = new QCheckBox(QStringLiteral("Show profile pictures"), page);
+	avatar->setChecked(true);
+	form->addRow(QString(), avatar);
+	// API 키는 자격 증명 관리자 · 키체인에만 저장 (CLAUDE.md: 비밀값 평문 저장 금지)
+	auto *key = new QLineEdit(page);
+	key->setEchoMode(QLineEdit::Password);
+	key->setPlaceholderText(core::secret::exists(core::chat_overlay::kApiKeySecret)
+					? QStringLiteral("Saved (type a new key to replace it)")
+					: QStringLiteral("YouTube Data API v3 key"));
+	form->addRow(QStringLiteral("API Key"), key);
+	l->addLayout(form);
+	auto *help = new QLabel(QStringLiteral(
+		"Chat is read with the YouTube Data API. Create a key once: Google Cloud Console › APIs & Services › "
+		"enable <b>YouTube Data API v3</b> › Credentials › Create credentials › API key. "
+		"The key is kept in the system credential store, not in the project file."), page);
+	help->setWordWrap(true);
+	help->setTextFormat(Qt::RichText);
+	l->addWidget(help);
+	l->addStretch(1);
+	addPage(QStringLiteral("chat"), QStringLiteral("YouTube Chat"), page,
+		[video, style, size, max, hold, align, avatar, key](Request &r) -> QString {
+			const std::string id = core::chat_overlay::videoIdFrom(video->text().toStdString());
+			if (!video->text().trimmed().isEmpty() && id.empty())
+				return QStringLiteral("Please enter the URL of the live stream (youtube.com/live/… or youtube.com/watch?v=…).");
+			if (!key->text().trimmed().isEmpty()) {
+				std::string error;
+				if (!core::secret::store(core::chat_overlay::kApiKeySecret, key->text().trimmed().toStdString(), error))
+					return QStringLiteral("Could not save the API key: %1").arg(QString::fromStdString(error));
+				key->clear();
+			}
+			if (!id.empty() && !core::secret::exists(core::chat_overlay::kApiKeySecret))
+				return QStringLiteral("Please enter the YouTube Data API key.");
+			QUrlQuery q;
+			if (!id.empty())
+				q.addQueryItem(QStringLiteral("v"), QString::fromStdString(id));
+			q.addQueryItem(QStringLiteral("style"), style->currentData().toString());
+			q.addQueryItem(QStringLiteral("size"), QString::number(size->value()));
+			q.addQueryItem(QStringLiteral("max"), QString::number(max->value()));
+			q.addQueryItem(QStringLiteral("hold"), QString::number(hold->value()));
+			q.addQueryItem(QStringLiteral("align"), align->currentData().toString());
+			q.addQueryItem(QStringLiteral("avatar"), avatar->isChecked() ? QStringLiteral("1") : QStringLiteral("0"));
+			const QString url = QString::fromLatin1(core::chat_overlay::kScheme) + QLatin1Char('?') + q.toString(QUrl::FullyEncoded);
+			r.kind = Kind::Browser;
+			OBSDataAutoRelease s = core::Input::defaultSettings(r.kind);
+			obs_data_set_string(s, "url", url.toUtf8().constData());
+			r.settings = s.Get();
+			r.name = id.empty() ? QStringLiteral("Chat Preview") : QStringLiteral("YouTube Chat");
+			return {};
+		});
 }
 
 } // namespace goyo::ui

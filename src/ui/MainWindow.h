@@ -24,6 +24,7 @@ class QTimer;
 
 namespace goyo::core {
 class Updater;
+class ChatFeeds;
 class WebController;
 class Performance;
 class Input;
@@ -258,6 +259,7 @@ private:
 	std::unique_ptr<core::Performance> perf_; // studio_의 출력을 읽으므로 먼저 해제
 	QTimer *meterTimer_ = nullptr;
 	QTimer *outputsTimer_ = nullptr;
+	core::ChatFeeds *chatFeeds_ = nullptr; // 유튜브 채팅 오버레이에 채팅 넣기 (D-106)
 	QTimer *playlistTimer_ = nullptr; // 플레이리스트 진행 판단 (100 ms)
 	PlaylistWindow *playlistWindow_ = nullptr;
 	MacroWindow *macroWindow_ = nullptr;

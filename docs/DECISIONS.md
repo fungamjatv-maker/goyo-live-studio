@@ -1294,3 +1294,15 @@
 - 사용자 지시: 업데이트할 때 새로 설치하는 것처럼 보이지 않게.
 - 설치 파일을 /SILENT 대신 /VERYSILENT로 부른다. 관리자 확인(UAC)만 뜨고, 설치가 끝나면 goyo.iss의 [Run]이 앱을 다시 띄운다.
 - 업데이트를 부르는 쪽(설치된 앱) 코드이므로 0.8.6을 설치한 다음 업데이트부터 적용된다.
+
+## D-106 유튜브 채팅 오버레이 (2026-12-10)
+- 사용자 요청: PRISM Live처럼 채팅을 화면에 띄우기, 유튜브부터. PRISM의 코드 · 디자인은 가져오지 않고 우리 디자인으로 만든다.
+- 새 입력 종류를 만들지 않고 웹 브라우저 입력을 쓴다. 주소 goyo-chat://youtube?v=영상ID&style=…를
+  Input::toEngine이 앱이 쓴 로컬 페이지(설정 폴더/browser/chat-overlay.html)로 바꾼다 (유튜브 재생 페이지 D-052와 같은 방식).
+  저장 · 불러오기 · 레이어 · 오버레이 · 전환 등 기존 기능을 그대로 쓴다.
+- 채팅은 앱(ChatFeeds, UI 스레드 1초 타이머)이 YouTube Data API v3로 받는다: videos.list(liveStreamingDetails) → activeLiveChatId,
+  liveChatMessages.list를 유튜브가 알려 주는 pollingIntervalMillis 간격으로. 받은 메시지는 obs-browser의 javascript_event
+  (goyoChat 이벤트)로 그 입력의 페이지에만 넣는다. libobs · obs-browser는 고치지 않는다.
+- 인증은 OAuth 대신 API 키 (공개 방송 채팅 읽기만 필요, 사용자가 Google Cloud에서 키 하나만 만들면 됨).
+  키는 비밀값 저장소에만 두고 페이지 주소 · 프로젝트 · 로그에 넣지 않는다 (오류 로그에 주소가 든 errorString을 쓰지 않음).
+- 처음 연결 때는 지난 메시지 중 마지막 5개만 보인다. 방송이 끝나면(403/404) 1분 뒤 다시 찾는다.

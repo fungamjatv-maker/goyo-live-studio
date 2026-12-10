@@ -71,6 +71,7 @@ private:
 	void addAudioInputPage();
 	void addTitlePage();
 	void addBrowserPage();
+	void addChatPage(); // 유튜브 채팅 오버레이 (D-106)
 
 	QListWidget *list_ = nullptr;
 	QStackedWidget *pages_ = nullptr;

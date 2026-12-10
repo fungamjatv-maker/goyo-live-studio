@@ -42,6 +42,8 @@ add_library(goyo-core STATIC
   src/core/AudioPlugins.h
   src/core/Vst3Plugin.cpp
   src/core/BrowserPlayer.cpp
+  src/core/ChatOverlay.cpp
+  src/core/ChatOverlay.h
   src/core/BusAudio.cpp
   src/core/BusAudio.h
   src/core/BrowserPlayer.h

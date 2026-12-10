@@ -3,6 +3,7 @@
 
 #include "core/Studio.h"
 #include "ui/AudioMixerPanel.h"
+#include "core/ChatOverlay.h"
 #include "core/Devices.h"
 #include "core/LiveInput.h"
 #include "ui/CameraForm.h"
@@ -687,6 +688,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	});
 	meterTimer_->start();
 	// 송출·녹화 경과 시간 표시
+	chatFeeds_ = new core::ChatFeeds(this);
 	outputsTimer_ = new QTimer(this);
 	outputsTimer_->setInterval(1000);
 	connect(outputsTimer_, &QTimer::timeout, this, [this]() {
@@ -696,6 +698,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		// 유튜브 재생 페이지에 출력 상태 알리기 (페이지가 늦게 열린 경우 처음 상태 맞추기, D-052)
 		for (const auto &in : studio_->inputs())
 			in->syncPlayerActive();
+		chatFeeds_->sync(studio_->inputs());
 		updateAlerts();
 		if (++lastSaveSeconds_ >= 60) {
 			lastSaveSeconds_ = 0;

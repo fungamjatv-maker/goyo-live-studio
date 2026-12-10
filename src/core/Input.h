@@ -285,6 +285,10 @@ public:
 		     uint32_t nativeScanCode, uint32_t nativeVirtualKey);
 	// 유튜브 재생 페이지(D-052)를 쓰는 입력이면, 출력에 올라가 있는지를 페이지에 알린다 (처음 상태 맞추기용, 1초마다)
 	void syncPlayerActive();
+	// 웹 브라우저 입력에 사용자가 적은 주소 (유튜브 · 채팅 오버레이로 바꾸기 전). 다른 종류는 빈 문자열
+	std::string userUrl() const;
+	// 웹페이지에 이벤트 보내기 (window의 name 이벤트, detail = json)
+	void sendPageEvent(const char *name, const std::string &json);
 	// 웹페이지 다시 읽기 (캐시 무시, obs-browser의 "refreshnocache" 단추와 같음)
 	void reloadPage();
 	// vMix "Keyboard Enabled": 켜면 프로그램 단축키 대신 웹페이지로 글쇠를 보낸다 (저장하지 않음)
