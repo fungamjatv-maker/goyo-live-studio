@@ -716,6 +716,21 @@ void YouTubePublicChat::load()
 			return;
 		}
 		status_ = QStringLiteral("Connected");
+		// 기본으로 열리는 "주요 채팅"은 일부 댓글을 거른다. 메뉴의 둘째 항목 "실시간 채팅"(모든 댓글)으로 바꿔 읽는다
+		const QJsonArray menu = renderer.value(QStringLiteral("header")).toObject().value(QStringLiteral("liveChatHeaderRenderer")).toObject()
+						.value(QStringLiteral("viewSelector")).toObject().value(QStringLiteral("sortFilterSubMenuRenderer")).toObject()
+						.value(QStringLiteral("subMenuItems")).toArray();
+		const QString all = menu.size() >= 2 ? menu[1].toObject().value(QStringLiteral("continuation")).toObject()
+							      .value(QStringLiteral("reloadContinuationData")).toObject()
+							      .value(QStringLiteral("continuation")).toString()
+						     : QString();
+		if (!all.isEmpty()) {
+			continuation_ = all;
+			firstPoll_ = true; // 처음 받는 묶음은 지난 댓글: 마지막 5개만
+			blog(LOG_INFO, "[채팅] 공개 채팅 연결 (실시간 채팅): %s", videoId_.c_str());
+			later(200, false, {});
+			return;
+		}
 		blog(LOG_INFO, "[채팅] 공개 채팅 연결: %s", videoId_.c_str());
 		addActions(renderer.value(QStringLiteral("actions")).toArray(), true);
 		later(1500, false, {});
@@ -754,7 +769,8 @@ void YouTubePublicChat::poll()
 		}
 		continuation_ = next;
 		status_ = QStringLiteral("Connected");
-		addActions(lc.value(QStringLiteral("actions")).toArray(), false);
+		addActions(lc.value(QStringLiteral("actions")).toArray(), firstPoll_);
+		firstPoll_ = false;
 		later(std::clamp(timeout, 1500, 10000), false, {});
 	});
 }

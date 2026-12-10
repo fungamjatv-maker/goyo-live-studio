@@ -76,6 +76,7 @@ private:
 	QNetworkAccessManager *net_;
 	std::string videoId_;
 	QString version_, continuation_;
+	bool firstPoll_ = false;
 	std::deque<std::string> queue_;
 	std::deque<QString> seen_;
 	QNetworkReply *reply_ = nullptr;
