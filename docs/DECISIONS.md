@@ -1410,3 +1410,8 @@
 - 실제 YouTube 두 방송(가로+쇼츠) 중 "nvEncReconfigureEncoder ... Reconfiguration of number of B-frames not supported"가 1~2초마다. 설정값만 바뀌고 인코더는 6 Mbps 그대로라 YouTube 상태 "나쁨"
 - baseline 프로필은 B-프레임이 없는데 NVENC 기본값 bf=2가 남아 재설정이 거부됨 → baseline이면 bf=0
 - 시험: 느린 서버(-readrate 0.4)로 6000 → 200 kbps까지 내려가고 NVENC 오류 0, 가로가 쇼츠의 약 1/4 바이트만 보냄
+## D-106 보완: YouTube Chat 입력 창 정리 (2026-12-10)
+- 사용자: "주소 입력 부분이 너무 길고 창이 작다", "하얀 바탕도 없애 줘, 잘 안 보인다"
+- 흰 바탕 → 어두운 바탕(#161b21). 스크롤 안 페이지라 밝은 규칙이 늦게 닿아 글자가 흐렸다
+- 주소 칸은 460px + Paste 단추, 디자인 견본은 3×3, 작은 값은 한 줄, 위치 상자는 384x216 고정
+- 이 페이지를 고르면 창을 1060x860까지 키운다 (화면보다 크지 않게). 시험 훅 --show add:chat:파일

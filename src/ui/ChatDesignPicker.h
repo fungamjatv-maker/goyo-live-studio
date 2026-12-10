@@ -164,7 +164,7 @@ inline QPixmap chatDesignSample(const QString &key, QSize size)
 	return pm;
 }
 
-// 견본 타일 4줄씩 (누르면 고름)
+// 견본 타일 3개씩 3줄 (누르면 고름)
 class ChatDesignPicker : public QWidget {
 public:
 	explicit ChatDesignPicker(QWidget *parent) : QWidget(parent)
@@ -178,17 +178,17 @@ public:
 			auto *b = new QToolButton(this);
 			b->setCheckable(true);
 			b->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-			b->setIcon(QIcon(chatDesignSample(QString::fromLatin1(list[i].key), QSize(132, 80))));
-			b->setIconSize(QSize(132, 80));
+			b->setIcon(QIcon(chatDesignSample(QString::fromLatin1(list[i].key), QSize(150, 84))));
+			b->setIconSize(QSize(150, 84));
 			b->setText(QString::fromLatin1(list[i].name));
 			b->setProperty("design", QString::fromLatin1(list[i].key));
 			b->setFocusPolicy(Qt::NoFocus);
 			b->setStyleSheet(QStringLiteral("QToolButton{border:2px solid transparent;border-radius:6px;padding:3px}"
-							"QToolButton:checked{border-color:#4dabf7;background:rgba(77,171,247,40);color:#0b4f8a;font-weight:700}"));
+							"QToolButton:checked{border-color:#4dabf7;background:rgba(77,171,247,60);color:#ffffff;font-weight:700}"));
 			b->setToolTip(QStringLiteral("Click to choose, double-click to see it large"));
 			b->installEventFilter(this);
 			group_->addButton(b, i);
-			g->addWidget(b, i / 4, i % 4);
+			g->addWidget(b, i / 3, i % 3);
 		}
 		group_->button(0)->setChecked(true);
 		connect(group_, &QButtonGroup::idClicked, this, [this]() {

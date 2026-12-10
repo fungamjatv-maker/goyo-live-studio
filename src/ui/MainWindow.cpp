@@ -1782,7 +1782,12 @@ void MainWindow::showForTest(const QString &what)
 		auto *dlg = new AddInputDialog(studio_->nextInputNumber(), this);
 		blog(LOG_INFO, "[timing] AddInputDialog 전체 %lld ms", (long long)tm.elapsed());
 		dlg->setAttribute(Qt::WA_DeleteOnClose);
-		dlg->findChild<QListWidget *>(QStringLiteral("InputSelectList"))->setCurrentRow(number(1));
+		auto *pageList = dlg->findChild<QListWidget *>(QStringLiteral("InputSelectList"));
+		pageList->setCurrentRow(number(1));
+		// add:chat → 이름으로 고르기
+		for (int i = 0; i < pageList->count(); ++i)
+			if (p.value(1) == QLatin1String("chat") && pageList->item(i)->text() == QLatin1String("YouTube Chat"))
+				pageList->setCurrentRow(i);
 		dlg->show();
 		// add:줄:파일 → 창 모습을 그림으로 저장 (화면 확인용)
 		if (!p.value(2).isEmpty())

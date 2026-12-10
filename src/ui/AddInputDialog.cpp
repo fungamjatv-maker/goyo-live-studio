@@ -16,6 +16,9 @@
 
 #include <QSignalBlocker>
 #include <QScrollArea>
+#include <QScreen>
+#include <QGuiApplication>
+#include <QClipboard>
 #include <QPointer>
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -1238,11 +1241,30 @@ void AddInputDialog::addBrowserPage()
 void AddInputDialog::addChatPage()
 {
 	auto *page = new QWidget(pages_);
+	// 채팅 페이지는 어두운 바탕 (흰 바탕에 흐린 글자가 잘 안 보였다). addPage의 밝은 규칙은 아래에서 끈다
+	page->setObjectName(QStringLiteral("ChatPage"));
+	page->setAttribute(Qt::WA_StyledBackground);
+	page->setStyleSheet(QStringLiteral("QWidget#ChatPage{background:#161b21;} QLabel,QCheckBox{color:#e6e6e6;}"));
 	auto *l = pageLayout(page);
 	auto *form = formLayout();
+	// 주소 칸은 알맞은 길이 + 붙여넣기 단추 (긴 안내 글은 아래 설명으로)
 	auto *video = new QLineEdit(page);
-	video->setPlaceholderText(QStringLiteral("https://www.youtube.com/live/…  (empty = preview with sample messages)"));
-	form->addRow(QStringLiteral("Live URL"), video);
+	video->setPlaceholderText(QStringLiteral("youtube.com/live/…  or  youtube.com/watch?v=…"));
+	video->setClearButtonEnabled(true);
+	video->setMaximumWidth(460);
+	auto *paste = new QPushButton(QStringLiteral("Paste"), page);
+	paste->setAutoDefault(false);
+	paste->setToolTip(QStringLiteral("Paste the live stream URL from the clipboard"));
+	connect(paste, &QPushButton::clicked, video, [video]() {
+		video->setText(QGuiApplication::clipboard()->text().trimmed());
+		video->setFocus();
+	});
+	auto *urlRow = new QHBoxLayout();
+	urlRow->setSpacing(6);
+	urlRow->addWidget(video, 1);
+	urlRow->addWidget(paste);
+	urlRow->addStretch(0);
+	form->addRow(QStringLiteral("Live URL"), urlRow);
 	auto *style = new ChatDesignPicker(page); // PRISM처럼 견본을 보고 고른다
 	form->addRow(QStringLiteral("Design"), style);
 	auto spin = [page](int lo, int hi, int v, const QString &suffix) {
@@ -1250,26 +1272,43 @@ void AddInputDialog::addChatPage()
 		s->setRange(lo, hi);
 		s->setValue(v);
 		s->setSuffix(suffix);
-		s->setMaximumWidth(120);
+		s->setFixedWidth(96);
 		return s;
 	};
 	auto *size = spin(12, 96, 28, QStringLiteral(" px"));
 	auto *max = spin(1, 30, 8, QString());
 	auto *hold = spin(0, 600, 0, QStringLiteral(" s"));
 	hold->setSpecialValueText(QStringLiteral("Always"));
-	form->addRow(QStringLiteral("Font Size"), size);
-	form->addRow(QStringLiteral("Max Messages"), max);
-	form->addRow(QStringLiteral("Show For"), hold);
+	// 작은 값들은 한 줄에 (페이지가 덜 길어진다)
+	const auto labelled = [page](const QString &text, QWidget *w) {
+		auto *box = new QHBoxLayout();
+		box->setSpacing(6);
+		box->addWidget(new QLabel(text, page));
+		box->addWidget(w);
+		return box;
+	};
+	auto *numbers = new QHBoxLayout();
+	numbers->setSpacing(18);
+	numbers->addLayout(labelled(QStringLiteral("Size"), size));
+	numbers->addLayout(labelled(QStringLiteral("Max Messages"), max));
+	numbers->addLayout(labelled(QStringLiteral("Show For"), hold));
+	numbers->addStretch(1);
+	form->addRow(QStringLiteral("Text"), numbers);
 	auto *align = new QComboBox(page);
 	align->addItem(QStringLiteral("Left"), QStringLiteral("left"));
 	align->addItem(QStringLiteral("Right"), QStringLiteral("right"));
-	form->addRow(QStringLiteral("Align"), align);
+	align->setFixedWidth(96);
 	auto *avatar = new QCheckBox(QStringLiteral("Show profile pictures"), page);
 	avatar->setChecked(true);
-	form->addRow(QString(), avatar);
+	auto *alignRow = new QHBoxLayout();
+	alignRow->setSpacing(18);
+	alignRow->addWidget(align);
+	alignRow->addWidget(avatar);
+	alignRow->addStretch(1);
+	form->addRow(QStringLiteral("Align"), alignRow);
 	// 채팅 상자 위치 · 크기: 화면 모양 위에서 끌어 옮기고 가장자리로 크기 (나중에 입력 설정 General에서도)
 	auto *boxEditor = new ChatBoxEditor(page);
-	boxEditor->setMinimumSize(256, 144);
+	boxEditor->setFixedSize(384, 216); // 16:9 화면 모양 그대로 (늘어나면 위에 빈 칸이 생겼다)
 	form->addRow(QStringLiteral("Position"), boxEditor);
 	// 기본은 키 없는 방식 (유튜브 공식 채팅 창 + 템플릿). API 키는 고급 선택일 때만
 	auto *useApi = new QCheckBox(QStringLiteral("Advanced: read chat with my own YouTube Data API key"), page);
@@ -1304,7 +1343,23 @@ void AddInputDialog::addChatPage()
 	auto *scroll = new QScrollArea(pages_);
 	scroll->setWidgetResizable(true);
 	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	// 스크롤 영역 바탕이 흰색이라 글자가 안 보이던 문제: 창 바탕 그대로
+	scroll->setStyleSheet(QStringLiteral("QScrollArea{background:transparent;}"));
+	scroll->viewport()->setAutoFillBackground(false);
+	page->setAutoFillBackground(false);
 	scroll->setWidget(page);
+	// 채팅 페이지는 내용이 많아 창을 키운다 (화면보다 크지 않게)
+	connect(pages_, &QStackedWidget::currentChanged, this, [this, scroll](int) {
+		if (pages_->currentWidget() != scroll)
+			return;
+		const QRect avail = screen() ? screen()->availableGeometry() : QRect(0, 0, 1280, 800);
+		const QSize want(std::min(1060, avail.width() - 40), std::min(860, avail.height() - 40));
+		if (width() < want.width() || height() < want.height()) {
+			resize(std::max(width(), want.width()), std::max(height(), want.height()));
+			move(avail.center() - rect().center());
+		}
+	});
 	addPage(QStringLiteral("chat"), QStringLiteral("YouTube Chat"), scroll,
 		[video, style, size, max, hold, align, avatar, useApi, key, boxEditor](Request &r) -> QString {
 			const std::string id = core::chat_overlay::videoIdFrom(video->text().toStdString());
@@ -1343,6 +1398,8 @@ void AddInputDialog::addChatPage()
 			r.name = id.empty() ? QStringLiteral("Chat Preview") : QStringLiteral("YouTube Chat");
 			return {};
 		});
+	scroll->setProperty("light", false); // 어두운 바탕 (흰 바탕이 잘 안 보였다)
+	scroll->setStyleSheet(QStringLiteral("QScrollArea{background:#161b21;}"));
 }
 
 } // namespace goyo::ui

@@ -1,17 +1,17 @@
 {
     "app":  "GOYO LIVE STUDIO",
-    "version":  "0.8.15",
+    "version":  "0.8.16",
     "date":  "2026-12-10",
     "engine":  "33.0.1",
     "minimum_os":  {
                        "windows":  "10.0"
                    },
-    "notes":  "자동 비트레이트 수정: NVIDIA 인코더(baseline)에서 비트레이트가 실제로 내려가지 않던 문제 (인터넷이 밀릴 때 화질을 낮춰 끊김을 막음)",
+    "notes":  "YouTube Chat 입력 창 정리: 어두운 바탕, 알맞은 주소 칸 + Paste 단추, 디자인 9개가 한눈에, 창 자동 확대",
     "assets":  {
                    "windows-x64":  {
-                                       "url":  "GOYO-Live-Studio-Setup-0.8.15.exe",
-                                       "sha256":  "ccf6ec475b29ef337c40c642712663a6a3a001eaed8bb4353596ece86928af5e",
-                                       "size":  168563974
+                                       "url":  "GOYO-Live-Studio-Setup-0.8.16.exe",
+                                       "sha256":  "84f4713c60195f0b9e18a1e69dede1bdda8d07d89f59d7442d38267b4aaae04f",
+                                       "size":  168570123
                                    }
                }
 }
