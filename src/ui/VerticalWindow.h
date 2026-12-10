@@ -38,6 +38,7 @@ public:
 signals:
 	void changed();                 // 꾸밈이 바뀜 (프로젝트 저장 표시)
 	void streamSettingsRequested(); // 송출 설정 창 열기
+	void addShortsRequested();      // 송출 설정 창에서 빈 번호에 YouTube Shorts 목적지 새로
 	void destinationsChanged();     // 목적지의 가로/세로를 바꿈
 
 private:

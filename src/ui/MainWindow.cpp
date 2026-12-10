@@ -2980,6 +2980,11 @@ void MainWindow::showVerticalWindow()
 			refreshVertical();
 		});
 		connect(verticalWindow_, &VerticalWindow::streamSettingsRequested, this, [this]() { openStreamDialog(QString()); });
+		connect(verticalWindow_, &VerticalWindow::addShortsRequested, this, [this]() {
+			openStreamDialog(QString());
+			if (streamDialog_)
+				streamDialog_->selectChannel("newshorts");
+		});
 		connect(verticalWindow_, &VerticalWindow::destinationsChanged, this, [this]() {
 			refreshOutputs();
 			refreshVertical();

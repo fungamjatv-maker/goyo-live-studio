@@ -454,9 +454,24 @@ void StreamDialog::setViewQuality(const Outputs::StreamSettings &q)
 void StreamDialog::selectChannel(const std::string &channelId)
 {
 	int slot = 0;
-	if (channelId == "new") { // 비어 있는 첫 목적지 (새로 추가)
+	const bool shorts = channelId == "newshorts"; // 쇼츠 목적지 새로 (D-113): 빈 번호에 YouTube Shorts · 세로
+	if (channelId == "new" || shorts) { // 비어 있는 첫 목적지 (새로 추가)
 		while (slot < Outputs::kMaxChannels - 1 && outputs_.channelAt(slot))
 			++slot;
+		if (shorts && outputs_.channelAt(slot)) {
+			QMessageBox::information(this, windowTitle(), QStringLiteral("All %1 destinations are in use. Clear one first.").arg(Outputs::kMaxChannels));
+			return;
+		}
+	}
+	if (shorts) {
+		if (slot != slot_ && !commit(false))
+			return;
+		loadSlot(slot);
+		platform_->setCurrentIndex(platform_->findData(QStringLiteral("ytshorts"))); // 세로 화면도 함께 고른다
+		key_->setFocus();
+		return;
+	}
+	if (channelId == "new") {
 	} else if (const Outputs::Channel *c = outputs_.channel(channelId)) {
 		slot = c->slot;
 	}

@@ -23,6 +23,7 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace goyo::ui {
@@ -70,6 +71,9 @@ QPushButton#VSeg[seg="r"]:checked { color: white; border: none;
 QPushButton#VAction { min-height: 30px; padding: 0 14px; border-radius: 15px; font-weight: 700; color: white;
 	background: #2f2f3c; border: 1px solid #44445a; }
 QPushButton#VAction:hover { background: #3a3a4a; }
+QPushButton#VShorts { min-height: 34px; padding: 0 18px; border-radius: 17px; font-weight: 800; color: white; border: none;
+	background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #ff2d55, stop:1 #8e44ff); }
+QPushButton#VShorts:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #ff4d6f, stop:1 #a060ff); }
 QLabel#VDestName { font-weight: 700; }
 QLabel#VDestState { color: #9a9aab; font-size: 11px; }
 )";
@@ -388,11 +392,20 @@ VerticalWindow::VerticalWindow(core::Studio &studio, QWidget *parent) : QWidget(
 	destList_->setSpacing(6);
 	dl->addLayout(destList_);
 	rl->addWidget(destCard);
-	rl->addWidget(hint(QStringLiteral("YouTube horizontal + Shorts at once: in YouTube Studio open the live stream settings, turn on "
-					  "Dual stream (vertical), and copy the vertical stream key. Add it as a new destination "
-					  "(Destination: YouTube Shorts) and choose 9:16 here."),
+	rl->addWidget(hint(QStringLiteral("Landscape and Shorts at the same time: keep your YouTube destination on 16:9, and add a SECOND "
+					  "destination for Shorts with its own stream key (YouTube Studio: Dual stream vertical key, or a separate "
+					  "live stream key for a Shorts-only broadcast). One stream key can carry only one picture."),
 			   panel));
 	auto *actions = new QHBoxLayout();
+	auto *addShorts = new QPushButton(QStringLiteral("+  Add YouTube Shorts Destination"), panel);
+	addShorts->setObjectName(QStringLiteral("VShorts"));
+	addShorts->setCursor(Qt::PointingHandCursor);
+	connect(addShorts, &QPushButton::clicked, this, [this]() {
+		if (!studio_.vertical().enabled())
+			toggle_->setChecked(true);
+		emit addShortsRequested();
+	});
+	actions->addWidget(addShorts);
 	auto *setup = new QPushButton(QStringLiteral("Streaming Settings…"), panel);
 	setup->setObjectName(QStringLiteral("VAction"));
 	setup->setCursor(Qt::PointingHandCursor);
@@ -588,6 +601,30 @@ void VerticalWindow::fillDestinations()
 					next.canvas = k == 1 ? "vertical" : "main";
 					if (next.canvas == ch->canvas)
 						return;
+					// 가로 방송 목적지를 세로로 바꾸면 그 키의 방송 전체가 세로가 된다: 쇼츠는 따로 목적지를 추가하도록 묻는다
+					if (k == 1 && ch->preset != "ytshorts") {
+						QMessageBox box(QMessageBox::Warning, windowTitle(),
+								QStringLiteral("Destination %1 (%2) is your landscape stream.\n\n"
+									       "Switching it to 9:16 sends ONLY the vertical screen with this stream key, "
+									       "so the landscape broadcast becomes vertical.\n\n"
+									       "For Shorts, keep this one on 16:9 and add a separate Shorts destination "
+									       "with the vertical stream key.")
+									.arg(ch->slot + 1)
+									.arg(QString::fromStdString(ch->name)),
+								QMessageBox::NoButton, this);
+						QPushButton *add = box.addButton(QStringLiteral("Add Shorts Destination"), QMessageBox::AcceptRole);
+						QPushButton *anyway = box.addButton(QStringLiteral("Switch to 9:16 Anyway"), QMessageBox::DestructiveRole);
+						box.addButton(QMessageBox::Cancel);
+						box.setDefaultButton(add);
+						box.exec();
+						if (box.clickedButton() == add)
+							QTimer::singleShot(0, this, [this]() { emit addShortsRequested(); });
+						if (box.clickedButton() != anyway) {
+							destKey_.clear();
+							QTimer::singleShot(0, this, [this]() { fillDestinations(); }); // 눌린 단추 되돌리기
+							return;
+						}
+					}
 					if (!o.updateChannel(next)) {
 						QMessageBox::information(this, windowTitle(), QStringLiteral("This destination is streaming. Stop it first, then change the screen."));
 						destKey_.clear();
