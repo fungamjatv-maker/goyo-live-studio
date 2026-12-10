@@ -13,7 +13,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QProgressBar>
+#include <QFontMetrics>
 #include <QPushButton>
+#include <algorithm>
 #include <QTextBrowser>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -45,6 +47,16 @@ QUrl toUrl(const QString &text)
 QString fromUrl(const QUrl &url)
 {
 	return url.isLocalFile() ? url.toLocalFile() : url.toString();
+}
+
+// 단추 글자가 잘리지 않게: 스타일(굵은 글꼴 · 여백)을 적용한 뒤 글자 폭 + 여백을 최소 폭으로.
+// 숨은 단추가 나타나면 레이아웃 최소 폭이 커져 창도 그만큼 넓어진다
+void fitText(QPushButton *b)
+{
+	b->ensurePolished();
+	QFont f = b->font();
+	f.setBold(true); // 테마의 단추 글자는 굵다 (폭을 넉넉히)
+	b->setMinimumWidth(std::max(b->sizeHint().width(), QFontMetrics(f).horizontalAdvance(b->text()) + 32));
 }
 
 } // namespace
@@ -116,8 +128,10 @@ UpdateDialog::UpdateDialog(core::Updater &updater, QWidget *parent) : QDialog(pa
 	check_ = new QPushButton(QStringLiteral("Check for Updates"), this);
 	install_ = new QPushButton(QStringLiteral("Download and Install"), this);
 	auto *close = new QPushButton(QStringLiteral("Close"), this);
-	for (QPushButton *b : {skip_, cancel_, check_, install_, close})
+	for (QPushButton *b : {skip_, cancel_, check_, install_, close}) {
+		fitText(b);
 		buttons->addWidget(b);
+	}
 	root->addLayout(buttons);
 	skip_->setVisible(false);
 	cancel_->setVisible(false);
@@ -285,6 +299,7 @@ void UpdateDialog::updateRollback()
 	rollback_->setText(!has   ? QStringLiteral("Restore Previous Version")
 			   : newer ? QStringLiteral("Change to Saved Version (%1)").arg(kept)
 				   : QStringLiteral("Restore Previous Version (%1)").arg(kept));
+	fitText(rollback_);
 	rollback_->setEnabled(has);
 	rollback_->setToolTip(has ? QStringLiteral("Returns to the version used before the update (the app restarts)")
 				  : QStringLiteral("The previous version is kept after the first update"));

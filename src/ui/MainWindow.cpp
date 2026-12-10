@@ -2193,6 +2193,18 @@ void MainWindow::showForTest(const QString &what)
 			blog(LOG_INFO, "[test] clip 정지 후 켜짐 %d", studio_->outputs().clipStatus().active);
 		});
 		QTimer::singleShot(14000, this, []() { QApplication::exit(0); });
+	} else if (p[0] == QLatin1String("updatedlg")) { // updatedlg:파일 → 업데이트 창의 단추를 모두 보이게 하고 그림 저장 (글자 잘림 시험)
+		const QString file = p.mid(1).join(QLatin1Char(':'));
+		auto *d = new UpdateDialog(*updater_, this);
+		d->setAttribute(Qt::WA_DeleteOnClose);
+		for (QPushButton *b : d->findChildren<QPushButton *>())
+			b->setVisible(true);
+		d->show();
+		d->resize(d->minimumSizeHint());
+		QTimer::singleShot(1500, this, [d, file]() {
+			blog(LOG_INFO, "[test] updatedlg %s (%dx%d)", d->grab().save(file) ? "저장" : "실패", d->width(), d->height());
+			QApplication::quit();
+		});
 	} else if (p[0] == QLatin1String("speed")) { // speed:폴더 → 속도 측정 창 (D-116 시험)
 		const QString dir = p.mid(1).join(QLatin1Char(':'));
 		openSpeedTest(0);
