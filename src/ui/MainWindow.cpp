@@ -13,6 +13,7 @@
 #include "ui/SlideImporter.h"
 #include "ui/SlideshowDialog.h"
 #include "ui/SocialWindow.h"
+#include "ui/SpeedTestDialog.h"
 #include "ui/VerticalWindow.h"
 #include "ui/StreamDialogs.h"
 #include "core/Slides.h"
@@ -757,6 +758,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 			chatFeeds_->sync(studio_->inputs(), extra);
 		}
 		refreshVertical();
+		updateHealth();
 		if (!testMode_)
 			studio_->saveStreamConfig(); // 바뀐 때만 쓴다
 		updateAlerts();
@@ -1949,6 +1951,56 @@ void MainWindow::showForTest(const QString &what)
 		QTimer::singleShot(0, this, [this, in = studio_->inputByNumber(number(1))]() { editTitle(in); });
 	} else if (p[0] == QLatin1String("title")) {
 		QTimer::singleShot(0, this, [this]() { addInput(int(core::Input::Kind::Template)); });
+	} else if (p[0] == QLatin1String("speed")) { // speed:폴더 → 속도 측정 창 (D-116 시험)
+		const QString dir = p.mid(1).join(QLatin1Char(':'));
+		openSpeedTest(0);
+		QTimer::singleShot(16000, this, [this, dir]() {
+			for (QWidget *w : QApplication::topLevelWidgets())
+				if (auto *d = qobject_cast<SpeedTestDialog *>(w)) {
+					blog(LOG_INFO, "[test] speed %s", d->grab().save(dir + QStringLiteral("/speed.png")) ? "저장" : "실패");
+					// 적용 단추 (시험 모드라 streaming.json에는 안 쓴다)
+					if (auto *apply = d->findChild<QPushButton *>(QStringLiteral("STApply")))
+						apply->click();
+					for (const auto &c : studio_->outputs().channels())
+						blog(LOG_INFO, "[test] speed 적용 후 %s (%s): %d kbps", c.name.c_str(), c.canvas.c_str(),
+						     studio_->outputs().effectiveQuality(c).videoBitrate);
+					d->grab().save(dir + QStringLiteral("/speed-applied.png"));
+				}
+			QApplication::exit(0);
+		});
+	} else if (p[0] == QLatin1String("health")) { // health:폴더 → 느린 서버로 송출해 경고 막대 (D-116 시험)
+		const QString dir = p.mid(1).join(QLatin1Char(':'));
+		auto keys = std::make_shared<std::vector<std::string>>();
+		QTimer::singleShot(500, this, [this, keys]() {
+			core::Outputs &out = studio_->outputs();
+			for (const auto &c : out.channels()) {
+				std::string e;
+				if (c.server.find("127.0.0.1") != std::string::npos && !out.hasStreamKey(c.id) && out.setStreamKey(c.id, "test", e))
+					keys->push_back(c.id);
+			}
+			std::string error;
+			out.startStreaming(error);
+		});
+		QTimer::singleShot(22000, this, [this, dir]() {
+			blog(LOG_INFO, "[test] health 막대 %s, 저장 %s", health_ && health_->isVisible() ? "보임" : "안 보임",
+			     grab().save(dir + QStringLiteral("/health-main.png")) ? "됨" : "실패");
+			const double sum = healthObservedKbps();
+			blog(LOG_INFO, "[test] health 평균 합 %.0f kbps", sum);
+			openSpeedTest(sum);
+		});
+		QTimer::singleShot(24000, this, [dir]() {
+			for (QWidget *w : QApplication::topLevelWidgets())
+				if (auto *d = qobject_cast<SpeedTestDialog *>(w))
+					d->grab().save(dir + QStringLiteral("/health-fix.png"));
+		});
+		QTimer::singleShot(25000, this, [this, keys]() {
+			studio_->outputs().stopStreaming();
+			for (const std::string &id : *keys) {
+				std::string e;
+				studio_->outputs().setStreamKey(id, "", e);
+			}
+		});
+		QTimer::singleShot(27000, this, []() { QApplication::exit(0); });
 	} else if (p[0] == QLatin1String("sepstream")) { // sepstream:폴더 → Stream(16:9)과 9:16 단추가 따로 송출하는지 (D-115 시험)
 		const QString dir = p.mid(1).join(QLatin1Char(':'));
 		using Group = core::Outputs::Group;
@@ -3180,6 +3232,7 @@ void MainWindow::fillStreamMenu(QMenu *menu)
 	if (!out.channels().empty())
 		menu->addSeparator();
 	menu->addAction(QStringLiteral("View Status"), this, &MainWindow::openStreamStatus);
+	menu->addAction(QStringLiteral("Test Internet Speed…"), this, [this]() { openSpeedTest(0); });
 	menu->addAction(QStringLiteral("Streaming Settings"), this, [this]() { openStreamDialog(QString()); });
 	menu->addAction(QStringLiteral("View Destinations"), this, [this]() { mixer_->showChannelsTab(); });
 	menu->addSeparator();
@@ -3258,6 +3311,135 @@ void MainWindow::refreshVertical()
 	toolbar_->setVerticalState(text, tone, tip);
 	if (verticalWindow_ && verticalWindow_->isVisible())
 		verticalWindow_->refresh();
+}
+
+// 방송 상태 경고 막대 (D-116): 자동 비트레이트가 정한 값보다 15% 넘게 낮추거나, 전송이 밀리거나, 재접속 중이면
+// 4초 뒤 모니터 위에 크게 띄운다. 10초 동안 괜찮으면 내린다. 목적지별 실제 전송 평균은 "다음 방송 화질 맞추기"에 쓴다
+void MainWindow::updateHealth()
+{
+	core::Outputs &out = studio_->outputs();
+	using State = core::Outputs::State;
+	if (!health_) {
+		health_ = new QFrame(monitorRow_);
+		health_->setObjectName(QStringLiteral("HealthBar"));
+		health_->setAttribute(Qt::WA_StyledBackground);
+		auto *hl = new QHBoxLayout(health_);
+		hl->setContentsMargins(14, 6, 8, 6);
+		hl->setSpacing(10);
+		healthText_ = new QLabel(health_);
+		healthText_->setWordWrap(true);
+		hl->addWidget(healthText_, 1);
+		auto *fix = new QPushButton(QStringLiteral("Fix Quality for Next Stream"), health_);
+		fix->setCursor(Qt::PointingHandCursor);
+		fix->setFocusPolicy(Qt::NoFocus);
+		connect(fix, &QPushButton::clicked, this, [this]() { openSpeedTest(healthObservedKbps()); });
+		hl->addWidget(fix);
+		auto *close = new QPushButton(QStringLiteral("Hide"), health_);
+		close->setFocusPolicy(Qt::NoFocus);
+		close->setToolTip(QStringLiteral("Hide until the connection recovers"));
+		connect(close, &QPushButton::clicked, this, [this]() {
+			healthDismissed_ = true;
+			health_->hide();
+		});
+		hl->addWidget(close);
+		health_->hide();
+	}
+
+	const int64_t now = int64_t(os_gettime_ns() / 1000000);
+	QStringList parts;
+	bool bad = false, lost = false;
+	for (const core::Outputs::Channel &c : out.channels()) {
+		const core::Outputs::ChannelStatus st = out.status(c.id);
+		if (st.state != State::Live && st.state != State::Reconnecting) {
+			healthAvg_.erase(c.id);
+			continue;
+		}
+		const QString name = QString::fromStdString(c.name);
+		if (st.state == State::Reconnecting) {
+			bad = lost = true;
+			parts << QStringLiteral("%1 reconnecting").arg(name);
+			continue;
+		}
+		const int audio = out.effectiveQuality(c).audioBitrate;
+		const int video = st.videoKbps > 0 ? st.videoKbps : st.targetKbps;
+		// 최근 60초 (처음 높은 값이 오래 남지 않게)
+		std::deque<int> &recent = healthAvg_[c.id];
+		recent.push_back(video + audio);
+		if (recent.size() > 60)
+			recent.pop_front();
+		const bool lowered = st.autoBitrate && st.targetKbps > 0 && st.videoKbps > 0 && st.videoKbps * 100 < st.targetKbps * 85;
+		if (lowered || st.weak) {
+			bad = true;
+			if (lowered)
+				parts << QStringLiteral("%1  <b>%2</b> of %3 Mbps")
+						 .arg(name)
+						 .arg(st.videoKbps / 1000.0, 0, 'f', 1)
+						 .arg(st.targetKbps / 1000.0, 0, 'f', 1);
+			else
+				parts << QStringLiteral("%1 dropping frames").arg(name);
+		}
+	}
+
+	if (bad) {
+		healthOkSince_ = 0;
+		if (!healthBadSince_)
+			healthBadSince_ = now;
+		if (now - healthBadSince_ >= 4000 && !healthDismissed_) {
+			const QString tone = lost ? QStringLiteral("#7a1616") : QStringLiteral("#7a4a00");
+			const QString edge = lost ? QStringLiteral("#ff5a5a") : QStringLiteral("#ffb454");
+			health_->setStyleSheet(QStringLiteral("QFrame#HealthBar{background:%1;border:2px solid %2;border-radius:6px;}"
+							      "QLabel{color:#ffffff;font-size:13px;background:transparent;}"
+							      "QPushButton{background:rgba(0,0,0,90);color:#ffffff;border:1px solid %2;"
+							      "border-radius:4px;padding:5px 12px;font-weight:700;}"
+							      "QPushButton:hover{background:rgba(0,0,0,140);}")
+						       .arg(tone, edge));
+			healthText_->setText((lost ? QStringLiteral("<b>⚠ Connection lost</b> — ")
+						   : QStringLiteral("<b>⚠ Internet too slow for the set quality</b> — ")) +
+					     parts.join(QStringLiteral("  ·  ")) +
+					     (lost ? QString() : QStringLiteral("<br>The stream continues with a softer picture.")));
+			health_->setGeometry(0, 0, monitorRow_->width(), 58);
+			health_->show();
+			health_->raise();
+		}
+	} else {
+		healthBadSince_ = 0;
+		if (!healthOkSince_)
+			healthOkSince_ = now;
+		if (now - healthOkSince_ >= 10000) {
+			health_->hide();
+			healthDismissed_ = false;
+		}
+	}
+	if (health_->isVisible())
+		health_->setGeometry(0, 0, monitorRow_->width(), 58);
+}
+
+double MainWindow::healthObservedKbps() const
+{
+	double sum = 0;
+	for (const auto &[id, recent] : healthAvg_) {
+		if (recent.empty())
+			continue;
+		double s = 0;
+		for (int v : recent)
+			s += v;
+		sum += s / double(recent.size());
+	}
+	return sum;
+}
+
+void MainWindow::openSpeedTest(double observedKbps)
+{
+	auto *dlg = new SpeedTestDialog(studio_->outputs(), observedKbps, this);
+	dlg->setAttribute(Qt::WA_DeleteOnClose);
+	connect(dlg, &SpeedTestDialog::applied, this, [this]() {
+		refreshOutputs();
+		refreshVertical();
+	});
+	dlg->show();
+	// 바로 잰다 (방송 중 관찰값으로 열었거나 송출 중이면 기다린다)
+	if (observedKbps <= 0 && !studio_->outputs().isStreaming())
+		dlg->startTest();
 }
 
 void MainWindow::refreshOutputs()

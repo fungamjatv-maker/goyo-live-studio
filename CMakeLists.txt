@@ -44,6 +44,8 @@ add_library(goyo-core STATIC
   src/core/BrowserPlayer.cpp
   src/core/ChatOverlay.cpp
   src/core/ChatOverlay.h
+  src/core/SpeedTest.cpp
+  src/core/SpeedTest.h
   src/core/VerticalCanvas.cpp
   src/core/VerticalCanvas.h
   src/core/YouTubeAuth.cpp
@@ -215,6 +217,8 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/AddInputDialog.h
   src/ui/SocialWindow.cpp
   src/ui/SocialWindow.h
+  src/ui/SpeedTestDialog.cpp
+  src/ui/SpeedTestDialog.h
   src/ui/VerticalWindow.cpp
   src/ui/VerticalWindow.h
   src/ui/ChatBoxEditor.h

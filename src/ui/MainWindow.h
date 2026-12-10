@@ -12,11 +12,15 @@
 #include <QMainWindow>
 #include <QPointer>
 
+#include <deque>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
+class QFrame;
 class QHBoxLayout;
+class QLabel;
 class QMenu;
 class QScreen;
 class QShortcut;
@@ -273,6 +277,15 @@ private:
 	QString macroShortcutKeys_; // 지금 등록된 단축키 (바뀌었을 때만 다시 등록)
 	int lastRecordState_ = 0;
 	int lastIsoState_ = 0;
+	// 방송 상태 경고 막대 (D-116): 인터넷이 정한 화질을 못 따라가면 화면 위에 크게
+	void updateHealth();
+	void openSpeedTest(double observedKbps);
+	QFrame *health_ = nullptr;
+	QLabel *healthText_ = nullptr;
+	int64_t healthBadSince_ = 0, healthOkSince_ = 0;
+	bool healthDismissed_ = false;
+	std::map<std::string, std::deque<int>> healthAvg_; // 목적지별 최근 60초 실제 전송 (kbps, 영상+오디오)
+	double healthObservedKbps() const;          // 최근 60초 평균의 합
 	QPointer<AudioSettingsDialog> audioDialog_;
 	QPointer<SlideshowDialog> slideshowDialog_;
 	QPointer<InputSettingsDialog> inputDialog_;
