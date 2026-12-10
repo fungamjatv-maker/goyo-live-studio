@@ -261,6 +261,8 @@ public:
 	// 자동 게인이 지금 더하는 dB
 	float autoGainDb() const;
 	float compressorDb() const; // 컴프레서가 지금 줄이는 양 (0 이하)
+	float duckingDb() const;    // 자동 덕킹이 지금 줄이는 양 (0 이하, D-119)
+	bool isSpeaking() const;    // 목소리 입력이 지금 말하는 중 (D-119)
 	bool isGateOpen() const;
 	static constexpr float kSilenceDb = -100.0f;
 	// 종류별 기본 AFV (오디오 장치 입력은 꺼짐, 나머지는 켜짐)
@@ -324,6 +326,10 @@ private:
 	AudioOptions audio_;
 	OBSSourceAutoRelease preFilter_;  // 내용 소스 맨 앞 (소유)
 	OBSSourceAutoRelease postFilter_; // 내용 소스 맨 뒤 쪽 (소유)
+	OBSSourceAutoRelease noiseFilter_; // 노이즈 제거 (OBS 공식 필터, 앞 필터 바로 뒤, D-119)
+	int noiseMode_ = 0;
+	int noiseLevel_ = 0;
+	void applyNoise();
 	OBSSourceAutoRelease content_; // 생성 시 받은 참조 1개를 소유
 	obs_scene_t *scene_ = nullptr;  // 소유 (소멸자에서 obs_scene_release)
 	// 화면이 있는 입력: 내용 → rawScene_(화면에 맞춤) → pictureScene_(멈춤·색·효과 필터) → scene_(위치 + 레이어)

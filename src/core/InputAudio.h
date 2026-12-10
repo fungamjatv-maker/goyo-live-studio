@@ -40,6 +40,15 @@ struct AudioOptions {
 	bool gateOn = false;
 	float gateThreshold = -100.0f; // dB
 
+	// 노이즈 제거 (D-119): OBS 공식 noise_suppress 필터. 0 끔, 1 AI(RNNoise), 2 가벼움(Speex)
+	int denoise = 0;
+	int denoiseLevel = -30; // Speex 줄이는 정도 (dB, -60 ~ -5)
+	// 자동 덕킹 (D-119): duckVoice 입력이 말하면 duckMusic 입력이 duckAmountDb만큼 작아진다
+	bool duckVoice = false;
+	float duckThresholdDb = -40.0f; // 이 크기를 넘으면 말하는 중 (dBFS)
+	bool duckMusic = false;
+	float duckAmountDb = -15.0f;    // 얼마나 줄일지 (dB)
+
 	static constexpr std::array<int, 10> kEqHz = {31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
 	static constexpr float kMaxEqDb = 12.0f;
 	static constexpr float kMaxRatio = 20.0f;
@@ -79,6 +88,15 @@ struct PostState {
 	float compEnv = 0.0f;
 	float gateEnv = 0.0f, gateGain = 1.0f;
 	int gateHold = 0;
+
+	// 자동 덕킹 (D-119)
+	obs_source_t *context = nullptr; // 이 필터 (부모 입력의 음소거 · 페이더를 본다)
+	std::atomic<bool> duckVoice{false}, duckMusic{false};
+	std::atomic<float> duckThreshold{0.01f}; // 배율 (RMS)
+	std::atomic<float> duckAmount{0.178f};   // 배율
+	std::atomic<float> duckDb{0.0f};         // 지금 줄이는 dB (표시용)
+	std::atomic<bool> speaking{false};       // 이 목소리 입력이 지금 말하는 중 (표시용)
+	float duckGain = 1.0f;                   // 오디오 스레드 전용
 
 	std::atomic<float> gain{1.0f};    // 게인 배율
 	std::atomic<bool> autoGain{false};

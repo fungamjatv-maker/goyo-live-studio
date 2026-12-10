@@ -1955,6 +1955,83 @@ void MainWindow::showForTest(const QString &what)
 		QTimer::singleShot(0, this, [this, in = studio_->inputByNumber(number(1))]() { editTitle(in); });
 	} else if (p[0] == QLatin1String("title")) {
 		QTimer::singleShot(0, this, [this]() { addInput(int(core::Input::Kind::Template)); });
+	} else if (p[0] == QLatin1String("duck")) { // duck:폴더 → voice.wav(3초 소리 · 3초 조용)와 music.wav로 자동 덕킹 · 노이즈 제거 (D-119 시험)
+		const QString dir = p.mid(1).join(QLatin1Char(':'));
+		QTimer::singleShot(1000, this, [this, dir]() {
+			core::Input *voice = nullptr, *music = nullptr;
+			for (const char *name : {"voice", "music"}) {
+				OBSDataAutoRelease s = obs_data_create();
+				obs_data_set_string(s, "local_file", (dir + QStringLiteral("/%1.wav").arg(QLatin1String(name))).toUtf8().constData());
+				obs_data_set_bool(s, "looping", true);
+				core::Input *in = studio_->createInput(core::Input::Kind::Media, name, s);
+				(std::strcmp(name, "voice") == 0 ? voice : music) = in;
+			}
+			if (!voice || !music) {
+				blog(LOG_WARNING, "[test] duck 입력을 못 만듦");
+				QApplication::exit(1);
+				return;
+			}
+			core::AudioOptions v = voice->audioOptions();
+			v.duckVoice = true;
+			v.denoise = 1;
+			studio_->setInputAudioOptions(voice, v);
+			core::AudioOptions m = music->audioOptions();
+			m.duckMusic = true;
+			m.duckAmountDb = -15.0f;
+			studio_->setInputAudioOptions(music, m);
+			// 새 영상이 첫 화면에서 멈추지 않게 자동 재생을 끄고 직접 재생 (vMix 첫 화면 대기를 건너뜀)
+			for (core::Input *in : {voice, music}) {
+				core::InputOptions io = in->options();
+				io.autoPlay = false;
+				studio_->setInputOptions(in, io);
+				in->setPaused(false);
+				in->restart();
+			}
+			// 파일을 여는 중에 재시작하면 멈춰 있을 수 있어 한 번 더
+			QTimer::singleShot(1000, this, [voice, music]() {
+				for (core::Input *in : {voice, music}) {
+					in->setPaused(false);
+					in->restart();
+				}
+			});
+			auto *poll = new QTimer(this);
+			poll->setInterval(500);
+			connect(poll, &QTimer::timeout, this, [voice, music]() {
+				float l = 0, r = 0;
+				music->takeOutputPeaks(l, r);
+				blog(LOG_INFO, "[test] duck 목소리 %s, 음악 덕킹 %.1f dB, 음악 미터 %.1f dB (목소리 %s %lld ms, 음악 %s %lld ms)",
+				     voice->isSpeaking() ? "말함" : "조용", double(music->duckingDb()), double(l), voice->isPaused() ? "멈춤" : "재생",
+				     (long long)voice->mediaTimeMs(), music->isPaused() ? "멈춤" : "재생", (long long)music->mediaTimeMs());
+			});
+			poll->start();
+			// 설정 창 화면: 음악의 Ducking 쪽(말하는 중), 목소리의 Noise Removal 쪽
+			QTimer::singleShot(4000, this, [this, music, dir]() {
+				editInputAudio(music);
+				if (audioDialog_) {
+					audioDialog_->showTab(6);
+					QTimer::singleShot(400, this, [this, dir]() {
+						if (audioDialog_)
+							audioDialog_->grab().save(dir + QStringLiteral("/ducking.png"));
+					});
+				}
+			});
+			QTimer::singleShot(5500, this, [this, voice, dir]() {
+				editInputAudio(voice);
+				if (audioDialog_) {
+					audioDialog_->showTab(5);
+					QTimer::singleShot(400, this, [this, dir]() {
+						if (audioDialog_)
+							audioDialog_->grab().save(dir + QStringLiteral("/noise.png"));
+					});
+				}
+			});
+			// 목소리를 음소거하면 말해도 줄이지 않는다
+			QTimer::singleShot(13000, this, [this, voice]() {
+				studio_->setInputMuted(voice, true);
+				blog(LOG_INFO, "[test] duck 목소리 음소거");
+			});
+		});
+		QTimer::singleShot(21000, this, []() { QApplication::exit(0); });
 	} else if (p[0] == QLatin1String("cleandlg")) { // cleandlg:폴더 → 녹화 설정 · 외부 출력 설정 창 그림 (D-118 시험)
 		const QString dir = p.mid(1).join(QLatin1Char(':'));
 		QTimer::singleShot(1500, this, [this, dir]() {

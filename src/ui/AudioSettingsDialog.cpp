@@ -268,6 +268,10 @@ void AudioSettingsDialog::build(const QString &name)
 	add(QStringLiteral("EQ"), buildEq());
 	add(QStringLiteral("Compressor"), buildCompressor());
 	add(QStringLiteral("Noise Gate"), buildGate());
+	if (input_) {
+		add(QStringLiteral("Noise Removal"), buildNoise());
+		add(QStringLiteral("Ducking"), buildDucking());
+	}
 	add(QStringLiteral("Channel Mixer"), buildChannelMixer());
 	if (input_)
 		add(QStringLiteral("Bus Mixer"), buildBusMixer());
@@ -554,6 +558,69 @@ QWidget *AudioSettingsDialog::buildGate()
 	return page;
 }
 
+// 노이즈 제거 (D-119): OBS 공식 노이즈 억제 필터. 키보드 · 선풍기 · 에어컨 같은 계속되는 잡음을 줄인다
+QWidget *AudioSettingsDialog::buildNoise()
+{
+	auto *page = new QWidget(this);
+	QGridLayout *g = effectGrid(page);
+	g->addWidget(fieldLabel(QStringLiteral("Method"), page), 0, 0);
+	denoise_ = new QComboBox(page);
+	denoise_->addItem(QStringLiteral("Off"), 0);
+	denoise_->addItem(QStringLiteral("AI (RNNoise) - recommended for voice"), 1);
+	denoise_->addItem(QStringLiteral("Light (Speex) - adjustable"), 2);
+	denoise_->setFixedWidth(250);
+	g->addWidget(denoise_, 0, 1);
+	denoiseLevelValue_ = valueLabel(page);
+	denoiseLevel_ = sliderRow(g, 1, QStringLiteral("Strength"), -60, -5, -30, 5, denoiseLevelValue_, page);
+	denoiseLevel_->setToolTip(QStringLiteral("Light only: further left removes more noise"));
+	denoiseHint_ = new QLabel(QStringLiteral("Removes steady background noise such as keyboards, fans and air conditioners from a microphone.\n"
+						 "AI works best for speech. Use it on microphones, not on music."),
+				  page);
+	denoiseHint_->setObjectName(QStringLiteral("AudioHint"));
+	denoiseHint_->setWordWrap(true);
+	g->addWidget(denoiseHint_, 3, 0, 1, 4);
+	connect(denoise_, &QComboBox::activated, this, [this](int idx) {
+		const int mode = denoise_->itemData(idx).toInt();
+		edit([mode](core::AudioOptions &o) { o.denoise = mode; });
+	});
+	connect(denoiseLevel_, &QSlider::valueChanged, this, [this](int v) { edit([v](core::AudioOptions &o) { o.denoiseLevel = v; }); });
+	return page;
+}
+
+// 자동 덕킹 (D-119): 목소리 입력이 말하면 음악 입력이 저절로 작아진다
+QWidget *AudioSettingsDialog::buildDucking()
+{
+	auto *page = new QWidget(this);
+	QGridLayout *g = effectGrid(page);
+	duckVoice_ = new QCheckBox(QStringLiteral("Voice: when this input speaks, lower the music"), page);
+	duckVoice_->setToolTip(QStringLiteral("Turn on for microphones. A muted microphone or one with its fader down does not lower the music."));
+	g->addWidget(duckVoice_, 0, 0, 1, 3);
+	duckThresholdValue_ = valueLabel(page);
+	duckThreshold_ = sliderRow(g, 1, QStringLiteral("Threshold"), -70 * kGainSteps, -5 * kGainSteps, -40 * kGainSteps,
+				   5 * kGainSteps, duckThresholdValue_, page);
+	duckMusic_ = new QCheckBox(QStringLiteral("Music: lower this input while someone speaks"), page);
+	duckMusic_->setToolTip(QStringLiteral("Turn on for background music, videos and playlists."));
+	g->addWidget(duckMusic_, 3, 0, 1, 3);
+	duckAmountValue_ = valueLabel(page);
+	duckAmount_ = sliderRow(g, 4, QStringLiteral("Lower By"), -40 * kGainSteps, -3 * kGainSteps, -15 * kGainSteps, 3 * kGainSteps,
+				duckAmountValue_, page);
+	duckNow_ = smallLabel(page);
+	g->addWidget(duckNow_, 6, 1, Qt::AlignHCenter);
+	auto *hint = new QLabel(QStringLiteral("Tick Voice on your microphones and Music on the background music. The music goes down "
+					       "smoothly when anyone speaks and comes back about a second after they stop."),
+				page);
+	hint->setObjectName(QStringLiteral("AudioHint"));
+	hint->setWordWrap(true);
+	g->addWidget(hint, 7, 0, 1, 4);
+	connect(duckVoice_, &QCheckBox::toggled, this, [this](bool on) { edit([on](core::AudioOptions &o) { o.duckVoice = on; }); });
+	connect(duckMusic_, &QCheckBox::toggled, this, [this](bool on) { edit([on](core::AudioOptions &o) { o.duckMusic = on; }); });
+	connect(duckThreshold_, &QSlider::valueChanged, this,
+		[this](int v) { edit([v](core::AudioOptions &o) { o.duckThresholdDb = float(v) / kGainSteps; }); });
+	connect(duckAmount_, &QSlider::valueChanged, this,
+		[this](int v) { edit([v](core::AudioOptions &o) { o.duckAmountDb = float(v) / kGainSteps; }); });
+	return page;
+}
+
 QWidget *AudioSettingsDialog::buildChannelMixer()
 {
 	auto *page = new QWidget(this);
@@ -719,6 +786,18 @@ void AudioSettingsDialog::refresh()
 		refreshing_ = false;
 		return;
 	}
+	denoise_->setCurrentIndex(std::max(0, denoise_->findData(o.denoise)));
+	denoiseLevel_->setValue(o.denoiseLevel);
+	denoiseLevelValue_->setText(QStringLiteral("%1 dB").arg(o.denoiseLevel));
+	denoiseLevel_->setEnabled(o.denoise == 2);
+	duckVoice_->setChecked(o.duckVoice);
+	duckThreshold_->setValue(int(std::lround(o.duckThresholdDb * kGainSteps)));
+	duckThresholdValue_->setText(tenths(o.duckThresholdDb, QStringLiteral(" dB")));
+	duckThreshold_->setEnabled(o.duckVoice);
+	duckMusic_->setChecked(o.duckMusic);
+	duckAmount_->setValue(int(std::lround(o.duckAmountDb * kGainSteps)));
+	duckAmountValue_->setText(tenths(o.duckAmountDb, QStringLiteral(" dB")));
+	duckAmount_->setEnabled(o.duckMusic);
 	for (int b = 0; b < core::AudioMixer::kBusCount; ++b) {
 		busFader_[b]->setValue(sliderFromMul(o.busGain[size_t(b)]));
 		busValue_[b]->setText(dbText(o.busGain[size_t(b)]));
@@ -777,6 +856,14 @@ void AudioSettingsDialog::tick()
 					   : QString());
 	compNow_->setText(o.compOn ? QStringLiteral("Now %1 dB").arg(double(comp), 0, 'f', 1) : QString());
 	gateNow_->setText(!o.gateOn ? QString() : open ? QStringLiteral("Open") : QStringLiteral("Closed"));
+	if (input_ && duckNow_) {
+		QStringList now;
+		if (o.duckVoice)
+			now << (input_->isSpeaking() ? QStringLiteral("Speaking") : QStringLiteral("Quiet"));
+		if (o.duckMusic && !o.duckVoice)
+			now << QStringLiteral("Now %1 dB").arg(double(input_->duckingDb()), 0, 'f', 1);
+		duckNow_->setText(now.join(QStringLiteral("  ·  ")));
+	}
 }
 
 } // namespace goyo::ui

@@ -57,6 +57,8 @@ private:
 	QWidget *buildEq();
 	QWidget *buildCompressor();
 	QWidget *buildGate();
+	QWidget *buildNoise();   // 노이즈 제거 (D-119)
+	QWidget *buildDucking(); // 자동 덕킹 (D-119)
 	QWidget *buildChannelMixer();
 	QWidget *buildBusMixer();
 	// 바꾼 값 하나를 적용
@@ -96,6 +98,13 @@ private:
 	QSlider *ratio_ = nullptr, *compThreshold_ = nullptr, *gateThreshold_ = nullptr;
 	QLabel *ratioValue_ = nullptr, *compThresholdValue_ = nullptr, *gateThresholdValue_ = nullptr;
 	QLabel *compNow_ = nullptr, *gateNow_ = nullptr;
+	// 노이즈 제거 · 자동 덕킹 (D-119, 입력만)
+	QComboBox *denoise_ = nullptr;
+	QSlider *denoiseLevel_ = nullptr;
+	QLabel *denoiseLevelValue_ = nullptr, *denoiseHint_ = nullptr;
+	QCheckBox *duckVoice_ = nullptr, *duckMusic_ = nullptr;
+	QSlider *duckThreshold_ = nullptr, *duckAmount_ = nullptr;
+	QLabel *duckThresholdValue_ = nullptr, *duckAmountValue_ = nullptr, *duckNow_ = nullptr;
 
 	// 채널 믹서
 	QLabel *chTag_[2] = {};

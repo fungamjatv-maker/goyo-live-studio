@@ -412,7 +412,7 @@ Input::~Input()
 			picture::setViewTarget(v, nullptr);
 	if (kind_ == Kind::Virtual)
 		picture::setViewTarget(content_, nullptr);
-	for (obs_source_t *f : {preFilter_.Get(), postFilter_.Get()})
+	for (obs_source_t *f : {preFilter_.Get(), noiseFilter_.Get(), postFilter_.Get()})
 		if (f)
 			obs_source_filter_remove(content_, f);
 	obs_source_dec_showing(source());
@@ -824,7 +824,51 @@ void Input::setAudioOptions(const AudioOptions &o)
 {
 	audio_ = input_audio::limited(o);
 	input_audio::configure(input_audio::preOf(preFilter_), input_audio::postOf(postFilter_), audio_);
+	applyNoise();
 	applyVolume();
+}
+
+// 노이즈 제거 (D-119): OBS 공식 noise_suppress 필터(v2)를 앞 필터 바로 뒤에 둔다 (게이트 · 컴프레서보다 먼저)
+void Input::applyNoise()
+{
+	if (!preFilter_ || !postFilter_)
+		return;
+	const int mode = audio_.denoise;
+	if (mode == 0) {
+		if (noiseFilter_) {
+			obs_source_filter_remove(content_, noiseFilter_);
+			noiseFilter_ = nullptr;
+			blog(LOG_INFO, "[audio] %s: 노이즈 제거 끔", name_.c_str());
+		}
+		noiseMode_ = 0;
+		return;
+	}
+	// 방식이 바뀌면 새로 만든다 (OBS 필터는 이미 만든 상태를 바꾸지 않는다)
+	if (noiseFilter_ && mode != noiseMode_) {
+		obs_source_filter_remove(content_, noiseFilter_);
+		noiseFilter_ = nullptr;
+	}
+	OBSDataAutoRelease s = obs_data_create();
+	obs_data_set_string(s, "method", mode == 1 ? "rnnoise" : "speex");
+	obs_data_set_int(s, "suppress_level", audio_.denoiseLevel);
+	if (!noiseFilter_) {
+		noiseFilter_ = obs_source_create_private("noise_suppress_filter_v2", "GOYO 노이즈 제거", s);
+		if (!noiseFilter_) {
+			blog(LOG_WARNING, "[audio] %s: 노이즈 제거 필터를 만들지 못함", name_.c_str());
+			return;
+		}
+		// libobs 필터 배열은 처리 순서의 거꾸로다 (새 필터는 0번, 오디오는 배열 끝부터 처리).
+		// 앞 필터 바로 앞 칸에 두면 처리 순서로는 앞 필터 바로 다음, 뒤 필터보다 먼저
+		obs_source_filter_add(content_, noiseFilter_);
+		const int pre = obs_source_filter_get_index(content_, preFilter_);
+		if (pre > 0)
+			obs_source_filter_set_index(content_, noiseFilter_, size_t(pre - 1));
+		blog(LOG_INFO, "[audio] %s: 노이즈 제거 %s", name_.c_str(), mode == 1 ? "AI (RNNoise)" : "Speex");
+	} else if (audio_.denoiseLevel != noiseLevel_) {
+		obs_source_update(noiseFilter_, s); // Speex 세기만
+	}
+	noiseLevel_ = audio_.denoiseLevel;
+	noiseMode_ = mode;
 }
 
 namespace {
@@ -872,6 +916,18 @@ float Input::compressorDb() const
 {
 	auto *post = input_audio::postOf(postFilter_);
 	return post ? post->compDb.load(std::memory_order_relaxed) : 0.0f;
+}
+
+float Input::duckingDb() const
+{
+	auto *post = input_audio::postOf(postFilter_);
+	return post ? post->duckDb.load(std::memory_order_relaxed) : 0.0f;
+}
+
+bool Input::isSpeaking() const
+{
+	auto *post = input_audio::postOf(postFilter_);
+	return post && post->speaking.load(std::memory_order_relaxed);
 }
 
 bool Input::isGateOpen() const

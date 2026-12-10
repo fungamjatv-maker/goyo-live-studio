@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/InputAudio.h"
 
+#include <util/platform.h>
 #include <algorithm>
+#include <type_traits>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -152,6 +154,45 @@ constexpr float kAgcFloor = 0.00178f;  // -55 dBFS
 constexpr float kAgcMin = 0.251f;      // -12 dB
 constexpr float kAgcMax = 15.85f;      // +24 dB
 
+// 자동 덕킹 (D-119): 목소리 입력이 마지막으로 말한 시각. 모든 입력이 함께 본다 (오디오 스레드)
+std::atomic<uint64_t> g_lastVoiceNs{0};
+constexpr uint64_t kDuckHoldNs = 400000000ULL; // 말이 끊겨도 0.4초는 그대로 (숨 쉬는 사이에 음악이 튀지 않게)
+
+// 목소리 입력: 음소거 · 페이더 0이면 말해도 음악을 줄이지 않는다
+void detectVoice(PostState *st, float **ch, int count, uint32_t n)
+{
+	bool live = true;
+	if (obs_source_t *parent = st->context ? obs_filter_get_parent(st->context) : nullptr)
+		live = !obs_source_muted(parent) && obs_source_get_volume(parent) > 0.001f;
+	double sum = 0.0;
+	for (int c = 0; c < count; ++c)
+		for (uint32_t i = 0; i < n; ++i)
+			sum += double(ch[c][i]) * ch[c][i];
+	const float rms = float(std::sqrt(sum / double(std::max<uint32_t>(1, n) * uint32_t(count))));
+	const bool on = live && rms > st->duckThreshold.load(std::memory_order_relaxed);
+	st->speaking.store(on, std::memory_order_relaxed);
+	if (on)
+		g_lastVoiceNs.store(os_gettime_ns(), std::memory_order_relaxed);
+}
+
+// 음악 입력: 누가 말하면 부드럽게 줄이고(시정수 0.1초), 말이 끝나면 천천히 되돌린다(시정수 0.5초)
+void duck(PostState *st, float **ch, int count, uint32_t n, float rate)
+{
+	const uint64_t last = g_lastVoiceNs.load(std::memory_order_relaxed);
+	const bool voice = last && os_gettime_ns() - last < kDuckHoldNs;
+	const float target = voice ? st->duckAmount.load(std::memory_order_relaxed) : 1.0f;
+	const float down = 1.0f - std::exp(-1.0f / (0.1f * rate));
+	const float up = 1.0f - std::exp(-1.0f / (0.5f * rate));
+	float g = st->duckGain;
+	for (uint32_t i = 0; i < n; ++i) {
+		g += (target - g) * (target < g ? down : up);
+		for (int c = 0; c < count; ++c)
+			ch[c][i] *= g;
+	}
+	st->duckGain = g;
+	st->duckDb.store(20.0f * std::log10(std::max(g, 1e-6f)), std::memory_order_relaxed);
+}
+
 obs_audio_data *postAudio(void *data, obs_audio_data *audio)
 {
 	float *ch[2] = {reinterpret_cast<float *>(audio->data[0]), reinterpret_cast<float *>(audio->data[1])};
@@ -170,7 +211,12 @@ void registerFilter(const char *id, const char *name, obs_audio_data *(*fn)(void
 	info.output_flags = OBS_SOURCE_AUDIO;
 	info.get_name = [](void *type_data) -> const char * { return static_cast<const char *>(type_data); };
 	info.type_data = const_cast<char *>(name);
-	info.create = [](obs_data_t *, obs_source_t *) -> void * { return new State(); };
+	info.create = [](obs_data_t *, obs_source_t *context) -> void * {
+		auto *s = new State();
+		if constexpr (std::is_same_v<State, PostState>)
+			s->context = context;
+		return s;
+	};
 	info.destroy = [](void *data) { delete static_cast<State *>(data); };
 	info.filter_audio = fn;
 	obs_register_source(&info);
@@ -285,6 +331,19 @@ void processPost(PostState *st, float **ch, int count, uint32_t n, float rate)
 		st->agcDb.store(0.0f, std::memory_order_relaxed);
 	}
 
+	// 자동 덕킹 (D-119): 목소리는 처리 뒤 크기로 말하는지 보고, 음악은 줄인다 (둘 다인 입력은 자기를 줄이지 않는다)
+	const bool voice = st->duckVoice.load(std::memory_order_relaxed);
+	if (voice)
+		detectVoice(st, ch, count, n);
+	else
+		st->speaking.store(false, std::memory_order_relaxed);
+	if (st->duckMusic.load(std::memory_order_relaxed) && !voice) {
+		duck(st, ch, count, n, rate);
+	} else if (st->duckGain != 1.0f) {
+		st->duckGain = 1.0f;
+		st->duckDb.store(0.0f, std::memory_order_relaxed);
+	}
+
 	for (int c = 0; c < count; ++c)
 		keepPeak(st->outPeak[c], peakOf(ch[c], n));
 	if (count == 1)
@@ -305,6 +364,10 @@ AudioOptions limited(AudioOptions o)
 	o.compRatio = std::clamp(o.compRatio, 1.0f, AudioOptions::kMaxRatio);
 	o.compThreshold = std::clamp(o.compThreshold, -60.0f, 0.0f);
 	o.gateThreshold = std::clamp(o.gateThreshold, -100.0f, 0.0f);
+	o.denoise = std::clamp(o.denoise, 0, 2);
+	o.denoiseLevel = std::clamp(o.denoiseLevel, -60, -5);
+	o.duckThresholdDb = std::clamp(o.duckThresholdDb, -70.0f, -5.0f);
+	o.duckAmountDb = std::clamp(o.duckAmountDb, -40.0f, -3.0f);
 	return o;
 }
 
@@ -326,6 +389,10 @@ void configure(PreState *pre, PostState *post, const AudioOptions &o)
 		post->compOn.store(o.compOn);
 		post->gateThreshold.store(o.gateThreshold);
 		post->gateOn.store(o.gateOn);
+		post->duckThreshold.store(std::pow(10.0f, o.duckThresholdDb / 20.0f));
+		post->duckAmount.store(std::pow(10.0f, o.duckAmountDb / 20.0f));
+		post->duckVoice.store(o.duckVoice);
+		post->duckMusic.store(o.duckMusic);
 	}
 }
 
@@ -352,6 +419,12 @@ void save(obs_data_t *item, const AudioOptions &a)
 	obs_data_set_double(item, "comp_threshold", a.compThreshold);
 	obs_data_set_bool(item, "gate", a.gateOn);
 	obs_data_set_double(item, "gate_threshold", a.gateThreshold);
+	obs_data_set_int(item, "denoise", a.denoise);
+	obs_data_set_int(item, "denoise_level", a.denoiseLevel);
+	obs_data_set_bool(item, "duck_voice", a.duckVoice);
+	obs_data_set_double(item, "duck_threshold", a.duckThresholdDb);
+	obs_data_set_bool(item, "duck_music", a.duckMusic);
+	obs_data_set_double(item, "duck_amount", a.duckAmountDb);
 }
 
 AudioOptions load(obs_data_t *item)
@@ -381,7 +454,14 @@ AudioOptions load(obs_data_t *item)
 	a.compThreshold = dbl("comp_threshold", -18.0);
 	a.gateOn = obs_data_get_bool(item, "gate");
 	a.gateThreshold = dbl("gate_threshold", -100.0);
-	return a;
+	a.denoise = int(obs_data_get_int(item, "denoise"));
+	obs_data_set_default_int(item, "denoise_level", -30);
+	a.denoiseLevel = int(obs_data_get_int(item, "denoise_level"));
+	a.duckVoice = obs_data_get_bool(item, "duck_voice");
+	a.duckThresholdDb = dbl("duck_threshold", -40.0);
+	a.duckMusic = obs_data_get_bool(item, "duck_music");
+	a.duckAmountDb = dbl("duck_amount", -15.0);
+	return limited(a);
 }
 
 const char *channelKey(ChannelMode mode)
