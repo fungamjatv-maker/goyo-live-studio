@@ -1765,6 +1765,18 @@ void MainWindow::showForTest(const QString &what)
 {
 	const QStringList p = what.split(QLatin1Char(':'));
 	const auto number = [&](int i) { return i < p.size() ? p[i].toInt() : 0; };
+	// 최종 검수용: 환경 변수 GOYO_TEST_GRAB=파일 앞부분이면 4초 뒤 떠 있는 창(메인 창 빼고)을 그림으로 저장하고 끝낸다
+	if (const QString grab = qEnvironmentVariable("GOYO_TEST_GRAB"); !grab.isEmpty())
+		QTimer::singleShot(4000, this, [this, grab]() {
+			int n = 0;
+			for (QWidget *w : QApplication::topLevelWidgets())
+				if (w != this && w->isVisible() && w->width() > 80 && w->height() > 60) {
+					const QString file = QStringLiteral("%1_%2.png").arg(grab).arg(n++);
+					blog(LOG_INFO, "[test] grab %s %dx%d %s", w->metaObject()->className(), w->width(), w->height(),
+					     w->grab().save(file) ? "저장" : "실패");
+				}
+			QApplication::exit(0);
+		});
 	if (p[0] == QLatin1String("web")) { // web:포트[:시험 비밀번호]
 		QString error;
 		if (!web_->listen(number(1), QStringLiteral("admin"), p.value(2).toStdString(), error))

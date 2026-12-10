@@ -189,7 +189,8 @@ public:
 			b->setProperty("design", QString::fromLatin1(list[i].key));
 			b->setFocusPolicy(Qt::NoFocus);
 			b->setStyleSheet(QStringLiteral("QToolButton{border:2px solid transparent;border-radius:6px;padding:3px}"
-							"QToolButton:checked{border-color:#4dabf7;background:rgba(77,171,247,60);color:#ffffff;font-weight:700}"));
+							// 밝은 창(입력 설정)과 어두운 창(입력 추가) 모두에서 읽히게 진한 파랑 + 흰 글자
+							"QToolButton:checked{border-color:#4dabf7;background:#2b77c4;color:#ffffff;font-weight:700}"));
 			b->setToolTip(QStringLiteral("Click to choose, double-click to see it large"));
 			b->installEventFilter(this);
 			group_->addButton(b, i);

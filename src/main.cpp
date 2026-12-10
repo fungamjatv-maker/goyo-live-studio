@@ -100,7 +100,7 @@ int main(int argc, char *argv[])
 			const int seconds = std::max(1, args[idx + 1].toInt());
 			QTimer::singleShot(2000, &window, [&window, seconds]() { window.startIsoForTest(seconds); });
 		}
-		// --audio-settings-test <탭>: 소리가 있는 첫 입력의 오디오 설정 창을 그 탭(0 일반, 1 플러그인, 2 EQ, 3 컴프레서, 4 노이즈 게이트, 5 채널 믹서, 6 버스 믹서)으로 연다. 10·20·30을 더하면 MASTER·BUS A·BUS B 창 (D-055 화면 확인)
+		// --audio-settings-test <탭>: 소리가 있는 첫 입력의 오디오 설정 창을 그 탭(0 일반, 1 플러그인, 2 EQ, 3 컴프레서, 4 노이즈 게이트, 5 노이즈 제거, 6 덕킹, 7 채널 믹서, 8 버스 믹서)으로 연다. 버스 창에는 노이즈 제거 · 덕킹이 없어 5 채널 믹서. 10·20·30을 더하면 MASTER·BUS A·BUS B 창 (D-055 화면 확인)
 		if (const int idx = args.indexOf(QStringLiteral("--audio-settings-test")); idx > 0 && idx + 1 < args.size()) {
 			const int tab = args[idx + 1].toInt();
 			QTimer::singleShot(1500, &window, [&window, tab]() { window.openAudioSettingsForTest(tab); });
