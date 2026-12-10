@@ -1886,8 +1886,14 @@ void MainWindow::showForTest(const QString &what)
 		QTimer::singleShot(0, this, [this]() { addInput(int(core::Input::Kind::Template)); });
 	} else if (p[0] == QLatin1String("input")) {
 		editInput(studio_->inputByNumber(number(1)));
-		if (inputDialog_)
+		if (inputDialog_) {
 			inputDialog_->showTab(number(2));
+			// input:번호:탭:파일 → 창 모습을 그림으로 저장 (화면 확인용)
+			if (!p.value(3).isEmpty())
+				QTimer::singleShot(1500, inputDialog_, [d = inputDialog_.data(), file = p.mid(3).join(QLatin1Char(':'))]() {
+					blog(LOG_INFO, "[test] 입력 설정 창 %dx%d %s", d->width(), d->height(), d->grab().save(file) ? "저장" : "실패");
+				});
+		}
 	}
 }
 

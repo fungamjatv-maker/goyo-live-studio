@@ -33,6 +33,8 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScreen>
+#include <QGuiApplication>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
@@ -256,7 +258,6 @@ InputSettingsDialog::InputSettingsDialog(core::Studio &studio, Input *input, QWi
 {
 	setObjectName(QStringLiteral("InputSettings"));
 	setWindowTitle(QStringLiteral("Input: %1").arg(inputText(input)));
-	resize(860, 800);
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(0, 0, 0, 0);
 	root->setSpacing(0);
@@ -325,6 +326,20 @@ InputSettingsDialog::InputSettingsDialog(core::Studio &studio, Input *input, QWi
 	});
 	refresh();
 	updateOutline();
+
+	// 창 크기: 내용 폭에 맞추되 화면(작업 표시줄 뺀 영역)을 넘지 않게. 페이지는 스크롤된다
+	// (작은 화면에서 제목 줄이 화면 밖으로 나가고 채팅 견본이 잘리던 문제)
+	QSize want(1000, 900);
+	if (QScreen *screen = parent ? parent->screen() : QGuiApplication::primaryScreen()) {
+		const QRect area = screen->availableGeometry();
+		if (area.height() < 1000)
+			display_->setFixedHeight(std::max(180, area.height() / 4)); // 낮은 화면: 아래 화면을 줄여 설정 칸을 넓게
+		want = want.boundedTo(QSize(area.width() - 40, area.height() - 60));
+		resize(want);
+		move(area.center() - rect().center());
+	} else {
+		resize(want);
+	}
 }
 
 InputSettingsDialog::~InputSettingsDialog()

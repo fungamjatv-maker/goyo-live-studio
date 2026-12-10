@@ -16,6 +16,8 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QScrollArea>
+#include <QFrame>
 #include <QVBoxLayout>
 #include <QWidgetAction>
 
@@ -69,11 +71,16 @@ TabPages::TabPages(QWidget *parent) : QWidget(parent)
 
 QWidget *TabPages::addPage(const QString &title, bool light)
 {
-	auto *page = new QWidget(stack_);
+	// 페이지가 창보다 길면 줄여서 겹치지 않고 스크롤되게 (작은 화면에서 채팅 견본 · 위치 편집기가 잘리던 문제)
+	auto *scroll = new QScrollArea(stack_);
+	scroll->setWidgetResizable(true);
+	scroll->setFrameShape(QFrame::NoFrame);
+	auto *page = new QWidget(scroll);
 	page->setObjectName(QStringLiteral("VPage"));
 	page->setProperty("light", light);
 	page->setAttribute(Qt::WA_StyledBackground);
-	stack_->addWidget(page);
+	scroll->setWidget(page);
+	stack_->addWidget(scroll);
 	list_->addItem(title);
 	if (list_->count() == 1)
 		list_->setCurrentRow(0);
