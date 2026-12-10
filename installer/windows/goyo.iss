@@ -67,7 +67,7 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\bin\64bit\{#AppExe}"; Working
 [Run]
 Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Microsoft Visual C++ 런타임 설치 중..."; Flags: waituntilterminated; Check: NeedsVcRedist
 Filename: "{app}\bin\64bit\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; WorkingDir: "{app}\bin\64bit"; Flags: nowait postinstall skipifsilent
-; 앱 안에서 업데이트했을 때(/SILENT /UPDATE=1): 설치가 끝나면 앱을 다시 띄운다
+; 앱 안에서 업데이트했을 때(/VERYSILENT /UPDATE=1): 설치가 끝나면 앱을 다시 띄운다
 Filename: "{app}\bin\64bit\{#AppExe}"; WorkingDir: "{app}\bin\64bit"; Flags: nowait runasoriginaluser skipifnotsilent; Check: IsUpdate
 
 [Code]

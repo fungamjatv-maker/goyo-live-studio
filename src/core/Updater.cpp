@@ -576,11 +576,11 @@ bool Updater::launchInstaller(const QString &reopen, QString *error)
 		return false;
 	}
 #ifdef Q_OS_WIN
-	// 설치 파일을 조용히(진행 창만) 실행한다. /UPDATE=1이면 설치가 끝난 뒤 앱을 다시 띄운다(goyo.iss).
+	// 설치 파일을 창 없이 조용히 실행한다 (관리자 확인만 뜸, D-105). /UPDATE=1이면 설치가 끝난 뒤 앱을 다시 띄운다(goyo.iss).
 	// 관리자 권한 확인(UAC)이 필요할 수 있어 CreateProcess 대신 ShellExecuteEx로 연다
 	Q_UNUSED(reopen)
 	const std::wstring exe = QDir::toNativeSeparators(stagedApp_).toStdWString();
-	const std::wstring params = L"/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=1";
+	const std::wstring params = L"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /UPDATE=1";
 	SHELLEXECUTEINFOW sei = {};
 	sei.cbSize = sizeof(sei);
 	sei.fMask = SEE_MASK_NOASYNC;
