@@ -42,10 +42,13 @@ signals:
 protected:
 	void mouseDoubleClickEvent(QMouseEvent *event) override;
 	void mousePressEvent(QMouseEvent *event) override;
+	void resizeEvent(QResizeEvent *event) override;
 
 private:
 	bool basic_ = false;
 	QMenu *fullscreenMenu_ = nullptr;
+	QToolButton *fullscreenButton_ = nullptr; // 막대 한가운데 (vMix처럼), 레이아웃 밖에서 직접 놓는다
+	void placeFullscreen();
 	QMenu *settingsMenu_ = nullptr;
 	QToolButton *settingsButton_ = nullptr;
 	QMenu *helpMenu_ = nullptr;

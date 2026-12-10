@@ -101,8 +101,11 @@ TopBar::TopBar(QWidget *parent) : QWidget(parent)
 		l->addWidget(b);
 		return b;
 	};
-	menuButton(QStringLiteral("Fullscreen  ▾"), QStringLiteral("Show the Output or Preview on a display"), fullscreenMenu_);
-	l->addSpacing(16);
+	// Fullscreen: 막대 한가운데에 파란 단추 (vMix처럼). 레이아웃에 넣지 않고 resizeEvent에서 가운데로 옮긴다
+	fullscreenButton_ = menuButton(QStringLiteral("Fullscreen  ▾"), QStringLiteral("Show the Output or Preview on a display"), fullscreenMenu_);
+	l->removeWidget(fullscreenButton_);
+	fullscreenButton_->setObjectName(QStringLiteral("FullscreenButton"));
+	fullscreenButton_->setMinimumWidth(120);
 	auto *pause = fileButton(QString(), QStringLiteral("Pause Inputs"), this);
 	pause->setToolTip(QStringLiteral("Pause all playing inputs"));
 	auto *basic = fileButton(QString(), QStringLiteral("Basic"), this);
@@ -192,6 +195,27 @@ void TopBar::setUpdateBadge(const QString &version)
 	settingsButton_->setProperty("update", !version.isEmpty());
 	settingsButton_->style()->unpolish(settingsButton_);
 	settingsButton_->style()->polish(settingsButton_);
+}
+
+void TopBar::resizeEvent(QResizeEvent *event)
+{
+	QWidget::resizeEvent(event);
+	placeFullscreen();
+}
+
+void TopBar::placeFullscreen()
+{
+	if (!fullscreenButton_)
+		return;
+	const QSize s(std::max(fullscreenButton_->sizeHint().width(), fullscreenButton_->minimumWidth()), 24);
+	// 창이 좁아 가운데가 왼쪽 단추(New … Last)와 겹치면 그 오른쪽 끝에 붙인다
+	int leftEnd = 0;
+	for (QWidget *w : findChildren<QWidget *>(Qt::FindDirectChildrenOnly))
+		if (w != fullscreenButton_ && w->isVisible() && w->geometry().center().x() < width() / 2)
+			leftEnd = std::max(leftEnd, w->geometry().right());
+	const int x = std::max((width() - s.width()) / 2, leftEnd + 12);
+	fullscreenButton_->setGeometry(x, (height() - s.height()) / 2, s.width(), s.height());
+	fullscreenButton_->raise();
 }
 
 void TopBar::mouseDoubleClickEvent(QMouseEvent *event)

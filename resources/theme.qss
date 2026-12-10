@@ -891,3 +891,7 @@ QPushButton#VerticalButton[tone="on"] { border: 1px solid #ff6a88;
 	background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #ff2d55, stop:1 #8e44ff); }
 QPushButton#VerticalButton[tone="live"] { border: 1px solid #ff8a9e; background-color: #d0102f; }
 QPushButton#VerticalButton[tone="weak"] { border: 1px solid #ffb066; background-color: #e8710a; }
+/* Fullscreen: 상단 막대 한가운데의 파란 단추 (vMix처럼) */
+QToolButton#FullscreenButton { background-color: #1f6fd1; border: 1px solid #3a8bf0; color: #ffffff; font-weight: 700; }
+QToolButton#FullscreenButton:hover { background-color: #2f80e6; border-color: #5aa2ff; }
+QToolButton#FullscreenButton:pressed, QToolButton#FullscreenButton:open { background-color: #1859ab; }
