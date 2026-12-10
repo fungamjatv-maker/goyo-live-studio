@@ -350,8 +350,12 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	lower_ = lower;
 	lower->setContentsMargins(0, 0, 0, 0);
 	lower->setSpacing(0);
+	// 입력 창을 떼어 냈을 때 그 자리를 비워 두는 빈칸 (믹서가 왼쪽으로 당겨지지 않고 제자리에 남게)
+	inputsGap_ = new QWidget(lowerBox_);
+	inputsGap_->hide();
+	lower->addWidget(inputsGap_, 1);
 	inputs_ = new InputPanel(*studio_, lowerBox_);
-	lower->addWidget(inputs_, 1);
+	lower->insertWidget(0, inputs_, 1);
 	mixer_ = new AudioMixerPanel(*studio_, lowerBox_);
 	auto *mixerDivider = new Divider(Qt::Vertical, QStringLiteral("Drag to change the width of the Audio Mixer\nDouble-click to reset"), lowerBox_);
 	mixerDivider->onDrag = [this](int globalX) { dragMixer(globalX); };
@@ -845,11 +849,11 @@ void MainWindow::dockPanel(QWidget *panel, QWidget *window, const QString &geome
 
 void MainWindow::updateLowerRow()
 {
-	// 입력 창을 떼어 내면 믹서가 아래 줄 전체 폭을 쓴다 (믹서도 떼어 내면 아래 줄은 빈다)
-	const bool fill = inputs_->isDetached() && !mixer_->isDetached();
-	mixer_->setFillWidth(fill);
+	// 입력 창을 떼어 내도 믹서는 원래 자리 · 원래 폭 그대로 (입력 자리는 빈칸). 믹서도 떼어 내면 아래 줄은 빈다
+	mixer_->setFillWidth(false);
 	if (!mixer_->isDetached())
-		lower_->setStretchFactor(mixer_, fill ? 1 : 0);
+		lower_->setStretchFactor(mixer_, 0);
+	inputsGap_->setVisible(inputs_->isDetached() && !mixer_->isDetached());
 	// 둘 다 떼어 내면 아래 영역을 숨기고 모니터가 그만큼 쓴다
 	const bool empty = inputs_->isDetached() && mixer_->isDetached();
 	lowerBox_->setVisible(!empty);

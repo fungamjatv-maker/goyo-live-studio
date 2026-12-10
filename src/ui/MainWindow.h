@@ -243,6 +243,7 @@ private:
 	QWidget *lowerBox_ = nullptr;    // 아래 영역 위젯 (모니터가 쓰고 남은 높이)
 	QWidget *divider_ = nullptr;      // 모니터와 아래 영역 사이 막대 (끌면 모니터 높이)
 	QWidget *mixerDivider_ = nullptr; // 입력과 믹서 사이 막대 (끌면 믹서 폭)
+	QWidget *inputsGap_ = nullptr; // 입력 창을 떼어 냈을 때 그 자리를 비워 두는 빈칸
 	QWidget *monitorRow_ = nullptr;
 	QWidget *content_ = nullptr;
 	double monitorShare_ = 0; // 모니터 줄이 쓰는 높이의 비율 (0 = 자동: 폭에 맞춘 16:9)
