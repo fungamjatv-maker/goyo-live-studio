@@ -1951,6 +1951,36 @@ void MainWindow::showForTest(const QString &what)
 		QTimer::singleShot(0, this, [this, in = studio_->inputByNumber(number(1))]() { editTitle(in); });
 	} else if (p[0] == QLatin1String("title")) {
 		QTimer::singleShot(0, this, [this]() { addInput(int(core::Input::Kind::Template)); });
+	} else if (p[0] == QLatin1String("clip")) { // clip:폴더 → 쇼츠 클립 버퍼 켜고 8초 뒤 저장 (D-117 시험). 파일은 폴더로 옮긴다
+		const QString dir = p.mid(1).join(QLatin1Char(':'));
+		QTimer::singleShot(500, this, [this]() {
+			studio_->vertical().setEnabled(true);
+			showVerticalWindow();
+			std::string error;
+			if (!studio_->outputs().startClipBuffer(15, error))
+				blog(LOG_WARNING, "[test] clip 시작 실패: %s", error.c_str());
+		});
+		QTimer::singleShot(4000, this, [this, dir]() {
+			verticalWindow_->refresh();
+			verticalWindow_->snapshot().save(dir + QStringLiteral("/clip-filling.png"));
+		});
+		QTimer::singleShot(9000, this, [this]() {
+			std::string error;
+			blog(LOG_INFO, "[test] clip 저장 요청 %s %s", studio_->outputs().saveClip(error) ? "됨" : "실패", error.c_str());
+			std::string again;
+			blog(LOG_INFO, "[test] clip 겹친 저장 막힘: %s", studio_->outputs().saveClip(again) ? "아니오" : again.c_str());
+		});
+		QTimer::singleShot(13000, this, [this, dir]() {
+			const auto st = studio_->outputs().clipStatus();
+			verticalWindow_->refresh();
+			verticalWindow_->snapshot().save(dir + QStringLiteral("/clip-saved.png"));
+			blog(LOG_INFO, "[test] clip 저장 %d개, 저장 중 %d, 파일 %s", st.saved, st.saving, st.lastPath.c_str());
+			if (!st.lastPath.empty())
+				QFile::rename(QString::fromStdString(st.lastPath), dir + QStringLiteral("/clip.mp4"));
+			studio_->outputs().stopClipBuffer();
+			blog(LOG_INFO, "[test] clip 정지 후 켜짐 %d", studio_->outputs().clipStatus().active);
+		});
+		QTimer::singleShot(14000, this, []() { QApplication::exit(0); });
 	} else if (p[0] == QLatin1String("speed")) { // speed:폴더 → 속도 측정 창 (D-116 시험)
 		const QString dir = p.mid(1).join(QLatin1Char(':'));
 		openSpeedTest(0);

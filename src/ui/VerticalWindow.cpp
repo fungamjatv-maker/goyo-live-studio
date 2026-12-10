@@ -5,6 +5,7 @@
 #include "core/Input.h"
 #include "core/Picture.h"
 #include "core/Studio.h"
+#include "core/Outputs.h"
 #include "core/VerticalCanvas.h"
 #include "ui/DisplayWidget.h"
 #include "ui/VmixWidgets.h"
@@ -14,6 +15,9 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -24,7 +28,10 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSettings>
 #include <QTimer>
+#include <QUrl>
+#include <util/platform.h>
 #include <QVBoxLayout>
 
 namespace goyo::ui {
@@ -312,6 +319,7 @@ VerticalWindow::VerticalWindow(core::Studio &studio, QWidget *parent) : QWidget(
 					   "Choosing 9:16 for a destination turns it on."));
 	head->addWidget(toggle_, 0, Qt::AlignTop);
 	rl->addLayout(head);
+	const int clipAt = rl->count(); // 쇼츠 클립은 머리 바로 아래 (스크롤 없이 보이게)
 
 	// ---- 꾸밈 ----
 	rl->addWidget(section(QStringLiteral("Layout"), panel));
@@ -415,6 +423,84 @@ VerticalWindow::VerticalWindow(core::Studio &studio, QWidget *parent) : QWidget(
 	actions->addWidget(setup);
 	actions->addStretch(1);
 	rl->addLayout(actions);
+
+	// ---- 쇼츠 클립 (D-117): 켜 두면 세로 화면 최근 N초를 메모리에 두고, Save Clip을 누를 때만 파일로 ----
+	rl->insertWidget(clipAt, section(QStringLiteral("Shorts Clips"), panel));
+	auto *clipCard = new QFrame(panel);
+	clipCard->setObjectName(QStringLiteral("VCard"));
+	auto *cl2 = new QVBoxLayout(clipCard);
+	cl2->setContentsMargins(12, 10, 12, 10);
+	cl2->setSpacing(8);
+	auto *clipRow = new QHBoxLayout();
+	clipToggle_ = new QPushButton(QStringLiteral("Clip Buffer OFF"), clipCard);
+	clipToggle_->setObjectName(QStringLiteral("VAction"));
+	clipToggle_->setCheckable(true);
+	clipToggle_->setCursor(Qt::PointingHandCursor);
+	clipToggle_->setToolTip(QStringLiteral("Keep the last seconds of the 9:16 screen in memory so you can save a clip"));
+	clipRow->addWidget(clipToggle_);
+	clipLength_ = new QComboBox(clipCard);
+	for (int s : {15, 30, 45, 60, 90})
+		clipLength_->addItem(QStringLiteral("Last %1 s").arg(s), s);
+	{
+		const int want = QSettings().value(QStringLiteral("shortsClip/seconds"), 30).toInt();
+		const int at = clipLength_->findData(want);
+		clipLength_->setCurrentIndex(at >= 0 ? at : 1);
+		studio_.outputs().setClipSeconds(clipLength_->currentData().toInt());
+	}
+	clipRow->addWidget(clipLength_);
+	clipSave_ = new QPushButton(QStringLiteral("✂  Save Clip"), clipCard);
+	clipSave_->setObjectName(QStringLiteral("VShorts"));
+	clipSave_->setCursor(Qt::PointingHandCursor);
+	clipSave_->setToolTip(QStringLiteral("Save what just happened on the 9:16 screen as an MP4 (web control: SaveShortsClip)"));
+	clipRow->addWidget(clipSave_);
+	clipRow->addStretch(1);
+	auto *openFolder = new QPushButton(QStringLiteral("Open Folder"), clipCard);
+	openFolder->setObjectName(QStringLiteral("VAction"));
+	openFolder->setCursor(Qt::PointingHandCursor);
+	clipRow->addWidget(openFolder);
+	cl2->addLayout(clipRow);
+	clipState_ = new QLabel(clipCard);
+	clipState_->setWordWrap(true);
+	clipState_->setStyleSheet(QStringLiteral("color:#a8a8b8;"));
+	cl2->addWidget(clipState_);
+	rl->insertWidget(clipAt + 1, clipCard);
+	clipCard->setToolTip(QStringLiteral("Nothing is saved on its own: turn on the Clip Buffer, and press Save Clip right after a good moment.\n"
+					    "The clip is the 9:16 screen at 1080x1920 with the program sound, ready to upload as a Short.\n"
+					    "Works with or without streaming."));
+	connect(clipToggle_, &QPushButton::toggled, this, [this](bool on) {
+		if (loading_)
+			return;
+		core::Outputs &out = studio_.outputs();
+		if (on) {
+			if (!studio_.vertical().enabled())
+				toggle_->setChecked(true); // 세로 화면이 꺼져 있으면 켠다
+			std::string error;
+			if (!out.startClipBuffer(clipLength_->currentData().toInt(), error))
+				QMessageBox::warning(this, QStringLiteral("Shorts Clips"), QString::fromStdString(error));
+		} else {
+			out.stopClipBuffer();
+		}
+		refreshClip();
+	});
+	connect(clipLength_, &QComboBox::currentIndexChanged, this, [this](int) {
+		const int s = clipLength_->currentData().toInt();
+		QSettings().setValue(QStringLiteral("shortsClip/seconds"), s);
+		core::Outputs &out = studio_.outputs();
+		out.setClipSeconds(s);
+		if (out.clipStatus().active) { // 길이를 바꾸면 버퍼를 새로 (이전 내용은 버린다)
+			out.stopClipBuffer();
+			std::string error;
+			if (!out.startClipBuffer(s, error))
+				QMessageBox::warning(this, QStringLiteral("Shorts Clips"), QString::fromStdString(error));
+		}
+		refreshClip();
+	});
+	connect(clipSave_, &QPushButton::clicked, this, &VerticalWindow::saveClip);
+	connect(openFolder, &QPushButton::clicked, this, [this]() {
+		const QString dir = QString::fromStdString(studio_.outputs().clipFolder());
+		QDir().mkpath(dir);
+		QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+	});
 	rl->addStretch(1);
 
 	// ---- 연결 ----
@@ -713,6 +799,56 @@ void VerticalWindow::refresh()
 		toggle_->setChecked(studio_.vertical().enabled());
 		loading_ = false;
 	}
+	refreshClip();
+}
+
+void VerticalWindow::saveClip()
+{
+	std::string error;
+	if (!studio_.outputs().saveClip(error)) {
+		QMessageBox::information(this, QStringLiteral("Shorts Clips"), QString::fromStdString(error));
+		return;
+	}
+	refreshClip();
+	// 저장은 몇백 ms (먹싱 스레드). 끝나면 글자를 바꾼다
+	for (int ms : {300, 800, 1500, 3000})
+		QTimer::singleShot(ms, this, &VerticalWindow::refreshClip);
+}
+
+void VerticalWindow::refreshClip()
+{
+	const core::Outputs::ClipStatus st = studio_.outputs().clipStatus();
+	if (clipToggle_->isChecked() != st.active) {
+		loading_ = true;
+		clipToggle_->setChecked(st.active);
+		loading_ = false;
+	}
+	if (st.active && clipLength_->currentData().toInt() != st.seconds) { // 웹 컨트롤 등 다른 곳에서 켰음
+		const int at = clipLength_->findData(st.seconds);
+		if (at >= 0) {
+			const QSignalBlocker block(clipLength_);
+			clipLength_->setCurrentIndex(at);
+		}
+	}
+	clipToggle_->setText(st.active ?QStringLiteral("● Clip Buffer ON") : QStringLiteral("Clip Buffer OFF"));
+	clipToggle_->setStyleSheet(st.active ? QStringLiteral("QPushButton{background:#1f6f3a;border-color:#2fa85a;}") : QString());
+	clipSave_->setEnabled(st.active && !st.saving);
+	clipSave_->setText(st.saving ? QStringLiteral("Saving…") : QStringLiteral("✂  Save Clip"));
+	QString text;
+	if (!st.active) {
+		text = QStringLiteral("Off — nothing is kept. Turn it on, then press Save Clip right after a good moment.");
+	} else {
+		const int have = int((int64_t(os_gettime_ns()) - st.startedNs) / 1000000000);
+		text = have < st.seconds ? QStringLiteral("Keeping the 9:16 screen · %1 of %2 s ready").arg(have).arg(st.seconds)
+					 : QStringLiteral("Keeping the last %1 s of the 9:16 screen").arg(st.seconds);
+	}
+	if (!st.lastPath.empty())
+		text += QStringLiteral("<br><span style='color:#7fe0a0'>Saved %1 clip%2 · last: %3</span>")
+				.arg(st.saved)
+				.arg(st.saved > 1 ? "s" : "")
+				.arg(QFileInfo(QString::fromStdString(st.lastPath)).fileName().toHtmlEscaped());
+	clipState_->setText(text);
+	clipSavedSeen_ = st.saved;
 }
 
 } // namespace goyo::ui

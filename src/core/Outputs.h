@@ -249,6 +249,24 @@ public:
 	int64_t isoStartedNs() const { return isoStartedNs_; }
 	const std::string &isoError() const { return isoError_; }
 
+	// ---- 쇼츠 클립 (D-117): 세로 화면 최근 N초를 메모리에 두고, 사용자가 누를 때만 mp4로 저장 ----
+	struct ClipStatus {
+		bool active = false;   // 클립 버퍼가 돌고 있음
+		bool saving = false;   // 저장 중
+		int seconds = 0;       // 버퍼 길이
+		int64_t startedNs = 0; // 버퍼 시작 (os_gettime_ns): 아직 seconds보다 짧으면 그만큼만 저장된다
+		int saved = 0;         // 이번 실행에서 저장한 클립 수 (늘면 새 파일)
+		std::string lastPath;  // 마지막으로 저장한 파일
+		std::string error;
+	};
+	bool startClipBuffer(int seconds, std::string &error);
+	int clipSeconds() const { return clipSeconds_; } // 마지막으로 고른 길이 (웹 컨트롤도 이 값)
+	void setClipSeconds(int seconds) { clipSeconds_ = seconds; }
+	void stopClipBuffer();
+	bool saveClip(std::string &error);
+	ClipStatus clipStatus() const;
+	std::string clipFolder() const; // 녹화 폴더/Shorts Clips
+
 	// 앱 종료: 모든 출력을 바로 멈춘다 (OBS 프론트엔드 종료와 같이 force stop)
 	void shutdown();
 
@@ -330,6 +348,9 @@ private:
 	std::vector<std::unique_ptr<Iso>> isos_;
 	int64_t isoStartedNs_ = 0;
 	std::string isoError_;
+	struct Clipper;
+	std::unique_ptr<Clipper> clip_;
+	int clipSeconds_ = 30;
 	void onIsoState(Iso *iso, State state, const std::string &error);
 	void reapIsos(); // 끝난 개별 녹화의 출력·인코더·뷰 해제
 };

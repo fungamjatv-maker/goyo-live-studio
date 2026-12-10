@@ -246,6 +246,13 @@ bool WebController::run(const QUrlQuery &q, QString &error)
 		return done(out.startStreaming(coreError));
 	if (fn == QLatin1String("StopStreaming") || fn == QLatin1String("StartStopStreaming"))
 		return out.stopStreaming(), true;
+	// 쇼츠 클립 (D-117): 버퍼 켜기/끄기, 지금까지 N초 저장
+	if (fn == QLatin1String("StartShortsClipBuffer"))
+		return done(out.startClipBuffer(out.clipSeconds(), coreError));
+	if (fn == QLatin1String("StopShortsClipBuffer"))
+		return out.stopClipBuffer(), true;
+	if (fn == QLatin1String("SaveShortsClip"))
+		return done(out.saveClip(coreError));
 	if (fn == QLatin1String("StartMultiCorder"))
 		return done(studio_.startIsoRecording(coreError));
 	if (fn == QLatin1String("StopMultiCorder"))

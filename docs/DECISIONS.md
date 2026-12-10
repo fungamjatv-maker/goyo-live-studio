@@ -1425,3 +1425,11 @@
   - "Fix Quality for Next Stream": 목적지별 최근 60초 실제 전송 평균의 합으로 권장 (그 값의 90%가 되게)
 - core는 moc를 안 쓰므로 SpeedTest는 신호 대신 콜백
 - 시험: 이 PC 9.3 Mbps → 16:9 3.8 / 9:16 2.5 Mbps 권장, 적용 확인 (시험 모드라 streaming.json 안 바뀜). 느린 서버(-readrate 0.4)로 막대 표시 확인. 훅 --show speed:폴더, health:폴더
+## D-117: 쇼츠 클립 저장 — 수동 (2026-12-10)
+- 사용자 요청: "쇼츠 클립 저장도 작업해, 물론 수동으로 작동하게"
+- 9:16 창 맨 위 "Shorts Clips": Clip Buffer 켜기/끄기(사용자가 켬) · 길이 15/30/45/60/90초 · Save Clip(누를 때만 저장) · Open Folder. 저절로 저장하는 것은 없다
+- libobs 공식 replay_buffer 출력(메모리에 최근 N초, proc "save", 신호 "saved", get_last_replay)을 그대로 썼다. 세로 화면 소스 → 자기 뷰(1080x1920) → H.264 8 Mbps CBR, 키프레임 1초(잘린 첫 부분이 짧게) + AAC 160 kbps(MASTER). 송출 인코더와 따로라 송출 화질·자동 비트레이트에 영향이 없다
+- 저장 위치: 녹화 폴더\Shorts Clips, 파일 이름 "Shorts 날짜 시각.mp4". 저장 중에 다시 누르면 막는다
+- 웹 컨트롤(스트림덱·휴대폰): StartShortsClipBuffer / StopShortsClipBuffer / SaveShortsClip. 길이는 QSettings shortsClip/seconds
+- 해제 순서: 신호 끊기 → 출력 → 인코더 → 뷰 (Iso와 같은 순서). 종료(shutdown) 때 정지
+- 시험: --show clip:폴더 → 1080x1920 h264+aac 8.4초 파일, 겹친 저장 막힘, 정지 확인

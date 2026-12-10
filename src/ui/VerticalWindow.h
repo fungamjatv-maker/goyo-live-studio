@@ -68,6 +68,14 @@ private:
 	ValueRow *chatY_ = nullptr, *chatH_ = nullptr, *chatScale_ = nullptr;
 	QLabel *chatHint_ = nullptr;
 	QVBoxLayout *destList_ = nullptr;
+	// 쇼츠 클립 (D-117): 사용자가 켜고, 사용자가 눌러 저장
+	void refreshClip();
+	void saveClip();
+	QPushButton *clipToggle_ = nullptr;
+	QComboBox *clipLength_ = nullptr;
+	QPushButton *clipSave_ = nullptr;
+	QLabel *clipState_ = nullptr;
+	int clipSavedSeen_ = 0;
 	QString destKey_; // 마지막으로 그린 목적지 목록 (같으면 다시 만들지 않음)
 	QString inputsKey_;
 	core::VerticalLayout shown_; // 화면에 보이는 값 (프로젝트를 다시 열면 달라진다)

@@ -21,6 +21,7 @@
 #include <cstring>
 #include <ctime>
 #include <iterator>
+#include <mutex>
 #include <random>
 
 namespace goyo::core {
@@ -767,6 +768,7 @@ Outputs::~Outputs()
 	encoderSets_.clear(); // 출력을 놓은 뒤 인코더·자르기 뷰
 	recorder_.reset();
 	isos_.clear(); // 출력 → 인코더 → 뷰 순서로 해제 (Iso::destroy)
+	clip_.reset();
 }
 
 void Outputs::notify()
@@ -2097,6 +2099,180 @@ void Outputs::shutdown()
 	for (auto &iso : isos_)
 		if (iso->output && obs_output_active(iso->output))
 			obs_output_force_stop(iso->output);
+	stopClipBuffer();
+}
+
+// ---------------------------------------------------------------- 쇼츠 클립 (D-117)
+
+// 세로 화면 → 자기 뷰 → 인코더 → replay_buffer(메모리). 저장은 proc "save", 끝나면 "saved" 신호(먹싱 스레드)
+struct Outputs::Clipper {
+	obs_view_t *view = nullptr;
+	OBSEncoderAutoRelease video;
+	OBSEncoderAutoRelease audio;
+	OBSOutputAutoRelease output;
+	OBSSignal sigSaved;
+	int seconds = 0;
+	int64_t startedNs = 0;
+	mutable std::mutex m; // 아래는 먹싱 스레드에서도 쓴다
+	bool saving = false;
+	int saved = 0;
+	std::string lastPath;
+	std::string error;
+
+	static void onSaved(void *param, calldata_t *)
+	{
+		auto *self = static_cast<Clipper *>(param);
+		calldata_t cd = {};
+		std::string path;
+		if (proc_handler_call(obs_output_get_proc_handler(self->output), "get_last_replay", &cd)) {
+			const char *p = calldata_string(&cd, "path");
+			path = p ? p : "";
+		}
+		calldata_free(&cd);
+		std::lock_guard<std::mutex> lock(self->m);
+		self->saving = false;
+		self->lastPath = path;
+		++self->saved;
+		blog(LOG_INFO, "[clip] 저장: %s", path.c_str());
+	}
+	~Clipper()
+	{
+		sigSaved.Disconnect();
+		if (output && obs_output_active(output))
+			obs_output_force_stop(output);
+		output = nullptr; // 출력 → 인코더 → 뷰 순서
+		video = nullptr;
+		audio = nullptr;
+		if (view) {
+			obs_view_remove(view);
+			obs_view_set_source(view, 0, nullptr);
+			obs_view_destroy(view);
+		}
+	}
+};
+
+std::string Outputs::clipFolder() const
+{
+	return recordFolder() + kSep + "Shorts Clips";
+}
+
+bool Outputs::startClipBuffer(int seconds, std::string &error)
+{
+	if (clip_ && clip_->output && obs_output_active(clip_->output))
+		return true;
+	clip_.reset();
+	obs_source_t *vsrc = verticalSource ? verticalSource() : nullptr;
+	if (!vsrc) {
+		error = "The vertical canvas is not available";
+		return false;
+	}
+	const char *vid = pickVideoEncoder("h264");
+	const char *aid = pickAudioEncoder();
+	if (!vid || !aid) {
+		error = "No H.264 / AAC encoder available";
+		return false;
+	}
+	const std::string folder = clipFolder();
+	if (os_mkdirs(folder.c_str()) == MKDIR_ERROR) {
+		error = "Unable to create the folder: " + folder;
+		return false;
+	}
+	auto c = std::make_unique<Clipper>();
+	c->seconds = std::clamp(seconds, 5, 180);
+	clipSeconds_ = c->seconds;
+	obs_video_info ovi = {};
+	obs_get_video_info(&ovi);
+	ovi.base_width = obs_source_get_width(vsrc) & ~1u;
+	ovi.base_height = obs_source_get_height(vsrc) & ~1u;
+	ovi.output_width = ovi.base_width;
+	ovi.output_height = ovi.base_height;
+	c->view = obs_view_create();
+	obs_view_set_source(c->view, 0, vsrc);
+	video_t *video = obs_view_add2(c->view, &ovi);
+	c->video = obs_video_encoder_create(vid, "goyo_clip_video", nullptr, nullptr);
+	c->audio = obs_audio_encoder_create(aid, "goyo_clip_audio", nullptr, 0, nullptr);
+	c->output = obs_output_create("replay_buffer", "goyo_clip_buffer", nullptr, nullptr);
+	if (!video || !c->video || !c->audio || !c->output) {
+		error = "Unable to prepare the clip buffer";
+		return false;
+	}
+	// 쇼츠 원본은 넉넉한 화질: 8 Mbps, 키프레임 1초 (잘린 첫 부분이 짧게)
+	StreamSettings q;
+	q.videoBitrate = 8000;
+	q.keyframeSec = 1;
+	q.profile = "high";
+	q.cbr = true;
+	applyStreamVideoSettings(c->video, q, true);
+	obs_encoder_set_video(c->video, video);
+	applyAudioSettings(c->audio, 160);
+	obs_encoder_set_audio(c->audio, BusAudio::audio());
+	OBSDataAutoRelease s = obs_data_create();
+	obs_data_set_string(s, "directory", folder.c_str());
+	obs_data_set_string(s, "format", "Shorts %CCYY-%MM-%DD %hh-%mm-%ss");
+	obs_data_set_string(s, "extension", "mp4");
+	obs_data_set_bool(s, "allow_spaces", true);
+	obs_data_set_int(s, "max_time_sec", c->seconds);
+	obs_data_set_int(s, "max_size_mb", std::max(100, c->seconds * 8200 / 8 / 1000 * 2));
+	obs_output_update(c->output, s);
+	obs_output_set_video_encoder(c->output, c->video);
+	obs_output_set_audio_encoder(c->output, c->audio, 0);
+	c->sigSaved.Connect(obs_output_get_signal_handler(c->output), "saved", &Clipper::onSaved, c.get());
+	if (!obs_output_start(c->output)) {
+		const char *last = obs_output_get_last_error(c->output);
+		error = "Unable to start the clip buffer" + (last && *last ? " — " + std::string(last) : std::string());
+		return false;
+	}
+	c->startedNs = int64_t(os_gettime_ns());
+	blog(LOG_INFO, "[clip] 버퍼 시작: %d초, %s, %ux%u → %s", c->seconds, vid, ovi.base_width, ovi.base_height, folder.c_str());
+	clip_ = std::move(c);
+	notify();
+	return true;
+}
+
+void Outputs::stopClipBuffer()
+{
+	if (!clip_)
+		return;
+	blog(LOG_INFO, "[clip] 버퍼 정지");
+	clip_.reset();
+	notify();
+}
+
+bool Outputs::saveClip(std::string &error)
+{
+	if (!clip_ || !clip_->output || !obs_output_active(clip_->output)) {
+		error = "Turn on the clip buffer first";
+		return false;
+	}
+	{
+		std::lock_guard<std::mutex> lock(clip_->m);
+		if (clip_->saving) {
+			error = "Still saving the previous clip";
+			return false;
+		}
+		clip_->saving = true;
+	}
+	calldata_t cd = {};
+	proc_handler_call(obs_output_get_proc_handler(clip_->output), "save", &cd);
+	calldata_free(&cd);
+	blog(LOG_INFO, "[clip] 저장 요청");
+	return true;
+}
+
+Outputs::ClipStatus Outputs::clipStatus() const
+{
+	ClipStatus st;
+	if (!clip_)
+		return st;
+	st.active = clip_->output && obs_output_active(clip_->output);
+	st.seconds = clip_->seconds;
+	st.startedNs = clip_->startedNs;
+	std::lock_guard<std::mutex> lock(clip_->m);
+	st.saving = clip_->saving;
+	st.saved = clip_->saved;
+	st.lastPath = clip_->lastPath;
+	st.error = clip_->error;
+	return st;
 }
 
 } // namespace goyo::core
