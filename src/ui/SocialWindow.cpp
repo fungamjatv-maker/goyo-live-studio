@@ -100,6 +100,11 @@ SocialWindow::SocialWindow(core::Studio &studio, QWidget *parent)
 	live_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
 	live_->setMinimumWidth(200);
 	live_->setStyleSheet(QStringLiteral("background:#3a1214;border:1px solid #c0392b;padding:8px;border-radius:4px"));
+	// 어두운 창에 맞춰 목록도 어둡게 (흰 바탕에 연한 글자로 안 보이던 문제)
+	for (QListWidget *list : {incoming_, queue_})
+		list->setStyleSheet(QStringLiteral("QListWidget{background:#16181d;color:#eceef2;border:1px solid #3a3d45;font-size:13px}"
+						   "QListWidget::item{padding:5px 4px;border-bottom:1px solid #262930}"
+						   "QListWidget::item:selected{background:#2f5d8a;color:white}"));
 	grid->addWidget(heading(QStringLiteral("Incoming")), 0, 0);
 	grid->addWidget(heading(QStringLiteral("Queue")), 0, 2);
 	grid->addWidget(heading(QStringLiteral("Live")), 0, 3);
@@ -241,8 +246,9 @@ void SocialWindow::refreshTitles()
 	for (const auto &in : studio_.inputs())
 		if (in->kind() == core::Input::Kind::Template)
 			title_->addItem(QStringLiteral("%1 %2").arg(in->number()).arg(QString::fromStdString(in->name())), in->number());
+	// 자막 입력이 없으면 Go Live 때 이름 · 직함 자막을 새로 만든다
 	if (title_->count() == 0)
-		title_->addItem(QStringLiteral("(add a Title input first)"), 0);
+		title_->addItem(QStringLiteral("New title: Social Comment"), -1);
 	title_->setCurrentIndex(std::max(0, title_->findData(keep)));
 }
 
@@ -316,6 +322,13 @@ void SocialWindow::goLive(QListWidgetItem *item)
 	if (!item)
 		return;
 	core::Input *title = studio_.inputByNumber(title_->currentData().toInt());
+	if (title_->currentData().toInt() == -1) {
+		OBSDataAutoRelease s = core::titles::defaultSettings("name_caption");
+		title = studio_.createInput(core::Input::Kind::Template, "Social Comment", s);
+		refreshTitles();
+		if (title)
+			title_->setCurrentIndex(std::max(0, title_->findData(title->number())));
+	}
 	if (!title || title->kind() != core::Input::Kind::Template) {
 		QMessageBox::information(this, windowTitle(), QStringLiteral("Choose a Title input to show the comment on."));
 		return;
