@@ -22,7 +22,7 @@ struct ChatDesign {
 inline const std::vector<ChatDesign> &chatDesigns()
 {
 	static const std::vector<ChatDesign> list = {
-		{"bubble", "Bubble"}, {"card", "Card"}, {"neon", "Neon"}, {"glass", "Glass"},
+		{"original", "Original"}, {"bubble", "Bubble"}, {"card", "Card"}, {"neon", "Neon"}, {"glass", "Glass"},
 		{"tag", "Name Tag"},   {"line", "Line"}, {"pop", "Pop"},   {"plain", "Plain Text"},
 	};
 	return list;
@@ -42,6 +42,30 @@ inline QPixmap chatDesignSample(const QString &key, QSize size)
 	bg.setColorAt(0, QColor(0x3b5a74));
 	bg.setColorAt(1, QColor(0x6b4a63));
 	p.fillRect(all, bg);
+	if (key == QLatin1String("original")) { // 꾸미지 않은 유튜브 채팅 창 모양
+		const QRectF panel = all.adjusted(8, size.height() * 0.3, -size.width() * 0.25, -6);
+		p.setPen(Qt::NoPen);
+		p.setBrush(Qt::white);
+		p.drawRoundedRect(panel, 3, 3);
+		QFont f = p.font();
+		f.setPixelSize(int(size.height() / 11.0));
+		p.setFont(f);
+		const char *lines[][2] = {{"Viewer 1", "Welcome!"}, {"Viewer 2", "Hello 👋"}, {"Viewer 3", "Nice stream"}};
+		const double rowH = panel.height() / 3.4;
+		for (int i = 0; i < 3; ++i) {
+			const double y = panel.top() + rowH * 0.3 + i * rowH;
+			p.setPen(Qt::NoPen);
+			p.setBrush(QColor(0xc4c7cc));
+			p.drawEllipse(QRectF(panel.left() + 5, y + rowH * 0.15, rowH * 0.6, rowH * 0.6));
+			const QRectF r(panel.left() + 5 + rowH * 0.85, y, panel.width(), rowH);
+			p.setPen(QColor(0x606060));
+			p.drawText(r, Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8(lines[i][0]));
+			p.setPen(QColor(0x0f0f0f));
+			p.drawText(r.adjusted(p.fontMetrics().horizontalAdvance(QString::fromUtf8(lines[i][0])) + 6, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter,
+				   QString::fromUtf8(lines[i][1]));
+		}
+		return pm;
+	}
 	const QColor names[] = {QColor(0xffcc33), QColor(0x4dabf7), QColor(0xf783ac)};
 	const char *texts[] = {"Welcome!", "Hello 👋", "Nice stream"};
 	const double h = size.height() / 4.6, gap = h * 0.28, x0 = 8;
@@ -134,7 +158,7 @@ inline QPixmap chatDesignSample(const QString &key, QSize size)
 	return pm;
 }
 
-// 견본 타일 4 × 2 (누르면 고름)
+// 견본 타일 4줄씩 (누르면 고름)
 class ChatDesignPicker : public QWidget {
 public:
 	explicit ChatDesignPicker(QWidget *parent) : QWidget(parent)

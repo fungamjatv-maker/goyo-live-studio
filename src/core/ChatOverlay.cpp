@@ -66,6 +66,12 @@ body.right.bubble .box{border-top-left-radius:1em;border-top-right-radius:.25em}
 .card .box{background:rgba(255,255,255,.94);color:#1b1d24;padding:.4em .8em;border-radius:.4em;border-left:.3em solid var(--c);box-shadow:0 4px 14px rgba(0,0,0,.25)}
 body.right.card .box{border-left:none;border-right:.3em solid var(--c)}
 .card .name{display:block;font-size:.72em}
+/* original: 유튜브 채팅 창 모양 그대로 (미리 보기용, 실제는 유튜브 창을 연다) */
+.original #list{background:#fff;padding:.4em .6em;border-radius:4px}
+.original .msg{gap:.6em}
+.original .av{width:1.2em;height:1.2em;box-shadow:none}
+.original .box{color:#0f0f0f;font-size:.8em}
+.original .name{color:#606060!important;font-weight:500;margin-right:.5em}
 /* neon: 어두운 바탕 + 빛나는 테두리 */
 .neon .box{background:rgba(10,8,30,.82);color:#fff;padding:.4em .75em;border-radius:.6em;border:2px solid var(--c);box-shadow:0 0 12px var(--c),inset 0 0 8px rgba(255,255,255,.08)}
 .neon .name{display:block;font-size:.75em;text-shadow:0 0 8px var(--c)}
@@ -164,7 +170,11 @@ bool validId(const std::string &id)
 
 std::string sourceOf(const std::string &url)
 {
-	const QString src = QUrlQuery(QUrl(QString::fromStdString(url)).query()).queryItemValue(QStringLiteral("src"));
+	const QUrlQuery query(QUrl(QString::fromStdString(url)).query());
+	const QString src = query.queryItemValue(QStringLiteral("src"));
+	// Original 디자인은 유튜브 채팅 창을 그대로 연다 (D-109)
+	if (query.queryItemValue(QStringLiteral("style")) == QLatin1String("original"))
+		return "page";
 	if (src == QLatin1String("api") || src == QLatin1String("public"))
 		return src.toStdString();
 	return "page";
@@ -203,6 +213,13 @@ std::string pageCss(const std::string &url)
 		const double v = q.queryItemValue(QString::fromLatin1(k)).toDouble(&ok);
 		return QString::number(ok ? std::clamp(v, 0.0, 100.0) : def);
 	};
+	// Original: 꾸미지 않은 유튜브 채팅 창 그대로 (위치 · 크기만, 글 쓰는 칸은 숨김)
+	if (style == QLatin1String("original"))
+		return QStringLiteral("yt-live-chat-app{position:fixed!important;left:%1%!important;top:%2%!important;width:%3%!important;"
+				      "height:%4%!important;min-width:0!important;min-height:0!important}\n"
+				      "#input-panel,yt-live-chat-message-input-renderer{display:none!important}\n")
+			.arg(pct("x", 2), pct("y", 35), pct("w", 40), pct("h", 60))
+			.toStdString();
 
 	QString css = QStringLiteral(R"CSS(
 /* GOYO 채팅 템플릿 (유튜브 공식 채팅 창 위에) */
