@@ -1310,3 +1310,14 @@
   기본은 키 없는 방식: 유튜브 공식 팝업 채팅(youtube.com/live_chat?is_popout=1&v=…)을 열고 템플릿을 obs-browser의 CSS 칸으로 입힌다
   (chat_overlay::pageCss). 사용자 CSS는 goyo_user_css에 따로 두어 프로젝트에는 사용자 CSS만 저장된다.
   API 키 방식은 "Advanced" 선택(src=api)으로만 남긴다. 유튜브가 채팅 페이지 구조를 바꾸면 템플릿 CSS만 고쳐 업데이트한다.
+
+## D-107 소셜 창 (vMix Social 방식) · 유튜브 로그인 · 채팅 상자 위치 (2026-12-10)
+- 사용자 지시: vMix처럼 댓글을 골라 자막으로 띄우기 + 구글 로그인, 채팅 오버레이의 위치 · 크기 조절(PRISM처럼), PlayList 옆에 실행 단추.
+- 하단 툴바 PlayList 옆 "Social" 단추 → 소셜 창: Incoming(들어온 댓글) → Queue(대기열) → Go Live(고른 Title 입력의 첫 글자 칸 = 이름,
+  둘째 칸 = 내용을 채우고 오버레이 1~4에 올림) · Off · Auto Queue(모든 댓글을 바로 대기열로) · Auto Play(간격마다 대기열을 하나씩, 비면 내림).
+- 로그인: 데스크톱 앱 OAuth 2.0 (PKCE, 127.0.0.1 임시 주소로 코드 받기), 범위 youtube.readonly. 새로 고침 토큰은 비밀값 저장소에만.
+  주소를 비우면 로그인한 계정의 지금 방송(liveBroadcasts.list mine)을 찾는다. 사용자마다 키를 만들 필요가 없다.
+- 앱 등록 값(클라이언트 ID · 비밀)은 저장소에 넣지 않고 빌드할 때 환경 변수 GOYO_YT_CLIENT_ID · GOYO_YT_CLIENT_SECRET로 넣는다.
+  등록 값이 없는 빌드는 로그인 단추가 안내만 한다. 공개 배포 전에 Google OAuth 심사가 필요하다(심사 전에는 "확인되지 않은 앱" 경고, 시험 사용자 100명).
+- 채팅 오버레이 상자 위치 · 크기: 주소의 x · y · w · h(화면 대비 %). 입력 설정 General에 화면 모양 편집기를 두어
+  상자를 끌어 옮기고 가장자리 · 모서리로 크기를 바꾼다(PRISM 방식). 모양 · 글자 크기 · 줄 수 · 시간 · 정렬 · 사진도 같은 곳에서.

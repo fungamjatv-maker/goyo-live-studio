@@ -5,6 +5,7 @@
 #include "core/Input.h"
 #include "core/Logging.h"
 #include "core/SecretStore.h"
+#include "core/YouTubeAuth.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -40,7 +41,7 @@ constexpr const char *kOverlayHtml = R"HTML(<!DOCTYPE html>
 <style>
 :root{--size:28px}
 html,body{margin:0;height:100%;overflow:hidden;background:transparent;font-family:"Pretendard","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif}
-#list{position:fixed;left:40px;right:40px;bottom:40px;display:flex;flex-direction:column;align-items:flex-start;gap:calc(var(--size)*0.4)}
+#list{position:fixed;left:2%;top:35%;width:40%;height:60%;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:calc(var(--size)*0.4)}
 body.right #list{align-items:flex-end}
 .msg{display:flex;align-items:flex-start;gap:calc(var(--size)*0.45);max-width:100%;font-size:var(--size);line-height:1.3;
   animation:in .35s cubic-bezier(.2,.9,.3,1.2) both;transition:opacity .5s,transform .5s}
@@ -75,6 +76,7 @@ var q=new URLSearchParams(location.search);
 var style=q.get('style')||'bubble', max=parseInt(q.get('max')||'8',10)||8, hold=parseFloat(q.get('hold')||'0')||0;
 document.documentElement.style.setProperty('--size',(parseInt(q.get('size')||'28',10)||28)+'px');
 document.body.classList.add(style);
+var box=document.getElementById('list');['x','y','w','h'].forEach(function(k,i){var v=parseFloat(q.get(k));if(!isNaN(v))box.style[['left','top','width','height'][i]]=v+'%';});
 if(q.get('align')==='right')document.body.classList.add('right');
 if(q.get('avatar')==='0')document.body.classList.add('noav');
 var list=document.getElementById('list');
@@ -171,6 +173,12 @@ std::string pageCss(const std::string &url)
 	const int hold = std::clamp(q.queryItemValue(QStringLiteral("hold")).toInt(), 0, 3600);
 	const bool right = q.queryItemValue(QStringLiteral("align")) == QLatin1String("right");
 	const bool avatar = q.queryItemValue(QStringLiteral("avatar")) != QLatin1String("0");
+	// 채팅 상자 위치 · 크기 (화면 대비 %)
+	const auto pct = [&q](const char *k, double def) {
+		bool ok = false;
+		const double v = q.queryItemValue(QString::fromLatin1(k)).toDouble(&ok);
+		return QString::number(ok ? std::clamp(v, 0.0, 100.0) : def);
+	};
 
 	QString css = QStringLiteral(R"CSS(
 /* GOYO 채팅 템플릿 (유튜브 공식 채팅 창 위에) */
@@ -180,7 +188,8 @@ yt-live-chat-header-renderer,#panel-pages,#input-panel,yt-live-chat-ticker-rende
 yt-live-chat-viewer-engagement-message-renderer,yt-live-chat-mode-change-message-renderer,yt-live-chat-restricted-participation-renderer,
 #show-more,#menu,#inline-action-button-container,#timestamp,yt-live-chat-placeholder-item-renderer,#reaction-control-panel-overlay,
 yt-reaction-control-panel-overlay-view-model,tp-yt-paper-tooltip{display:none!important}
-#item-scroller{padding:0 40px 40px!important}
+yt-live-chat-app{position:fixed!important;left:%4%!important;top:%5%!important;width:%6%!important;height:%7%!important;min-width:0!important;min-height:0!important}
+#item-scroller{padding:0!important}
 yt-live-chat-text-message-renderer{font-size:var(--goyo-size)!important;line-height:1.3!important;padding:calc(var(--goyo-size)*.2) 0!important;
   align-items:flex-start!important;animation:goyo-in .35s cubic-bezier(.2,.9,.3,1.2) both%2}
 @keyframes goyo-in{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}
@@ -203,7 +212,11 @@ yt-live-chat-paid-message-renderer #message,yt-live-chat-paid-message-renderer #
 )CSS")
 				      .arg(size > 0 ? size : 28)
 				      .arg(hold > 0 ? QStringLiteral(",goyo-out .5s ease %1s forwards").arg(hold) : QString())
-				      .arg(avatar ? QString() : QStringLiteral("display:none!important"));
+				      .arg(avatar ? QString() : QStringLiteral("display:none!important"))
+				      .arg(pct("x", 2))
+				      .arg(pct("y", 35))
+				      .arg(pct("w", 40))
+				      .arg(pct("h", 60));
 
 	if (style == QLatin1String("plain")) {
 		css += QStringLiteral(R"CSS(
@@ -266,7 +279,7 @@ std::string pageUrl(const std::string &url)
 	// 모양 설정만 넘긴다 (영상 ID 대신 demo)
 	QUrlQuery in(QUrl(QString::fromStdString(url)).query());
 	QUrlQuery out;
-	for (const char *k : {"style", "size", "max", "hold", "align", "avatar"}) {
+	for (const char *k : {"style", "size", "max", "hold", "align", "avatar", "x", "y", "w", "h"}) {
 		const QString key = QString::fromLatin1(k);
 		if (in.hasQueryItem(key))
 			out.addQueryItem(key, in.queryItemValue(key));
@@ -313,12 +326,13 @@ QString apiError(const QByteArray &body, QNetworkReply *reply)
 
 } // namespace
 
-YouTubeChat::YouTubeChat(QNetworkAccessManager *net, std::string videoId, QObject *parent)
+YouTubeChat::YouTubeChat(QNetworkAccessManager *net, std::string videoId, YouTubeAuth *auth, QObject *parent)
 	: QObject(parent),
-	  net_(net),
+	  net_(net ? net : new QNetworkAccessManager(this)),
+	  auth_(auth),
 	  videoId_(std::move(videoId))
 {
-	blog(LOG_INFO, "[채팅] 유튜브 채팅 받기 시작: %s", videoId_.c_str());
+	blog(LOG_INFO, "[채팅] 유튜브 채팅 받기 시작: %s (%s)", videoId_.empty() ? "내 방송" : videoId_.c_str(), auth ? "로그인" : "API 키");
 	QTimer::singleShot(0, this, [this]() { findChat(); });
 }
 
@@ -357,34 +371,71 @@ void YouTubeChat::retryLater(const char *what, const QString &detail, int ms)
 	});
 }
 
-// 영상의 라이브 채팅 ID (videos.list, 1단위)
-void YouTubeChat::findChat()
+// 요청 보내기: 로그인이면 접근 토큰을, 아니면 API 키를 붙인다
+void YouTubeChat::send(QUrl url, std::function<void(QNetworkReply *)> handle)
 {
-	const std::string k = key();
-	if (k.empty()) {
-		retryLater("API 키가 없음", QStringLiteral("입력 추가 › YouTube Chat에서 API 키를 넣으세요"), 30000);
+	const auto go = [this, handle](const QNetworkRequest &req) {
+		reply_ = net_->get(req);
+		connect(reply_, &QNetworkReply::finished, this, [this, handle]() {
+			QNetworkReply *r = reply_;
+			reply_ = nullptr;
+			r->deleteLater();
+			handle(r);
+		});
+	};
+	if (!auth_) {
+		const std::string k = key();
+		if (k.empty()) {
+			retryLater("API 키가 없음", QStringLiteral("입력 추가 › YouTube Chat에서 API 키를 넣으세요"), 30000);
+			return;
+		}
+		QUrlQuery q(url);
+		q.addQueryItem(QStringLiteral("key"), QString::fromStdString(k));
+		url.setQuery(q);
+		go(QNetworkRequest(url));
 		return;
 	}
-	QUrl url(QString::fromLatin1(kApi) + QStringLiteral("videos"));
+	QPointer<YouTubeChat> self(this);
+	auth_->accessToken([self, url, go](const std::string &token, const QString &error) {
+		if (!self)
+			return;
+		if (token.empty()) {
+			self->retryLater("로그인 토큰 없음", error, 30000);
+			return;
+		}
+		QNetworkRequest req(url);
+		req.setRawHeader("Authorization", QByteArray("Bearer ") + QByteArray::fromStdString(token));
+		go(req);
+	});
+}
+
+// 라이브 채팅 ID: 영상 ID가 있으면 그 영상(videos.list), 없으면 로그인한 계정의 지금 방송(liveBroadcasts.list)
+void YouTubeChat::findChat()
+{
+	const bool mine = videoId_.empty();
+	if (mine && !auth_)
+		return;
+	QUrl url(QString::fromLatin1(kApi) + (mine ? QStringLiteral("liveBroadcasts") : QStringLiteral("videos")));
 	QUrlQuery q;
-	q.addQueryItem(QStringLiteral("part"), QStringLiteral("liveStreamingDetails"));
-	q.addQueryItem(QStringLiteral("id"), QString::fromStdString(videoId_));
-	q.addQueryItem(QStringLiteral("key"), QString::fromStdString(k));
+	if (mine) {
+		q.addQueryItem(QStringLiteral("part"), QStringLiteral("snippet"));
+		q.addQueryItem(QStringLiteral("broadcastStatus"), QStringLiteral("active"));
+		q.addQueryItem(QStringLiteral("broadcastType"), QStringLiteral("all"));
+	} else {
+		q.addQueryItem(QStringLiteral("part"), QStringLiteral("liveStreamingDetails"));
+		q.addQueryItem(QStringLiteral("id"), QString::fromStdString(videoId_));
+	}
 	url.setQuery(q);
-	reply_ = net_->get(QNetworkRequest(url));
-	connect(reply_, &QNetworkReply::finished, this, [this]() {
-		QNetworkReply *r = reply_;
-		reply_ = nullptr;
-		r->deleteLater();
+	send(url, [this, mine](QNetworkReply *r) {
 		const QByteArray body = r->readAll();
 		if (r->error() != QNetworkReply::NoError) {
 			retryLater("채팅 찾기 실패", apiError(body, r), 30000);
 			return;
 		}
 		const QJsonArray items = QJsonDocument::fromJson(body).object().value(QStringLiteral("items")).toArray();
-		const QString chat = items.isEmpty() ? QString()
-						     : items.first().toObject().value(QStringLiteral("liveStreamingDetails")).toObject()
-							       .value(QStringLiteral("activeLiveChatId")).toString();
+		const QJsonObject first = items.isEmpty() ? QJsonObject() : items.first().toObject();
+		const QString chat = mine ? first.value(QStringLiteral("snippet")).toObject().value(QStringLiteral("liveChatId")).toString()
+					  : first.value(QStringLiteral("liveStreamingDetails")).toObject().value(QStringLiteral("activeLiveChatId")).toString();
 		if (chat.isEmpty()) {
 			retryLater("라이브 채팅이 없음", QStringLiteral("방송 중인 영상인지, 채팅이 켜져 있는지 확인"), 30000);
 			return;
@@ -407,13 +458,8 @@ void YouTubeChat::poll()
 	q.addQueryItem(QStringLiteral("maxResults"), QStringLiteral("200"));
 	if (!pageToken_.empty())
 		q.addQueryItem(QStringLiteral("pageToken"), QString::fromStdString(pageToken_));
-	q.addQueryItem(QStringLiteral("key"), QString::fromStdString(key()));
 	url.setQuery(q);
-	reply_ = net_->get(QNetworkRequest(url));
-	connect(reply_, &QNetworkReply::finished, this, [this]() {
-		QNetworkReply *r = reply_;
-		reply_ = nullptr;
-		r->deleteLater();
+	send(url, [this](QNetworkReply *r) {
 		const QByteArray body = r->readAll();
 		const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 		if (r->error() != QNetworkReply::NoError) {
@@ -437,6 +483,7 @@ void YouTubeChat::poll()
 			const QJsonObject a = item.value(QStringLiteral("authorDetails")).toObject();
 			const QString type = s.value(QStringLiteral("type")).toString();
 			QJsonObject m;
+			m[QStringLiteral("id")] = item.value(QStringLiteral("id")).toString();
 			m[QStringLiteral("author")] = a.value(QStringLiteral("displayName")).toString();
 			m[QStringLiteral("avatar")] = a.value(QStringLiteral("profileImageUrl")).toString();
 			m[QStringLiteral("text")] = s.value(QStringLiteral("displayMessage")).toString();
@@ -497,7 +544,7 @@ void ChatFeeds::sync(const std::vector<std::unique_ptr<Input>> &inputs)
 		it = wanted.count(it->first) ? std::next(it) : chats_.erase(it);
 	for (const std::string &id : wanted)
 		if (!chats_.count(id))
-			chats_[id] = std::make_unique<YouTubeChat>(net_, id, this);
+			chats_[id] = std::make_unique<YouTubeChat>(net_, id, nullptr, this);
 }
 
 } // namespace goyo::core

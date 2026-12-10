@@ -44,6 +44,8 @@ add_library(goyo-core STATIC
   src/core/BrowserPlayer.cpp
   src/core/ChatOverlay.cpp
   src/core/ChatOverlay.h
+  src/core/YouTubeAuth.cpp
+  src/core/YouTubeAuth.h
   src/core/BusAudio.cpp
   src/core/BusAudio.h
   src/core/BrowserPlayer.h
@@ -171,6 +173,11 @@ target_link_libraries(goyo-core PRIVATE Qt6::Multimedia)
 # 업데이트 확인·내려받기 (D-046)
 find_package(Qt6 REQUIRED COMPONENTS Network)
 target_link_libraries(goyo-core PRIVATE Qt6::Network)
+# 유튜브 로그인(D-107): 구글에 등록한 데스크톱 앱의 클라이언트 ID · 비밀. 저장소에 넣지 않고 빌드할 때 환경 변수나 -D로 준다
+set(GOYO_YT_CLIENT_ID "$ENV{GOYO_YT_CLIENT_ID}" CACHE STRING "YouTube OAuth client ID (Desktop app)")
+set(GOYO_YT_CLIENT_SECRET "$ENV{GOYO_YT_CLIENT_SECRET}" CACHE STRING "YouTube OAuth client secret (Desktop app)")
+set_source_files_properties(src/core/YouTubeAuth.cpp PROPERTIES COMPILE_DEFINITIONS
+  "GOYO_YT_CLIENT_ID=\"${GOYO_YT_CLIENT_ID}\";GOYO_YT_CLIENT_SECRET=\"${GOYO_YT_CLIENT_SECRET}\"")
 set(GOYO_UPDATE_FEED "https://github.com/fungamjatv-maker/goyo-live-studio/releases/latest/download/goyo-update.json" CACHE STRING "기본 업데이트 주소 (GitHub 릴리스의 goyo-update.json, D-047)")
 target_compile_definitions(goyo-core PRIVATE GOYO_VERSION="${PROJECT_VERSION}" GOYO_UPDATE_FEED="${GOYO_UPDATE_FEED}")
 # 스트림 키 보관: macOS 키체인 / Windows 자격 증명 관리자 (D-025)
@@ -199,6 +206,8 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/PluginWidgets.h
   src/ui/AddInputDialog.cpp
   src/ui/AddInputDialog.h
+  src/ui/SocialWindow.cpp
+  src/ui/SocialWindow.h
   src/ui/CameraForm.cpp
   src/ui/CameraForm.h
   src/ui/SlideImporter.cpp

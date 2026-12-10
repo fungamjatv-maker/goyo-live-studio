@@ -62,6 +62,7 @@ signals:
 	void externalSettingsRequested();
 	void playlistClicked();
 	void playlistSettingsRequested();
+	void socialRequested(); // 소셜 창 (D-107)
 	// 매크로 버튼 (버튼 왼쪽 위 화면 좌표: 목록 메뉴를 띄울 자리)
 	void macroClicked(const QPoint &globalPos);
 	void overlaySettingsRequested();

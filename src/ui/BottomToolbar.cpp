@@ -206,6 +206,15 @@ BottomToolbar::BottomToolbar(QWidget *parent) : QWidget(parent)
 	playlistGear->setToolTip(QStringLiteral("PlayList Window"));
 	connect(playlist_, &QPushButton::clicked, this, &BottomToolbar::playlistClicked);
 	connect(playlistGear, &QToolButton::clicked, this, &BottomToolbar::playlistSettingsRequested);
+	// ---- 소셜 (vMix Social, D-107): 누르면 소셜 창 (댓글 골라 자막으로) ----
+	QToolButton *socialGear = nullptr;
+	QPushButton *social = nullptr;
+	l->addWidget(activeGroup(this, theme::icon(QStringLiteral("chat")), QStringLiteral("Social"), social, socialGear), 1);
+	social->setObjectName(QStringLiteral("SocialButton"));
+	social->setToolTip(QStringLiteral("Social: pick YouTube comments and show them on a title"));
+	socialGear->setToolTip(QStringLiteral("Social Window"));
+	connect(social, &QPushButton::clicked, this, &BottomToolbar::socialRequested);
+	connect(socialGear, &QToolButton::clicked, this, &BottomToolbar::socialRequested);
 	// ---- 오른쪽 (vMix): Overlay · ☰ · Statistics · Shortcuts · Snapshot · Lock (D-067) ----
 	l->addStretch(1);
 	auto *overlay = new QPushButton(QStringLiteral("Overlay"), this);

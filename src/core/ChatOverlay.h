@@ -8,6 +8,7 @@
 #include <QObject>
 
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -15,10 +16,12 @@
 
 class QNetworkAccessManager;
 class QNetworkReply;
+class QUrl;
 
 namespace goyo::core {
 
 class Input;
+class YouTubeAuth;
 
 namespace chat_overlay {
 
@@ -42,19 +45,22 @@ std::string videoIdFrom(const std::string &text);
 // 영상 하나의 채팅 받기 (UI 스레드에서만 쓴다). goyo-core는 moc를 쓰지 않아 시그널 없이 람다만 쓴다
 class YouTubeChat : public QObject {
 public:
-	YouTubeChat(QNetworkAccessManager *net, std::string videoId, QObject *parent = nullptr);
+	// net이 없으면 따로 만든다. auth가 있으면 로그인한 계정으로 (videoId가 비면 그 계정의 지금 방송), 없으면 API 키로
+	YouTubeChat(QNetworkAccessManager *net, std::string videoId, YouTubeAuth *auth = nullptr, QObject *parent = nullptr);
 	~YouTubeChat() override;
 	const std::string &videoId() const { return videoId_; }
 	// 새로 받은 메시지(JSON 글)를 꺼낸다
 	std::vector<std::string> take();
 
 private:
+	void send(QUrl url, std::function<void(QNetworkReply *)> handle);
 	void findChat();
 	void poll();
 	void retryLater(const char *what, const QString &detail, int ms);
 	std::string key() const;
 
 	QNetworkAccessManager *net_;
+	YouTubeAuth *auth_ = nullptr;
 	std::string videoId_;
 	std::string chatId_;
 	std::string pageToken_;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ui/InputSettingsDialog.h"
 
+#include "core/ChatOverlay.h"
 #include "core/Logging.h"
 #include "core/Overlays.h"
 #include "core/Slides.h"
@@ -17,6 +18,7 @@
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFormLayout>
 #include <QGridLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -34,12 +36,17 @@
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QTableWidget>
+#include <QTimer>
 #include <QToolButton>
+#include <QUrl>
+#include <QUrlQuery>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <memory>
 
 namespace goyo::ui {
 
@@ -235,6 +242,135 @@ QIcon layoutIcon(const Layout &l)
 	}
 	return QIcon(pm);
 }
+
+// 채팅 상자 위치 · 크기 편집 (PRISM처럼 화면 위에서 끌어 옮기고 모서리 · 가장자리로 크기 조절). 값은 화면 대비 %
+class ChatBoxEditor : public QWidget {
+public:
+	explicit ChatBoxEditor(QWidget *parent) : QWidget(parent)
+	{
+		setMinimumSize(320, 180);
+		setMouseTracking(true);
+		setToolTip(QStringLiteral("Drag the chat box to move it, drag its edges or corners to resize"));
+	}
+	std::function<void(QRectF)> onChanged; // 놓았을 때 (x, y, w, h %)
+	void setBox(const QRectF &box)
+	{
+		box_ = box;
+		update();
+	}
+	QSize sizeHint() const override { return {320, 180}; }
+	bool hasHeightForWidth() const override { return true; }
+	int heightForWidth(int w) const override { return w * 9 / 16; }
+
+protected:
+	QRectF screen() const
+	{
+		const double w = std::min<double>(width(), height() * 16.0 / 9.0);
+		const double h = w * 9.0 / 16.0;
+		return {(width() - w) / 2, (height() - h) / 2, w, h};
+	}
+	QRectF boxRect() const
+	{
+		const QRectF s = screen();
+		return {s.x() + box_.x() / 100 * s.width(), s.y() + box_.y() / 100 * s.height(), box_.width() / 100 * s.width(),
+			box_.height() / 100 * s.height()};
+	}
+	// 잡은 곳: 1 왼쪽 2 오른쪽 4 위 8 아래 (0이고 안쪽이면 옮기기)
+	int edgesAt(const QPointF &p) const
+	{
+		const QRectF r = boxRect();
+		constexpr double m = 7;
+		if (!r.adjusted(-m, -m, m, m).contains(p))
+			return -1;
+		int e = 0;
+		if (std::abs(p.x() - r.left()) < m)
+			e |= 1;
+		if (std::abs(p.x() - r.right()) < m)
+			e |= 2;
+		if (std::abs(p.y() - r.top()) < m)
+			e |= 4;
+		if (std::abs(p.y() - r.bottom()) < m)
+			e |= 8;
+		return e;
+	}
+	void paintEvent(QPaintEvent *) override
+	{
+		QPainter p(this);
+		p.setRenderHint(QPainter::Antialiasing);
+		const QRectF s = screen();
+		p.fillRect(s, QColor(0x1c1e24));
+		p.setPen(QColor(0x50545e));
+		p.drawRect(s.adjusted(0.5, 0.5, -0.5, -0.5));
+		const QRectF r = boxRect();
+		p.fillRect(r, QColor(77, 171, 247, 70));
+		p.setPen(QPen(QColor(0x4dabf7), 2));
+		p.drawRect(r);
+		// 상자 안 말풍선 모양 (아래부터 쌓임)
+		p.setPen(Qt::NoPen);
+		p.setBrush(QColor(255, 255, 255, 150));
+		const double lh = std::max(6.0, r.height() / 8);
+		for (int i = 0; i < 4 && (i + 1) * lh * 1.4 < r.height(); ++i) {
+			const QRectF line(r.left() + 6, r.bottom() - (i + 1) * lh * 1.4, (r.width() - 12) * (0.9 - 0.15 * (i % 3)), lh);
+			p.drawRoundedRect(line, lh / 2, lh / 2);
+		}
+		p.setBrush(QColor(0x4dabf7));
+		for (const QPointF &c : {r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight()})
+			p.drawRect(QRectF(c - QPointF(4, 4), QSizeF(8, 8)));
+	}
+	void mousePressEvent(QMouseEvent *e) override
+	{
+		grab_ = edgesAt(e->position());
+		start_ = e->position();
+		startBox_ = box_;
+	}
+	void mouseMoveEvent(QMouseEvent *e) override
+	{
+		if (!(e->buttons() & Qt::LeftButton) || grab_ < 0) {
+			const int g = edgesAt(e->position());
+			setCursor(g < 0                        ? Qt::ArrowCursor
+				  : g == 0                    ? Qt::SizeAllCursor
+				  : g == 5 || g == 10         ? Qt::SizeFDiagCursor
+				  : g == 6 || g == 9          ? Qt::SizeBDiagCursor
+				  : (g & 3)                   ? Qt::SizeHorCursor
+							      : Qt::SizeVerCursor);
+			return;
+		}
+		const QRectF s = screen();
+		const double dx = (e->position().x() - start_.x()) / s.width() * 100;
+		const double dy = (e->position().y() - start_.y()) / s.height() * 100;
+		double l = startBox_.left(), t = startBox_.top(), r = startBox_.right(), b = startBox_.bottom();
+		constexpr double kMin = 8;
+		if (grab_ == 0) {
+			const double w = r - l, h = b - t;
+			l = std::clamp(l + dx, 0.0, 100 - w);
+			t = std::clamp(t + dy, 0.0, 100 - h);
+			r = l + w, b = t + h;
+		} else {
+			if (grab_ & 1)
+				l = std::clamp(l + dx, 0.0, r - kMin);
+			if (grab_ & 2)
+				r = std::clamp(r + dx, l + kMin, 100.0);
+			if (grab_ & 4)
+				t = std::clamp(t + dy, 0.0, b - kMin);
+			if (grab_ & 8)
+				b = std::clamp(b + dy, t + kMin, 100.0);
+		}
+		box_ = QRectF(QPointF(std::round(l), std::round(t)), QPointF(std::round(r), std::round(b)));
+		update();
+	}
+	void mouseReleaseEvent(QMouseEvent *) override
+	{
+		if (grab_ >= 0 && box_ != startBox_ && onChanged)
+			onChanged(box_);
+		grab_ = -1;
+	}
+
+private:
+	QRectF box_{2, 35, 40, 60};
+	QRectF startBox_;
+	QPointF start_;
+	int grab_ = -1;
+};
 
 } // namespace
 
@@ -576,6 +712,102 @@ void InputSettingsDialog::buildGeneral(QWidget *page)
 			autoPlay->setChecked(in->isSlideAuto());
 		});
 		g->addWidget(bar, row++, 0, 1, 2);
+	}
+	if (std::string chatId; core::chat_overlay::parse(input_->userUrl(), chatId)) {
+		// 유튜브 채팅 오버레이 (D-106): 화면 위 상자를 끌어 위치 · 크기, 옆에서 모양
+		auto *chat = new QWidget(page);
+		auto *cl = new QHBoxLayout(chat);
+		cl->setContentsMargins(0, 16, 0, 0);
+		auto *editor = new ChatBoxEditor(chat);
+		cl->addWidget(editor, 1);
+		auto *form = new QFormLayout();
+		cl->addLayout(form);
+		auto *style = new QComboBox(chat);
+		style->addItem(QStringLiteral("Bubble"), QStringLiteral("bubble"));
+		style->addItem(QStringLiteral("Plain text"), QStringLiteral("plain"));
+		style->addItem(QStringLiteral("Card"), QStringLiteral("card"));
+		const auto spin = [chat](int lo, int hi, const QString &suffix) {
+			auto *s = new QSpinBox(chat);
+			s->setRange(lo, hi);
+			s->setSuffix(suffix);
+			return s;
+		};
+		auto *size = spin(12, 96, QStringLiteral(" px"));
+		auto *max = spin(1, 30, QString());
+		auto *hold = spin(0, 600, QStringLiteral(" s"));
+		hold->setSpecialValueText(QStringLiteral("Always"));
+		auto *align = new QComboBox(chat);
+		align->addItem(QStringLiteral("Left"), QStringLiteral("left"));
+		align->addItem(QStringLiteral("Right"), QStringLiteral("right"));
+		auto *avatar = new QCheckBox(QStringLiteral("Profile pictures"), chat);
+		form->addRow(QStringLiteral("Style"), style);
+		form->addRow(QStringLiteral("Font Size"), size);
+		form->addRow(QStringLiteral("Max Messages"), max);
+		form->addRow(QStringLiteral("Show For"), hold);
+		form->addRow(QStringLiteral("Align"), align);
+		form->addRow(QString(), avatar);
+		// 바꾼 값을 주소에 넣는다 (잇따른 변경은 0.4초 모아서 한 번에: 페이지를 매번 다시 읽지 않게)
+		auto *apply = new QTimer(chat);
+		apply->setSingleShot(true);
+		apply->setInterval(400);
+		auto box = std::make_shared<QRectF>();
+		connect(apply, &QTimer::timeout, this, [this, style, size, max, hold, align, avatar, box]() {
+			if (input_->kind() != Input::Kind::Browser)
+				return;
+			QUrl url(QString::fromStdString(input_->userUrl()));
+			QUrlQuery q(url);
+			const auto set = [&q](const char *k, const QString &v) {
+				q.removeAllQueryItems(QString::fromLatin1(k));
+				q.addQueryItem(QString::fromLatin1(k), v);
+			};
+			set("style", style->currentData().toString());
+			set("size", QString::number(size->value()));
+			set("max", QString::number(max->value()));
+			set("hold", QString::number(hold->value()));
+			set("align", align->currentData().toString());
+			set("avatar", avatar->isChecked() ? QStringLiteral("1") : QStringLiteral("0"));
+			set("x", QString::number(box->x()));
+			set("y", QString::number(box->y()));
+			set("w", QString::number(box->width()));
+			set("h", QString::number(box->height()));
+			url.setQuery(q);
+			OBSDataAutoRelease s = input_->settings();
+			obs_data_set_string(s, "url", url.toString(QUrl::FullyEncoded).toUtf8().constData());
+			input_->updateSettings(s);
+			if (studio_.onInputEdited)
+				studio_.onInputEdited();
+		});
+		const auto changed = [this, apply]() {
+			if (!loading_)
+				apply->start();
+		};
+		editor->onChanged = [box, changed](QRectF r) {
+			*box = r;
+			changed();
+		};
+		connect(style, &QComboBox::currentIndexChanged, this, changed);
+		connect(align, &QComboBox::currentIndexChanged, this, changed);
+		connect(size, &QSpinBox::valueChanged, this, changed);
+		connect(max, &QSpinBox::valueChanged, this, changed);
+		connect(hold, &QSpinBox::valueChanged, this, changed);
+		connect(avatar, &QCheckBox::toggled, this, changed);
+		reload_.push_back([this, editor, style, size, max, hold, align, avatar, box]() {
+			const QUrlQuery q(QUrl(QString::fromStdString(input_->userUrl())));
+			const auto num = [&q](const char *k, double def) {
+				bool ok = false;
+				const double v = q.queryItemValue(QString::fromLatin1(k)).toDouble(&ok);
+				return ok ? v : def;
+			};
+			*box = QRectF(num("x", 2), num("y", 35), num("w", 40), num("h", 60));
+			editor->setBox(*box);
+			style->setCurrentIndex(std::max(0, style->findData(q.queryItemValue(QStringLiteral("style")))));
+			align->setCurrentIndex(std::max(0, align->findData(q.queryItemValue(QStringLiteral("align")))));
+			size->setValue(int(num("size", 28)));
+			max->setValue(int(num("max", 8)));
+			hold->setValue(int(num("hold", 0)));
+			avatar->setChecked(q.queryItemValue(QStringLiteral("avatar")) != QLatin1String("0"));
+		});
+		g->addWidget(chat, row++, 0, 1, 2);
 	}
 	g->setRowStretch(row, 1);
 

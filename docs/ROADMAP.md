@@ -103,7 +103,9 @@ UI 작업 전에는 `docs/design.png`와 `docs/DESIGN_SPEC.md`를 확인할 것.
 ## 15단계: 유튜브 채팅 오버레이 (D-106)
 - 1차: 입력 추가 › YouTube Chat. 라이브 주소 + 모양(Bubble · Plain · Card, 글자 크기, 최대 줄, 보이는 시간, 정렬, 프로필 사진)
   앱이 YouTube Data API(API 키, 자격 증명 관리자 · 키체인에 저장)로 채팅을 받아 오버레이 페이지에 넣는다. 주소가 비면 샘플 메시지로 미리 보기
-- 다음: 입력 설정에서 모양 바꾸기, 채널 주소로 방송 자동 찾기, 메시지 골라 띄우기, 금지어, 치지직 · SOOP
+- 2차 (D-107): 입력 설정 General에서 채팅 상자를 끌어 위치 · 크기, 모양 바꾸기. 하단 Social 창(vMix Social): 구글 로그인,
+  Incoming → Queue → Go Live로 고른 자막에 띄우기, Auto Queue · Auto Play
+- 다음: 금지어, 자막에 프로필 사진, 치지직 · SOOP
 
 ## 이후 (지금은 하지 않음)
 - vMix Call 방식 원격 게스트, 모바일 앱

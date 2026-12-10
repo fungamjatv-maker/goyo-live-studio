@@ -12,6 +12,7 @@
 #include "ui/DisplayWidget.h"
 #include "ui/SlideImporter.h"
 #include "ui/SlideshowDialog.h"
+#include "ui/SocialWindow.h"
 #include "ui/StreamDialogs.h"
 #include "core/Slides.h"
 #include "core/Logging.h"
@@ -492,6 +493,13 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 	connect(toolbar, &BottomToolbar::lockToggled, this, [this](bool on) { locked_ = on; });
 	connect(toolbar, &BottomToolbar::playlistClicked, this, &MainWindow::togglePlaylist);
 	connect(toolbar, &BottomToolbar::playlistSettingsRequested, this, &MainWindow::showPlaylistWindow);
+	connect(toolbar, &BottomToolbar::socialRequested, this, [this]() {
+		if (!socialWindow_)
+			socialWindow_ = new SocialWindow(*studio_, this);
+		socialWindow_->show();
+		socialWindow_->raise();
+		socialWindow_->activateWindow();
+	});
 	connect(toolbar, &BottomToolbar::macroClicked, this, [this](const QPoint &pos) {
 		QMenu menu(this);
 		fillMacroMenu(&menu);
