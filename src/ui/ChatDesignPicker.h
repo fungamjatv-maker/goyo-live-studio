@@ -154,7 +154,7 @@ public:
 			b->setProperty("design", QString::fromLatin1(list[i].key));
 			b->setFocusPolicy(Qt::NoFocus);
 			b->setStyleSheet(QStringLiteral("QToolButton{border:2px solid transparent;border-radius:6px;padding:3px}"
-							"QToolButton:checked{border-color:#4dabf7;background:rgba(77,171,247,40)}"));
+							"QToolButton:checked{border-color:#4dabf7;background:rgba(77,171,247,40);color:#0b4f8a;font-weight:700}"));
 			group_->addButton(b, i);
 			g->addWidget(b, i / 4, i % 4);
 		}
