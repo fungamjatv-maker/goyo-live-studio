@@ -2032,6 +2032,40 @@ void MainWindow::showForTest(const QString &what)
 			});
 		});
 		QTimer::singleShot(21000, this, []() { QApplication::exit(0); });
+	} else if (p[0] == QLatin1String("mainshot")) { // mainshot:파일 → 8초 뒤 메인 창을 화면 그대로 저장하고 끝 (최종 검수)
+		showMaximized();
+		QTimer::singleShot(8000, this, [this, file = p.mid(1).join(QLatin1Char(':'))]() {
+			const QRect r = frameGeometry();
+			const QRect sg = screen()->geometry();
+			const bool ok = screen()->grabWindow(0, r.x() - sg.x(), r.y() - sg.y(), r.width(), r.height()).save(file);
+			blog(LOG_INFO, "[test] 메인 창 %s", ok ? "저장" : "실패");
+			QApplication::exit(0);
+		});
+	} else if (p[0] == QLatin1String("chatlook")) { // chatlook:폴더 → 채팅 디자인 9개를 오버레이 1에 차례로 올려 출력 화면 저장 (채팅 다듬기 시험)
+		const QString dir = p.mid(1).join(QLatin1Char(':'));
+		const QStringList styles = {QStringLiteral("bubble"), QStringLiteral("card"), QStringLiteral("neon"),  QStringLiteral("glass"),
+					    QStringLiteral("tag"),    QStringLiteral("line"), QStringLiteral("pop"),   QStringLiteral("plain"),
+					    QStringLiteral("bubble-right")};
+		auto inputs = std::make_shared<std::vector<core::Input *>>();
+		for (const QString &st : styles) {
+			const bool right = st.endsWith(QLatin1String("-right"));
+			const QString style = right ? st.left(st.indexOf(QLatin1Char('-'))) : st;
+			// 상자를 낮게 잡아 넘치게: 맨 위가 반쯤 잘려 보이지 않는지
+			const QString url = QStringLiteral("goyo-chat://youtube?src=public&style=%1&size=34&max=12&hold=0&align=%2&avatar=1&x=%3&y=8&w=46&h=34")
+						    .arg(style, right ? QStringLiteral("right") : QStringLiteral("left"), right ? QStringLiteral("50") : QStringLiteral("3"));
+			OBSDataAutoRelease s = core::Input::defaultSettings(core::Input::Kind::Browser);
+			obs_data_set_string(s, "url", url.toUtf8().constData());
+			if (core::Input *in = studio_->createInput(core::Input::Kind::Browser, ("chat " + st).toStdString(), s))
+				inputs->push_back(in);
+		}
+		for (size_t i = 0; i < inputs->size(); ++i) {
+			QTimer::singleShot(3000 + int(i) * 8000, this, [this, inputs, i]() { studio_->overlays().show(0, (*inputs)[i], false); });
+			QTimer::singleShot(3000 + int(i) * 8000 + 7500, this, [this, dir, i, st = styles[int(i)]]() {
+				blog(LOG_INFO, "[test] chatlook %s %s", qUtf8Printable(st),
+				     grabOutput().save(dir + QStringLiteral("/chat_%1_%2.png").arg(i).arg(st)) ? "저장" : "실패");
+			});
+		}
+		QTimer::singleShot(3000 + int(inputs->size()) * 8000 + 500, this, []() { QApplication::exit(0); });
 	} else if (p[0] == QLatin1String("cleandlg")) { // cleandlg:폴더 → 녹화 설정 · 외부 출력 설정 창 그림 (D-118 시험)
 		const QString dir = p.mid(1).join(QLatin1Char(':'));
 		QTimer::singleShot(1500, this, [this, dir]() {

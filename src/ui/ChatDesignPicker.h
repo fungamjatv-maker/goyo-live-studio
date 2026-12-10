@@ -85,10 +85,10 @@ inline QPixmap chatDesignSample(const QString &key, QSize size)
 		const double w = (size.width() - 2 * x0) * (0.62 + 0.12 * (i % 2));
 		const QRectF box(x0 + h * 0.75, y, w - h * 0.75, h);
 		const QColor c = names[i];
-		// 프로필 사진
+		// 프로필 (사진이 없으면 이름 색 동그라미 + 흰 테두리)
 		if (key != QLatin1String("plain") && key != QLatin1String("line")) {
-			p.setPen(Qt::NoPen);
-			p.setBrush(QColor(0xd0d4dc));
+			p.setPen(QPen(QColor(255, 255, 255, 230), 1.2));
+			p.setBrush(c);
 			p.drawEllipse(QRectF(x0, y + 1, h * 0.6, h * 0.6));
 		}
 		QRectF inner = box.adjusted(h * 0.18, 0, -h * 0.1, 0);
@@ -131,6 +131,11 @@ inline QPixmap chatDesignSample(const QString &key, QSize size)
 			p.drawText(box.adjusted(box.width() * 0.32 + 8, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, QString::fromUtf8(texts[i]));
 			continue;
 		} else if (key == QLatin1String("line")) {
+			QLinearGradient fade(box.left(), 0, box.right(), 0);
+			fade.setColorAt(0, QColor(0, 0, 0, 150));
+			fade.setColorAt(1, QColor(0, 0, 0, 0));
+			p.setBrush(fade);
+			p.drawRect(QRectF(x0, box.top(), box.width() + h * 0.75, box.height()));
 			p.setBrush(c);
 			p.drawRect(QRectF(x0, box.top(), h * 0.08, box.height()));
 			inner = QRectF(x0 + h * 0.25, box.top(), box.width(), box.height());
@@ -202,14 +207,16 @@ public:
 		QAbstractButton *b = group_->checkedButton();
 		return b ? b->property("design").toString() : QStringLiteral("bubble");
 	}
+	// 모르는 값 · 빈 값이면 Bubble (오버레이 페이지의 기본 디자인과 같게)
 	void setCurrent(const QString &key)
 	{
-		for (QAbstractButton *b : group_->buttons())
-			if (b->property("design").toString() == key) {
-				b->setChecked(true);
-				return;
-			}
-		group_->button(0)->setChecked(true);
+		const QString want = key.isEmpty() ? QStringLiteral("bubble") : key;
+		for (const QString &k : {want, QStringLiteral("bubble")})
+			for (QAbstractButton *b : group_->buttons())
+				if (b->property("design").toString() == k) {
+					b->setChecked(true);
+					return;
+				}
 	}
 
 protected:

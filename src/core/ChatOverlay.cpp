@@ -41,56 +41,86 @@ constexpr const char *kOverlayHtml = R"HTML(<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>GOYO Chat</title>
 <style>
 :root{--size:28px}
-html,body{margin:0;height:100%;overflow:hidden;background:transparent;font-family:"Pretendard","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif}
-#list{position:fixed;left:2%;top:35%;width:40%;height:60%;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:calc(var(--size)*0.4)}
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;-webkit-font-smoothing:antialiased;
+  font-family:"Pretendard","Pretendard Variable","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+/* 아래부터 쌓인다. 넘친 맨 위 메시지는 JS(fit)가 그리기 전에 지워서 반쯤 잘린 채 보이지 않게 한다 */
+#list{position:fixed;left:2%;top:35%;width:40%;height:60%;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;
+  align-items:flex-start;gap:calc(var(--size)*.36)}
 body.right #list{align-items:flex-end}
-.msg{display:flex;align-items:flex-start;gap:calc(var(--size)*0.45);max-width:100%;font-size:var(--size);line-height:1.3;
-  animation:in .35s cubic-bezier(.2,.9,.3,1.2) both;transition:opacity .5s,transform .5s}
+.msg{display:flex;align-items:flex-start;gap:calc(var(--size)*.42);max-width:100%;flex:none;font-size:var(--size);line-height:1.36;
+  letter-spacing:-.01em;animation:in .45s cubic-bezier(.16,1,.3,1) both;transition:opacity .45s ease,transform .45s ease}
 body.right .msg{flex-direction:row-reverse}
-.msg.out{opacity:0;transform:translateY(-12px)}
-@keyframes in{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}
-.av{flex:none;width:calc(var(--size)*1.5);height:calc(var(--size)*1.5);border-radius:50%;background:#444 center/cover;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.msg.out{opacity:0;transform:translateX(-.5em)}
+body.right .msg.out{transform:translateX(.5em)}
+@keyframes in{from{opacity:0;transform:translateY(.55em)}to{opacity:1;transform:none}}
+/* 프로필: 사진이 없으면 이름 첫 글자 */
+.av{flex:none;width:1.4em;height:1.4em;margin-top:.08em;border-radius:50%;background:var(--c) center/cover;display:flex;align-items:center;
+  justify-content:center;color:#15161c;font-weight:800;box-shadow:0 0 0 .07em rgba(255,255,255,.9),0 .12em .45em rgba(0,0,0,.35)}
+.av span{font-size:.62em;line-height:1}
+.av.photo span{display:none}
 body.noav .av{display:none}
-.box{min-width:0;overflow-wrap:anywhere}
-.name{font-weight:800;margin-right:.45em;white-space:nowrap}
-.badge{display:inline-block;font-size:.55em;font-weight:800;padding:.1em .45em;border-radius:.35em;margin-right:.4em;vertical-align:.25em;color:#111}
-.b-owner{background:#ffcc33}.b-mod{background:#5ab0ff}.b-member{background:#3ddc84}
-.amount{display:block;font-weight:900;font-size:.8em;margin-bottom:.15em}
-/* bubble: 반투명 말풍선 */
-.bubble .box{background:rgba(18,20,28,.78);color:#fff;padding:.4em .75em;border-radius:1em;border-top-left-radius:.25em;box-shadow:0 4px 14px rgba(0,0,0,.35)}
-body.right.bubble .box{border-top-left-radius:1em;border-top-right-radius:.25em}
-.bubble .name{display:block;font-size:.75em;margin-bottom:.1em}
-/* plain: 배경 없이 외곽선 글자 */
-.plain .box{color:#fff;text-shadow:0 0 3px #000,0 0 3px #000,2px 2px 2px #000}
-/* card: 밝은 카드 + 색 막대 */
-.card .box{background:rgba(255,255,255,.94);color:#1b1d24;padding:.4em .8em;border-radius:.4em;border-left:.3em solid var(--c);box-shadow:0 4px 14px rgba(0,0,0,.25)}
-body.right.card .box{border-left:none;border-right:.3em solid var(--c)}
-.card .name{display:block;font-size:.72em}
-/* original: 유튜브 채팅 창 모양 그대로 (미리 보기용, 실제는 유튜브 창을 연다) */
+.box{min-width:0;overflow-wrap:anywhere;word-break:keep-all}
+.name{display:block;font-size:.66em;font-weight:700;letter-spacing:.01em;margin-bottom:.1em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;font-weight:500}
+.badge{display:inline-block;font-size:.8em;font-weight:800;letter-spacing:.06em;line-height:1.45;padding:0 .55em;border-radius:1em;
+  margin-right:.45em;vertical-align:.06em;color:#15161c}
+.b-owner{background:linear-gradient(135deg,#ffe08a,#ffb23f)}.b-mod{background:#79bcff}.b-member{background:#5ee49a}
+.amount{display:inline-block;font-size:.7em;font-weight:800;letter-spacing:.02em;padding:.08em .65em;border-radius:1em;
+  background:rgba(255,255,255,.25);margin-bottom:.28em}
+
+/* Bubble: 어두운 반투명 말풍선 */
+.bubble .box{background:rgba(16,18,26,.76);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);color:#fff;
+  padding:.4em .8em .46em;border-radius:.95em;border-top-left-radius:.3em;
+  box-shadow:0 .3em 1em rgba(0,0,0,.28),inset 0 0 0 1px rgba(255,255,255,.07)}
+body.right.bubble .box{border-top-left-radius:.95em;border-top-right-radius:.3em}
+/* Card: 흰 카드 + 색 막대 */
+.card .box{position:relative;overflow:hidden;background:#fff;color:#1b1d24;padding:.4em .85em .46em 1em;border-radius:.6em;
+  box-shadow:0 .35em 1.1em rgba(0,0,0,.22)}
+.card .box::before{content:"";position:absolute;left:0;top:0;bottom:0;width:.2em;background:var(--c)}
+body.right.card .box{padding:.4em 1em .46em .85em}
+body.right.card .box::before{left:auto;right:0}
+.card .name{filter:brightness(.68) saturate(1.4)}
+/* Neon: 어두운 바탕 + 빛나는 테두리 */
+.neon .box{background:rgba(9,8,24,.82);color:#fff;padding:.4em .8em .46em;border-radius:.7em;border:.06em solid var(--c);
+  box-shadow:0 0 .7em -.1em var(--c),inset 0 0 .6em rgba(255,255,255,.05)}
+.neon .name{text-shadow:0 0 .6em var(--c)}
+/* Glass: 밝은 유리 */
+.glass .box{background:linear-gradient(135deg,rgba(255,255,255,.3),rgba(255,255,255,.12));-webkit-backdrop-filter:blur(16px) saturate(1.4);
+  backdrop-filter:blur(16px) saturate(1.4);color:#fff;padding:.4em .85em .46em;border-radius:.95em;border:1px solid rgba(255,255,255,.38);
+  box-shadow:0 .3em 1em rgba(0,0,0,.18);text-shadow:0 1px 2px rgba(0,0,0,.4)}
+/* Name Tag: 색 이름표 + 어두운 띠 */
+.tag .box{background:rgba(12,13,18,.74);color:#fff;padding:.26em .8em .3em .3em;border-radius:.5em;box-shadow:0 .25em .8em rgba(0,0,0,.25)}
+.tag .name{display:inline-block;vertical-align:.12em;margin:0 .6em 0 0;padding:.12em .6em;border-radius:.35em;background:var(--c);color:#15161c!important;
+  font-size:.66em;max-width:40%}
+.tag .text{display:inline}
+.tag .badge{background:rgba(0,0,0,.2)!important;color:#15161c}
+/* Line: 색 줄 + 옅어지는 띠 */
+.line .box{color:#fff;padding:.22em 1.2em .28em .7em;border-left:.18em solid var(--c);background:linear-gradient(90deg,rgba(0,0,0,.58),rgba(0,0,0,0));
+  text-shadow:0 1px 3px rgba(0,0,0,.6)}
+body.right.line .box{padding:.22em .7em .28em 1.2em;border-left:none;border-right:.18em solid var(--c);
+  background:linear-gradient(270deg,rgba(0,0,0,.58),rgba(0,0,0,0))}
+/* Pop: 사람마다 다른 색 말풍선 */
+.pop .box{background:var(--c);color:#14151a;padding:.42em .9em .48em;border-radius:1.1em;border-bottom-left-radius:.3em;font-weight:700;
+  box-shadow:0 .2em 0 rgba(0,0,0,.18),0 .4em 1em rgba(0,0,0,.2)}
+body.right.pop .box{border-bottom-left-radius:1.1em;border-bottom-right-radius:.3em}
+.pop .name{color:rgba(0,0,0,.6)!important}
+.pop .text{font-weight:700}
+/* Plain Text: 배경 없이 외곽선 글자 */
+.plain .box{color:#fff;text-shadow:0 0 .12em #000,0 0 .12em #000,0 0 .2em #000,.05em .07em .12em rgba(0,0,0,.9)}
+.plain .name{display:inline;margin-right:.45em;font-size:.82em}
+.plain .text{display:inline}
+/* Original: 유튜브 채팅 창 모양 (미리 보기용, 실제는 유튜브 창을 연다) */
 .original #list{background:#fff;padding:.4em .6em;border-radius:4px}
 .original .msg{gap:.6em}
 .original .av{width:1.2em;height:1.2em;box-shadow:none}
 .original .box{color:#0f0f0f;font-size:.8em}
-.original .name{color:#606060!important;font-weight:500;margin-right:.5em}
-/* neon: 어두운 바탕 + 빛나는 테두리 */
-.neon .box{background:rgba(10,8,30,.82);color:#fff;padding:.4em .75em;border-radius:.6em;border:2px solid var(--c);box-shadow:0 0 12px var(--c),inset 0 0 8px rgba(255,255,255,.08)}
-.neon .name{display:block;font-size:.75em;text-shadow:0 0 8px var(--c)}
-/* glass: 반투명 유리 */
-.glass .box{background:rgba(255,255,255,.2);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:#fff;padding:.4em .8em;border-radius:.9em;border:1px solid rgba(255,255,255,.4);text-shadow:0 1px 2px rgba(0,0,0,.5)}
-.glass .name{display:block;font-size:.75em}
-/* tag: 이름표 + 어두운 띠 */
-.tag .box{color:#fff;background:rgba(0,0,0,.62);padding:.25em .7em .25em .25em;border-radius:.35em}
-.tag .name{display:inline-block;background:var(--c);color:#111!important;padding:.1em .55em;margin-right:.55em;border-radius:.25em}
-/* line: 색 줄 + 그림자 글자 */
-.line .box{color:#fff;padding:.05em .6em;border-left:.25em solid var(--c);text-shadow:0 0 3px #000,0 2px 3px #000}
-body.right.line .box{border-left:none;border-right:.25em solid var(--c)}
-.line .name{display:block;font-size:.72em}
-/* pop: 사람마다 다른 색의 둥근 말풍선 */
-.pop .box{background:var(--c);color:#111;padding:.45em .85em;border-radius:1.2em;font-weight:700;box-shadow:0 5px 0 rgba(0,0,0,.25)}
-.pop .name{display:block;font-size:.72em;color:#111!important;opacity:.75}
-/* 슈퍼챗 */.super .box{background:linear-gradient(135deg,#ff8a00,#e52e71)!important;color:#fff!important;text-shadow:none}
-.super .name{color:#fff!important}
-.plain .super .box{padding:.3em .7em;border-radius:.5em}
+.original .name{display:inline;color:#606060!important;font-weight:500;margin-right:.5em;font-size:1em}
+.original .text{display:inline}
+/* 슈퍼챗 */
+.super .box{background:linear-gradient(135deg,#ff9a3d,#ff3d77)!important;color:#fff!important;border-color:transparent!important;
+  text-shadow:none!important;box-shadow:0 .35em 1.2em rgba(255,61,119,.35)!important;padding:.42em .85em .48em!important;border-radius:.8em!important}
+.super .box::before{display:none}
+.super .name{color:#fff!important;filter:none!important;background:none!important;opacity:.92}
 </style></head>
 <body><div id="list"></div>
 <script>
@@ -98,25 +128,31 @@ var q=new URLSearchParams(location.search);
 var style=q.get('style')||'bubble', max=parseInt(q.get('max')||'8',10)||8, hold=parseFloat(q.get('hold')||'0')||0;
 document.documentElement.style.setProperty('--size',(parseInt(q.get('size')||'28',10)||28)+'px');
 document.body.classList.add(style);
-var box=document.getElementById('list');['x','y','w','h'].forEach(function(k,i){var v=parseFloat(q.get(k));if(!isNaN(v))box.style[['left','top','width','height'][i]]=v+'%';});
+var list=document.getElementById('list');
+['x','y','w','h'].forEach(function(k,i){var v=parseFloat(q.get(k));if(!isNaN(v))list.style[['left','top','width','height'][i]]=v+'%';});
 if(q.get('align')==='right')document.body.classList.add('right');
 if(q.get('avatar')==='0')document.body.classList.add('noav');
-var list=document.getElementById('list');
-var colors=['#ff6b6b','#ffa94d','#ffd43b','#69db7c','#38d9a9','#4dabf7','#748ffc','#da77f2','#f783ac','#63e6be'];
+var colors=['#ff8f8f','#ffb36b','#ffd866','#86e08f','#5fe3cf','#7cc4ff','#a9b6ff','#e3a6ff','#ff9fcf','#b8e986'];
 function colorOf(n){var h=0;for(var i=0;i<n.length;i++)h=(h*31+n.charCodeAt(i))|0;return colors[Math.abs(h)%colors.length];}
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
-function removeMsg(m){if(!m.parentNode||m.classList.contains('out'))return;m.classList.add('out');setTimeout(function(){m.remove();},500);}
+function removeMsg(m){if(!m.parentNode||m.classList.contains('out'))return;m.classList.add('out');setTimeout(function(){m.remove();},450);}
+// 상자 위로 넘친 메시지는 그리기 전에 바로 뺀다 (맨 위가 반쯤 잘려 보이지 않게). 새 메시지 하나는 남긴다
+function fit(){
+  var items=list.children;
+  while(items.length>1&&items[0].offsetTop<0)items[0].remove();
+}
 function add(d){
   if(!d||!d.text&&!d.amount)return;
   var name=d.author||'';
   var m=el('div','msg'+(d.kind==='super'?' super':''));
-  var c=d.role==='owner'?'#ffcc33':d.role==='mod'?'#5ab0ff':colorOf(name);
+  var c=d.role==='owner'?'#ffc94a':d.role==='mod'?'#79bcff':colorOf(name);
   m.style.setProperty('--c',c);
-  var av=el('div','av');if(d.avatar)av.style.backgroundImage='url("'+d.avatar.replace(/"/g,'')+'")';
+  var av=el('div','av');av.appendChild(el('span','',(name.trim().charAt(0)||'?').toUpperCase()));
+  if(d.avatar){av.style.backgroundImage='url("'+d.avatar.replace(/"/g,'')+'")';av.classList.add('photo');}
   var box=el('div','box');
   if(d.amount)box.appendChild(el('span','amount',d.amount));
   var nm=el('span','name');
-  if(d.role==='owner')nm.appendChild(el('span','badge b-owner','LIVE'));
+  if(d.role==='owner')nm.appendChild(el('span','badge b-owner','HOST'));
   else if(d.role==='mod')nm.appendChild(el('span','badge b-mod','MOD'));
   else if(d.role==='member')nm.appendChild(el('span','badge b-member','MEMBER'));
   nm.appendChild(document.createTextNode(name));nm.style.color=c;
@@ -126,13 +162,17 @@ function add(d){
   list.appendChild(m);
   var live=list.querySelectorAll('.msg:not(.out)');
   for(var i=0;i<live.length-max;i++)removeMsg(live[i]);
+  fit();
   if(hold>0)setTimeout(function(){removeMsg(m);},hold*1000);
 }
 window.addEventListener('goyoChat',function(e){add(e.detail);});
+window.addEventListener('resize',fit);
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);
 if(q.get('demo')==='1'){
   var demo=[{author:'GOYO',role:'owner',text:'채팅 오버레이 미리 보기입니다'},{author:'시청자1',text:'안녕하세요! 👋'},
     {author:'매니저',role:'mod',text:'채팅 규칙을 지켜 주세요'},{author:'멤버님',role:'member',text:'오늘 방송도 화이팅'},
-    {author:'후원자',kind:'super',amount:'₩10,000',text:'항상 잘 보고 있어요!'},{author:'Viewer',text:'Hello from YouTube chat'}];
+    {author:'후원자',kind:'super',amount:'₩10,000',text:'항상 잘 보고 있어요!'},{author:'Viewer',text:'Hello from YouTube chat'},
+    {author:'긴글러',text:'긴 댓글은 이렇게 여러 줄로 자연스럽게 줄바꿈되고, 너무 길면 네 줄까지만 보여서 상자를 혼자 차지하지 않습니다'}];
   var k=0;add(demo[k++]);setInterval(function(){add(demo[k++%demo.length]);},1800);
 }
 </script></body></html>

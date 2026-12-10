@@ -1322,8 +1322,8 @@ void AddInputDialog::addChatPage()
 	form->addRow(QStringLiteral("API Key"), key);
 	l->addLayout(form);
 	auto *info = new QLabel(QStringLiteral(
-		"Just paste the live stream URL: no key or sign-in needed. The chat comes from YouTube's own chat window "
-		"and the chosen style is applied on top. Leave the URL empty to preview the style with sample messages."), page);
+		"Just paste the live stream URL: no key or sign-in needed. GOYO reads the public live chat and shows it in the "
+		"chosen design (Original shows YouTube's own chat window). Leave the URL empty to preview the design with sample messages."), page);
 	info->setWordWrap(true);
 	l->addWidget(info);
 	auto *help = new QLabel(QStringLiteral(
