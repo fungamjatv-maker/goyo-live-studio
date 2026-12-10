@@ -14,6 +14,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
@@ -65,8 +66,23 @@ body.right.bubble .box{border-top-left-radius:1em;border-top-right-radius:.25em}
 .card .box{background:rgba(255,255,255,.94);color:#1b1d24;padding:.4em .8em;border-radius:.4em;border-left:.3em solid var(--c);box-shadow:0 4px 14px rgba(0,0,0,.25)}
 body.right.card .box{border-left:none;border-right:.3em solid var(--c)}
 .card .name{display:block;font-size:.72em}
-/* 슈퍼챗 */
-.super .box{background:linear-gradient(135deg,#ff8a00,#e52e71)!important;color:#fff!important;text-shadow:none}
+/* neon: 어두운 바탕 + 빛나는 테두리 */
+.neon .box{background:rgba(10,8,30,.82);color:#fff;padding:.4em .75em;border-radius:.6em;border:2px solid var(--c);box-shadow:0 0 12px var(--c),inset 0 0 8px rgba(255,255,255,.08)}
+.neon .name{display:block;font-size:.75em;text-shadow:0 0 8px var(--c)}
+/* glass: 반투명 유리 */
+.glass .box{background:rgba(255,255,255,.2);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:#fff;padding:.4em .8em;border-radius:.9em;border:1px solid rgba(255,255,255,.4);text-shadow:0 1px 2px rgba(0,0,0,.5)}
+.glass .name{display:block;font-size:.75em}
+/* tag: 이름표 + 어두운 띠 */
+.tag .box{color:#fff;background:rgba(0,0,0,.62);padding:.25em .7em .25em .25em;border-radius:.35em}
+.tag .name{display:inline-block;background:var(--c);color:#111!important;padding:.1em .55em;margin-right:.55em;border-radius:.25em}
+/* line: 색 줄 + 그림자 글자 */
+.line .box{color:#fff;padding:.05em .6em;border-left:.25em solid var(--c);text-shadow:0 0 3px #000,0 2px 3px #000}
+body.right.line .box{border-left:none;border-right:.25em solid var(--c)}
+.line .name{display:block;font-size:.72em}
+/* pop: 사람마다 다른 색의 둥근 말풍선 */
+.pop .box{background:var(--c);color:#111;padding:.45em .85em;border-radius:1.2em;font-weight:700;box-shadow:0 5px 0 rgba(0,0,0,.25)}
+.pop .name{display:block;font-size:.72em;color:#111!important;opacity:.75}
+/* 슈퍼챗 */.super .box{background:linear-gradient(135deg,#ff8a00,#e52e71)!important;color:#fff!important;text-shadow:none}
 .super .name{color:#fff!important}
 .plain .super .box{padding:.3em .7em;border-radius:.5em}
 </style></head>
@@ -146,6 +162,14 @@ bool validId(const std::string &id)
 
 } // namespace
 
+std::string sourceOf(const std::string &url)
+{
+	const QString src = QUrlQuery(QUrl(QString::fromStdString(url)).query()).queryItemValue(QStringLiteral("src"));
+	if (src == QLatin1String("api") || src == QLatin1String("public"))
+		return src.toStdString();
+	return "page";
+}
+
 bool parse(const std::string &url, std::string &videoId, bool *api)
 {
 	if (url.rfind(kScheme, 0) != 0)
@@ -154,8 +178,8 @@ bool parse(const std::string &url, std::string &videoId, bool *api)
 	videoId = query.queryItemValue(QStringLiteral("v")).toStdString();
 	if (!validId(videoId))
 		videoId.clear();
-	if (api)
-		*api = query.queryItemValue(QStringLiteral("src")) == QLatin1String("api");
+	if (api) // 앱이 메시지를 넣는 방식 (api · public). 아니면 유튜브 채팅 창 + CSS (page)
+		*api = sourceOf(url) != "page";
 	return true;
 }
 
@@ -327,7 +351,7 @@ QString apiError(const QByteArray &body, QNetworkReply *reply)
 } // namespace
 
 YouTubeChat::YouTubeChat(QNetworkAccessManager *net, std::string videoId, YouTubeAuth *auth, QObject *parent)
-	: QObject(parent),
+	: ChatSource(parent),
 	  net_(net ? net : new QNetworkAccessManager(this)),
 	  auth_(auth),
 	  videoId_(std::move(videoId))
@@ -524,27 +548,256 @@ void ChatFeeds::restart()
 
 void ChatFeeds::sync(const std::vector<std::unique_ptr<Input>> &inputs)
 {
-	// 영상 ID별로 이번에 받은 메시지
+	// "방식|영상 ID"별로 이번에 받은 메시지
 	std::map<std::string, std::vector<std::string>> fresh;
-	for (auto &[id, chat] : chats_)
-		fresh[id] = chat->take();
+	for (auto &[key, chat] : chats_)
+		fresh[key] = chat->take();
 	std::set<std::string> wanted;
 	for (const auto &in : inputs) {
 		std::string id;
-		bool api = false;
-		if (!chat_overlay::parse(in->userUrl(), id, &api) || id.empty() || !api)
-			continue; // API로 받는 방식만 (키 없는 방식은 유튜브 채팅 창이 직접 받는다)
-		wanted.insert(id);
-		if (auto it = fresh.find(id); it != fresh.end())
+		bool fed = false;
+		const std::string url = in->userUrl();
+		if (!chat_overlay::parse(url, id, &fed) || id.empty() || !fed)
+			continue; // page 방식은 유튜브 채팅 창이 직접 받는다
+		const std::string key = chat_overlay::sourceOf(url) + "|" + id;
+		wanted.insert(key);
+		if (auto it = fresh.find(key); it != fresh.end())
 			for (const std::string &json : it->second)
 				in->sendPageEvent("goyoChat", json);
 	}
 	// 없어진 입력의 받기는 멈추고, 새 입력은 받기 시작
 	for (auto it = chats_.begin(); it != chats_.end();)
 		it = wanted.count(it->first) ? std::next(it) : chats_.erase(it);
-	for (const std::string &id : wanted)
-		if (!chats_.count(id))
-			chats_[id] = std::make_unique<YouTubeChat>(net_, id, nullptr, this);
+	for (const std::string &key : wanted) {
+		if (chats_.count(key))
+			continue;
+		const std::string id = key.substr(key.find('|') + 1);
+		if (key.rfind("api|", 0) == 0)
+			chats_[key] = std::make_unique<YouTubeChat>(net_, id, nullptr, this);
+		else
+			chats_[key] = std::make_unique<YouTubePublicChat>(id, this);
+	}
 }
 
+// ---- 키 · 로그인 없이 읽기 (D-108) ----
+
+namespace {
+
+constexpr const char *kUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+QNetworkRequest browserRequest(const QUrl &url)
+{
+	QNetworkRequest req(url);
+	req.setRawHeader("User-Agent", kUserAgent);
+	req.setRawHeader("Accept-Language", "ko-KR,ko;q=0.9,en;q=0.8");
+	return req;
+}
+
+QString runsText(const QJsonObject &message)
+{
+	if (message.contains(QStringLiteral("simpleText")))
+		return message.value(QStringLiteral("simpleText")).toString();
+	QString out;
+	for (const QJsonValue &v : message.value(QStringLiteral("runs")).toArray()) {
+		const QJsonObject run = v.toObject();
+		if (run.contains(QStringLiteral("text"))) {
+			out += run.value(QStringLiteral("text")).toString();
+		} else if (run.contains(QStringLiteral("emoji"))) {
+			const QJsonObject e = run.value(QStringLiteral("emoji")).toObject();
+			const QJsonArray shortcuts = e.value(QStringLiteral("shortcuts")).toArray();
+			out += e.value(QStringLiteral("isCustomEmoji")).toBool() && !shortcuts.isEmpty() ? shortcuts.first().toString()
+													 : e.value(QStringLiteral("emojiId")).toString();
+		}
+	}
+	return out;
+}
+
+// 이어받기 토큰과 다음 요청까지 기다릴 시간
+QString continuationOf(const QJsonArray &continuations, int *timeoutMs)
+{
+	for (const QJsonValue &v : continuations) {
+		const QJsonObject c = v.toObject();
+		for (const QString &k : c.keys()) {
+			const QJsonObject d = c.value(k).toObject();
+			const QString token = d.value(QStringLiteral("continuation")).toString();
+			if (!token.isEmpty()) {
+				if (timeoutMs)
+					*timeoutMs = d.value(QStringLiteral("timeoutMs")).toInt(5000);
+				return token;
+			}
+		}
+	}
+	return {};
+}
+
+} // namespace
+
+YouTubePublicChat::YouTubePublicChat(std::string videoId, QObject *parent)
+	: ChatSource(parent),
+	  net_(new QNetworkAccessManager(this)),
+	  videoId_(std::move(videoId))
+{
+	blog(LOG_INFO, "[채팅] 유튜브 채팅 읽기 시작 (공개 채팅): %s", videoId_.c_str());
+	status_ = QStringLiteral("Connecting…");
+	QTimer::singleShot(0, this, [this]() { load(); });
+}
+
+YouTubePublicChat::~YouTubePublicChat()
+{
+	if (reply_) {
+		reply_->disconnect(this);
+		reply_->abort();
+		reply_->deleteLater();
+	}
+	blog(LOG_INFO, "[채팅] 유튜브 채팅 읽기 끝: %s", videoId_.c_str());
+}
+
+std::vector<std::string> YouTubePublicChat::take()
+{
+	std::vector<std::string> out(queue_.begin(), queue_.end());
+	queue_.clear();
+	return out;
+}
+
+void YouTubePublicChat::later(int ms, bool reload, const QString &why)
+{
+	if (!why.isEmpty()) {
+		status_ = why;
+		blog(LOG_WARNING, "[채팅] %s (%s) — %d초 뒤 다시", qUtf8Printable(why), videoId_.c_str(), ms / 1000);
+	}
+	QTimer::singleShot(ms, this, [this, reload]() {
+		if (reload || continuation_.isEmpty())
+			load();
+		else
+			poll();
+	});
+}
+
+// 팝업 채팅 페이지에서 처음 메시지 · 버전 · 이어받기 토큰
+void YouTubePublicChat::load()
+{
+	const QUrl url(QStringLiteral("https://www.youtube.com/live_chat?is_popout=1&v=") + QString::fromStdString(videoId_));
+	reply_ = net_->get(browserRequest(url));
+	connect(reply_, &QNetworkReply::finished, this, [this]() {
+		QNetworkReply *r = reply_;
+		reply_ = nullptr;
+		r->deleteLater();
+		if (r->error() != QNetworkReply::NoError) {
+			later(15000, true, QStringLiteral("Could not open the chat (HTTP %1)").arg(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()));
+			return;
+		}
+		const QString html = QString::fromUtf8(r->readAll());
+		static const QRegularExpression verRe(QStringLiteral("\"clientVersion\":\"([^\"]+)\""));
+		static const QRegularExpression dataRe(QStringLiteral("(?:window\\[\"ytInitialData\"\\]|var ytInitialData)\\s*=\\s*(\\{.+?\\});\\s*</script>"),
+						       QRegularExpression::DotMatchesEverythingOption);
+		version_ = verRe.match(html).captured(1);
+		const QJsonObject data = QJsonDocument::fromJson(dataRe.match(html).captured(1).toUtf8()).object();
+		const QJsonObject renderer = data.value(QStringLiteral("contents")).toObject().value(QStringLiteral("liveChatRenderer")).toObject();
+		continuation_ = continuationOf(renderer.value(QStringLiteral("continuations")).toArray(), nullptr);
+		if (renderer.isEmpty() || continuation_.isEmpty() || version_.isEmpty()) {
+			later(30000, true, QStringLiteral("No live chat yet (is the stream live with chat on?)"));
+			return;
+		}
+		status_ = QStringLiteral("Connected");
+		blog(LOG_INFO, "[채팅] 공개 채팅 연결: %s", videoId_.c_str());
+		addActions(renderer.value(QStringLiteral("actions")).toArray(), true);
+		later(1500, false, {});
+	});
+}
+
+void YouTubePublicChat::poll()
+{
+	QJsonObject client;
+	client[QStringLiteral("clientName")] = QStringLiteral("WEB");
+	client[QStringLiteral("clientVersion")] = version_;
+	QJsonObject context;
+	context[QStringLiteral("client")] = client;
+	QJsonObject body;
+	body[QStringLiteral("context")] = context;
+	body[QStringLiteral("continuation")] = continuation_;
+	QNetworkRequest req = browserRequest(QUrl(QStringLiteral("https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?prettyPrint=false")));
+	req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+	reply_ = net_->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+	connect(reply_, &QNetworkReply::finished, this, [this]() {
+		QNetworkReply *r = reply_;
+		reply_ = nullptr;
+		r->deleteLater();
+		if (r->error() != QNetworkReply::NoError) {
+			later(10000, true, QStringLiteral("Chat read failed (HTTP %1)").arg(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()));
+			return;
+		}
+		const QJsonObject lc = QJsonDocument::fromJson(r->readAll()).object().value(QStringLiteral("continuationContents")).toObject()
+					       .value(QStringLiteral("liveChatContinuation")).toObject();
+		int timeout = 5000;
+		const QString next = continuationOf(lc.value(QStringLiteral("continuations")).toArray(), &timeout);
+		if (next.isEmpty()) { // 방송이 끝났거나 채팅이 닫힘
+			continuation_.clear();
+			later(30000, true, QStringLiteral("Live chat ended or closed"));
+			return;
+		}
+		continuation_ = next;
+		status_ = QStringLiteral("Connected");
+		addActions(lc.value(QStringLiteral("actions")).toArray(), false);
+		later(std::clamp(timeout, 1500, 10000), false, {});
+	});
+}
+
+void YouTubePublicChat::addActions(const QJsonArray &actions, bool initial)
+{
+	std::vector<QJsonObject> found;
+	for (const QJsonValue &v : actions) {
+		const QJsonObject item = v.toObject().value(QStringLiteral("addChatItemAction")).toObject().value(QStringLiteral("item")).toObject();
+		if (item.isEmpty())
+			continue;
+		const QString type = item.keys().value(0);
+		const QJsonObject x = item.value(type).toObject();
+		const QString id = x.value(QStringLiteral("id")).toString();
+		if (id.isEmpty() || std::find(seen_.begin(), seen_.end(), id) != seen_.end())
+			continue;
+		QJsonObject m;
+		m[QStringLiteral("id")] = id;
+		m[QStringLiteral("author")] = x.value(QStringLiteral("authorName")).toObject().value(QStringLiteral("simpleText")).toString();
+		const QJsonArray photos = x.value(QStringLiteral("authorPhoto")).toObject().value(QStringLiteral("thumbnails")).toArray();
+		if (!photos.isEmpty())
+			m[QStringLiteral("avatar")] = photos.last().toObject().value(QStringLiteral("url")).toString();
+		QString role;
+		for (const QJsonValue &b : x.value(QStringLiteral("authorBadges")).toArray()) {
+			const QJsonObject badge = b.toObject().value(QStringLiteral("liveChatAuthorBadgeRenderer")).toObject();
+			const QString icon = badge.value(QStringLiteral("icon")).toObject().value(QStringLiteral("iconType")).toString();
+			if (icon == QLatin1String("OWNER"))
+				role = QStringLiteral("owner");
+			else if (icon == QLatin1String("MODERATOR") && role.isEmpty())
+				role = QStringLiteral("mod");
+			else if (badge.contains(QStringLiteral("customThumbnail")) && role.isEmpty())
+				role = QStringLiteral("member");
+		}
+		if (!role.isEmpty())
+			m[QStringLiteral("role")] = role;
+		if (type == QLatin1String("liveChatTextMessageRenderer")) {
+			m[QStringLiteral("text")] = runsText(x.value(QStringLiteral("message")).toObject());
+		} else if (type == QLatin1String("liveChatPaidMessageRenderer") || type == QLatin1String("liveChatPaidStickerRenderer")) {
+			m[QStringLiteral("kind")] = QStringLiteral("super");
+			m[QStringLiteral("amount")] = x.value(QStringLiteral("purchaseAmountText")).toObject().value(QStringLiteral("simpleText")).toString();
+			m[QStringLiteral("text")] = runsText(x.value(QStringLiteral("message")).toObject());
+		} else if (type == QLatin1String("liveChatMembershipItemRenderer")) {
+			m[QStringLiteral("role")] = QStringLiteral("member");
+			QString text = runsText(x.value(QStringLiteral("headerSubtext")).toObject());
+			if (const QString msg = runsText(x.value(QStringLiteral("message")).toObject()); !msg.isEmpty())
+				text += QStringLiteral(" · ") + msg;
+			m[QStringLiteral("text")] = text;
+		} else {
+			continue; // 알림 · 배너 등은 그리지 않는다
+		}
+		seen_.push_back(id);
+		found.push_back(m);
+	}
+	while (seen_.size() > 2000)
+		seen_.pop_front();
+	// 처음 연결했을 때는 지난 메시지 중 마지막 5개만
+	const size_t skip = initial && found.size() > 5 ? found.size() - 5 : 0;
+	for (size_t i = skip; i < found.size(); ++i)
+		queue_.push_back(QJsonDocument(found[i]).toJson(QJsonDocument::Compact).toStdString());
+	while (queue_.size() > 300)
+		queue_.pop_front();
+}
 } // namespace goyo::core

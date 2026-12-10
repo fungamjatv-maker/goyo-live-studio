@@ -7,6 +7,7 @@
 #include "core/Slides.h"
 #include "core/Studio.h"
 #include "ui/ChatBoxEditor.h"
+#include "ui/ChatDesignPicker.h"
 #include "ui/DisplayWidget.h"
 #include "ui/InputTile.h"
 #include "ui/Theme.h"
@@ -588,16 +589,16 @@ void InputSettingsDialog::buildGeneral(QWidget *page)
 	if (std::string chatId; core::chat_overlay::parse(input_->userUrl(), chatId)) {
 		// 유튜브 채팅 오버레이 (D-106): 화면 위 상자를 끌어 위치 · 크기, 옆에서 모양
 		auto *chat = new QWidget(page);
-		auto *cl = new QHBoxLayout(chat);
-		cl->setContentsMargins(0, 16, 0, 0);
+		auto *outer = new QVBoxLayout(chat);
+		outer->setContentsMargins(0, 16, 0, 0);
+		auto *style = new ChatDesignPicker(chat); // PRISM처럼 견본을 보고 디자인 고르기 (D-108)
+		outer->addWidget(style);
+		auto *cl = new QHBoxLayout();
+		outer->addLayout(cl);
 		auto *editor = new ChatBoxEditor(chat);
 		cl->addWidget(editor, 1);
 		auto *form = new QFormLayout();
 		cl->addLayout(form);
-		auto *style = new QComboBox(chat);
-		style->addItem(QStringLiteral("Bubble"), QStringLiteral("bubble"));
-		style->addItem(QStringLiteral("Plain text"), QStringLiteral("plain"));
-		style->addItem(QStringLiteral("Card"), QStringLiteral("card"));
 		const auto spin = [chat](int lo, int hi, const QString &suffix) {
 			auto *s = new QSpinBox(chat);
 			s->setRange(lo, hi);
@@ -612,7 +613,6 @@ void InputSettingsDialog::buildGeneral(QWidget *page)
 		align->addItem(QStringLiteral("Left"), QStringLiteral("left"));
 		align->addItem(QStringLiteral("Right"), QStringLiteral("right"));
 		auto *avatar = new QCheckBox(QStringLiteral("Profile pictures"), chat);
-		form->addRow(QStringLiteral("Style"), style);
 		form->addRow(QStringLiteral("Font Size"), size);
 		form->addRow(QStringLiteral("Max Messages"), max);
 		form->addRow(QStringLiteral("Show For"), hold);
@@ -632,7 +632,7 @@ void InputSettingsDialog::buildGeneral(QWidget *page)
 				q.removeAllQueryItems(QString::fromLatin1(k));
 				q.addQueryItem(QString::fromLatin1(k), v);
 			};
-			set("style", style->currentData().toString());
+			set("style", style->current());
 			set("size", QString::number(size->value()));
 			set("max", QString::number(max->value()));
 			set("hold", QString::number(hold->value()));
@@ -657,7 +657,7 @@ void InputSettingsDialog::buildGeneral(QWidget *page)
 			*box = r;
 			changed();
 		};
-		connect(style, &QComboBox::currentIndexChanged, this, changed);
+		style->onChanged = [changed](const QString &) { changed(); };
 		connect(align, &QComboBox::currentIndexChanged, this, changed);
 		connect(size, &QSpinBox::valueChanged, this, changed);
 		connect(max, &QSpinBox::valueChanged, this, changed);
@@ -672,7 +672,7 @@ void InputSettingsDialog::buildGeneral(QWidget *page)
 			};
 			*box = QRectF(num("x", 2), num("y", 35), num("w", 40), num("h", 60));
 			editor->setBox(*box);
-			style->setCurrentIndex(std::max(0, style->findData(q.queryItemValue(QStringLiteral("style")))));
+			style->setCurrent(q.queryItemValue(QStringLiteral("style")));
 			align->setCurrentIndex(std::max(0, align->findData(q.queryItemValue(QStringLiteral("align")))));
 			size->setValue(int(num("size", 28)));
 			max->setValue(int(num("max", 8)));

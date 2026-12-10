@@ -1321,3 +1321,13 @@
   등록 값이 없는 빌드는 로그인 단추가 안내만 한다. 공개 배포 전에 Google OAuth 심사가 필요하다(심사 전에는 "확인되지 않은 앱" 경고, 시험 사용자 100명).
 - 채팅 오버레이 상자 위치 · 크기: 주소의 x · y · w · h(화면 대비 %). 입력 설정 General에 화면 모양 편집기를 두어
   상자를 끌어 옮기고 가장자리 · 모서리로 크기를 바꾼다(PRISM 방식). 모양 · 글자 크기 · 줄 수 · 시간 · 정렬 · 사진도 같은 곳에서.
+
+## D-108 키 · 로그인 없이 채팅 읽기 · 디자인 견본 고르기 (2026-12-10)
+- 사용자 요청: Social이 로그인 없이 동작하게, PRISM처럼 디자인 견본을 보고 고르기.
+- YouTubePublicChat: 유튜브 팝업 채팅 페이지(live_chat?is_popout=1)에서 ytInitialData · clientVersion · 이어받기 토큰을 읽고,
+  youtubei/v1/live_chat/get_live_chat을 유튜브가 알려 주는 timeoutMs 간격으로 부른다. 키 · 로그인 없음.
+  공식 API가 아니므로 유튜브가 바꾸면 고쳐야 한다(사용자에게 알리고 동의받음). 메시지 id로 중복을 거른다.
+- 새 YouTube Chat 입력은 src=public: 앱이 읽은 메시지를 우리 오버레이 페이지에 넣으므로 디자인을 자유롭게 바꿀 수 있다.
+  src가 없는 예전 입력은 유튜브 채팅 창 + CSS(page) 그대로. Social 창은 주소가 있으면 공개 채팅, 비면 로그인 계정의 지금 방송.
+- 디자인 8개: Bubble · Card · Neon · Glass · Name Tag · Line · Pop · Plain Text. 입력 추가 창과 입력 설정 General에
+  견본 그림 타일(ChatDesignPicker)로 보여 주고 눌러서 고른다. PRISM의 그림 · 코드는 쓰지 않고 우리가 그린 견본.

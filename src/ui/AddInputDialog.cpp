@@ -6,6 +6,7 @@
 #include "core/Devices.h"
 #include "core/SecretStore.h"
 #include "ui/ChatBoxEditor.h"
+#include "ui/ChatDesignPicker.h"
 #include "core/NdiInput.h"
 #include "core/NdiOutput.h"
 #include "core/TitleDesign.h"
@@ -1224,11 +1225,8 @@ void AddInputDialog::addChatPage()
 	auto *video = new QLineEdit(page);
 	video->setPlaceholderText(QStringLiteral("https://www.youtube.com/live/…  (empty = preview with sample messages)"));
 	form->addRow(QStringLiteral("Live URL"), video);
-	auto *style = new QComboBox(page);
-	style->addItem(QStringLiteral("Bubble"), QStringLiteral("bubble"));
-	style->addItem(QStringLiteral("Plain text"), QStringLiteral("plain"));
-	style->addItem(QStringLiteral("Card"), QStringLiteral("card"));
-	form->addRow(QStringLiteral("Style"), style);
+	auto *style = new ChatDesignPicker(page); // PRISM처럼 견본을 보고 고른다
+	form->addRow(QStringLiteral("Design"), style);
 	auto spin = [page](int lo, int hi, int v, const QString &suffix) {
 		auto *s = new QSpinBox(page);
 		s->setRange(lo, hi);
@@ -1301,9 +1299,9 @@ void AddInputDialog::addChatPage()
 			QUrlQuery q;
 			if (!id.empty())
 				q.addQueryItem(QStringLiteral("v"), QString::fromStdString(id));
-			if (api)
-				q.addQueryItem(QStringLiteral("src"), QStringLiteral("api"));
-			q.addQueryItem(QStringLiteral("style"), style->currentData().toString());
+			// 기본은 키 · 로그인 없이 공개 채팅을 앱이 읽어 넣는다 (D-108)
+			q.addQueryItem(QStringLiteral("src"), api ? QStringLiteral("api") : QStringLiteral("public"));
+			q.addQueryItem(QStringLiteral("style"), style->current());
 			q.addQueryItem(QStringLiteral("size"), QString::number(size->value()));
 			q.addQueryItem(QStringLiteral("max"), QString::number(max->value()));
 			q.addQueryItem(QStringLiteral("hold"), QString::number(hold->value()));

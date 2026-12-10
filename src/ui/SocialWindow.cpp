@@ -69,7 +69,7 @@ SocialWindow::SocialWindow(core::Studio &studio, QWidget *parent)
 	root->addLayout(top);
 	auto *source = new QHBoxLayout();
 	url_ = new QLineEdit(this);
-	url_->setPlaceholderText(QStringLiteral("Live URL (empty = my current live stream)"));
+	url_->setPlaceholderText(QStringLiteral("YouTube live URL (no sign-in needed). Empty = my current live stream (needs sign-in)"));
 	connect_ = new QPushButton(QStringLiteral("Connect"), this);
 	connect_->setCheckable(true);
 	connect_->setAutoDefault(false);
@@ -232,9 +232,6 @@ void SocialWindow::refreshAccount()
 	const bool in = auth_->signedIn();
 	account_->setText(in ? QStringLiteral("Signed in") : QStringLiteral("Not signed in"));
 	signIn_->setText(in ? QStringLiteral("Sign Out") : QStringLiteral("Sign in with Google"));
-	connect_->setEnabled(in);
-	if (!in && connect_->isChecked())
-		connect_->setChecked(false);
 }
 
 void SocialWindow::refreshTitles()
@@ -264,7 +261,16 @@ void SocialWindow::connectChat(bool on)
 		connect_->setChecked(false);
 		return;
 	}
-	chat_ = new core::YouTubeChat(nullptr, id, auth_, this);
+	if (id.empty() && !auth_->signedIn()) {
+		status_->setText(QStringLiteral("Paste the live URL (or sign in with Google to use your current live stream)."));
+		connect_->setChecked(false);
+		return;
+	}
+	// 주소가 있으면 키 · 로그인 없이 공개 채팅을 읽는다 (D-108). 비어 있으면 로그인한 계정의 지금 방송
+	if (id.empty())
+		chat_ = new core::YouTubeChat(nullptr, id, auth_, this);
+	else
+		chat_ = new core::YouTubePublicChat(id, this);
 	pullTimer_->start();
 	status_->setText(id.empty() ? QStringLiteral("Reading the chat of your current live stream…")
 				    : QStringLiteral("Reading the chat of %1…").arg(QString::fromStdString(id)));
@@ -291,8 +297,9 @@ void SocialWindow::pull()
 		addItem(incoming_, m, 0); // 새 댓글이 맨 위
 		if (autoApprove_->isChecked())
 			addItem(queue_, m);
-		status_->setText(QStringLiteral("Connected"));
 	}
+	if (!chat_->status().isEmpty())
+		status_->setText(chat_->status());
 	while (incoming_->count() > kMaxIncoming)
 		delete incoming_->takeItem(incoming_->count() - 1);
 }
