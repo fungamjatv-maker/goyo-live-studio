@@ -742,7 +742,8 @@ void SettingsDialog::buildManual(QWidget *page)
 	v->setSpacing(12);
 	auto *title = new QLabel(QStringLiteral("<span style='font-size:20px;font-weight:800'>사용 설명서</span>"), page);
 	v->addWidget(title);
-	v->addWidget(note(QStringLiteral("설치부터 화면 구성, 입력 · 전환 · 오버레이, 소리, 녹화 · 송출, 문제 해결까지 한국어로 설명합니다. "
+	v->addWidget(note(QStringLiteral("설치부터 화면의 모든 단추, 입력 · 전환 · 자막, 소리(노이즈 제거 · 덕킹), 녹화 · 송출, 세로 화면 · 쇼츠, "
+					 "유튜브 채팅, 외부 출력, 자동화, 방송 전 점검표, 문제 해결까지 한국어로 설명합니다 (31쪽). "
 					 "vMix와 다른 기능에는 \"GOYO 전용\" 표시가 붙어 있습니다."),
 			  page));
 	const QString path = manualPath();
@@ -756,13 +757,17 @@ void SettingsDialog::buildManual(QWidget *page)
 			   page);
 	where->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	v->addWidget(where);
-	auto *toc = new QLabel(QStringLiteral("<b>차례</b><br>"
-					      "1. 이 설명서 보는 법<br>2. 설치하기<br>3. 화면 둘러보기<br>4. 입력 넣기<br>"
-					      "5. 화면 바꾸기 (전환 · 오버레이)<br>6. 소리 다루기 (오디오 믹서)<br>"
-					      "7. 내보내기 (녹화 · 송출 · MultiCorder · External)<br>"
-					      "8. 더 많은 기능 (PlayList · MultiView · 자막 · Mix · 웹 브라우저)<br>"
-					      "9. 창 배치 바꾸기 (떼어 내기 · 크기 막대)<br>10. 프로젝트 저장과 설정<br>"
-					      "11. 문제가 생겼을 때<br>12. 부록: vMix와 다른 점 한눈에 보기"),
+	// 차례: 두 줄로 나눠 창 높이에 맞춘다 (설명서 docs/manual/source/manual.html의 장과 같게)
+	auto *toc = new QLabel(QStringLiteral("<b>차례</b>"
+					      "<table cellspacing='0' cellpadding='0'><tr><td style='padding-right:28px'>"
+					      "1. 이 설명서 보는 법<br>2. 설치와 업데이트<br>3. 화면 둘러보기<br>4. 입력 넣기<br>"
+					      "5. 입력 설정 (색 · 키 · 위치 · 레이어)<br>6. 전환과 오버레이<br>7. 자막 (Title)<br>"
+					      "8. 소리 (믹서 · 노이즈 제거 · 덕킹)<br>9. 녹화 (클린 · MultiCorder)<br>10. 방송 송출 (속도 측정 · 경고)"
+					      "</td><td>"
+					      "11. 세로 화면 (9:16)과 쇼츠<br>12. 유튜브 채팅과 Social<br>13. 외부 출력과 MultiView<br>"
+					      "14. PlayList와 Mix 입력<br>15. 자동화 (단축키 · 매크로 · 웹)<br>16. 창 배치와 프로젝트<br>"
+					      "17. Settings 창<br>18. 방송 전 점검표<br>19. 문제가 생겼을 때<br>부록. vMix와 다른 점"
+					      "</td></tr></table>"),
 				page);
 	toc->setStyleSheet(QStringLiteral("line-height:150%"));
 	v->addSpacing(6);

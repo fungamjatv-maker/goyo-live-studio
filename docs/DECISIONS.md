@@ -1477,3 +1477,15 @@
 - 왼쪽 묶음(로고 · 프로젝트 · New … Last)과 오른쪽 묶음(Pause Inputs … ?) 너비가 달라 레이아웃 사이에 두면 한가운데가 아니다.
   그래서 레이아웃에서 빼고 resizeEvent에서 막대 한가운데에 놓는다. 창이 좁아 왼쪽 단추와 겹치면 그 오른쪽 끝에 붙인다
 - 색: #1f6fd1 바탕 + 흰 굵은 글자 (theme.qss QToolButton#FullscreenButton, 마우스 올림 · 메뉴 열림 색 포함)
+## D-123: 사용 설명서 다시 쓰기 (2026-12-11)
+- 사용자 지시: "settings의 사용설명서도 업데이트 해주고 보다 자세히 다시 잘 만들어줘 빠진 기능 없이"
+- 예전 PDF(20쪽, 12장)는 원본이 저장소에 없었다. 이제 원본을 docs/manual/source/manual.html(+ img/)에 두고
+  scripts/make-manual.ps1(Edge 헤드리스 인쇄)로 docs/manual/GOYO-Live-Studio-사용설명서.pdf를 만든다. 고칠 때는 HTML을 고치고 스크립트를 다시 돌린다
+- 31쪽, 19장 + 부록. D-119까지의 기능을 모두 넣었다: 상단 막대 · 하단 툴바 · 상태 막대 단추 하나하나, Add Input 종류 전체, Input Settings 탭,
+  전환 효과 이름(Transitions.cpp kLabels와 같게), 자막 · Title Designer · Presets, 오디오 설정 탭 전체 · 노이즈 제거 · 덕킹, 클린 녹화 · MultiCorder,
+  송출 목적지(Outputs.cpp 프리셋과 같게) · 자동 비트레이트 · 재접속 · 속도 측정 · 경고 막대, 세로 화면 · 쇼츠 송출 · 클립, 채팅 디자인 9가지 · Social,
+  External · DeckLink 1/2 · NDI · MultiView, PlayList · Mix, 단축키 · 매크로 · 트리거 · Web Controller, Settings 탭, 방송 전 점검표, 증상별 문제 해결
+- 이름과 메뉴는 코드에서 확인한 것만 적었다 (Settings ▾ · ? 메뉴, 효과 목록, 입력 설정 탭)
+- 그림은 개인 경로가 보이지 않는 시험 화면만 썼다
+- Settings › 사용 설명서 차례를 19장 두 줄로 바꿨다
+- 윈도우 배포 복사(BundleObs.cmake)가 docs/manual 폴더 전체를 복사해 source까지 들어가서, PDF만 복사하게 고쳤다 (맥은 원래 *.pdf만)

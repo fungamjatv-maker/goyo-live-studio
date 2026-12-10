@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>GOYO LIVE STUDIO 사용 설명서</title>
+<!-- 사용 설명서 원본. PDF 만들기: scripts\make-manual.ps1 (Edge 인쇄) → docs/manual/GOYO-Live-Studio-사용설명서.pdf -->
+<style>
+@page { size: A4; margin: 16mm 15mm 18mm 15mm; }
+* { box-sizing: border-box; }
+body { font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; font-size: 10.2pt; line-height: 1.62; color: #1d2330; margin: 0; }
+h1 { font-size: 21pt; margin: 0 0 4mm; color: #0d2a5c; border-bottom: 3px solid #1f6fd1; padding-bottom: 2mm; page-break-before: always; }
+h2 { font-size: 13.5pt; margin: 7mm 0 2mm; color: #123a7a; }
+h3 { font-size: 11pt; margin: 5mm 0 1.5mm; color: #1d2330; }
+p { margin: 0 0 2.4mm; }
+ul, ol { margin: 0 0 3mm; padding-left: 6mm; }
+li { margin: 0.6mm 0; }
+b { color: #0d1b33; }
+.k { display: inline-block; font-size: 8.6pt; font-weight: 700; padding: 0 1.6mm; border: 1px solid #9aa6b8; border-radius: 2px; background: #eef2f7; color: #1d2330; line-height: 1.5; }
+.btn { font-weight: 700; color: #0b4fa8; }
+.goyo { display: inline-block; font-size: 7.6pt; font-weight: 800; color: #fff; background: #1f6fd1; border-radius: 2px; padding: 0 1.4mm; margin-left: 1mm; vertical-align: 1px; }
+.tip, .warn, .note { border-radius: 3px; padding: 2.4mm 3.4mm; margin: 3mm 0; page-break-inside: avoid; }
+.tip { background: #eaf4ea; border-left: 4px solid #2e9d4a; }
+.warn { background: #fff3e6; border-left: 4px solid #e07b00; }
+.note { background: #eef3fb; border-left: 4px solid #1f6fd1; }
+.tip b:first-child, .warn b:first-child, .note b:first-child { margin-right: 1.5mm; }
+table { border-collapse: collapse; width: 100%; margin: 2mm 0 4mm; font-size: 9.4pt; page-break-inside: auto; }
+tr { page-break-inside: avoid; }
+th, td { border: 1px solid #c7cfdb; padding: 1.4mm 2.2mm; vertical-align: top; text-align: left; }
+th { background: #e7edf6; color: #0d2a5c; font-weight: 700; }
+td:first-child { white-space: nowrap; font-weight: 600; }
+figure { margin: 3mm 0 5mm; text-align: center; page-break-inside: avoid; }
+figure img { max-width: 100%; border: 1px solid #c7cfdb; border-radius: 2px; }
+figure.half img { max-width: 62%; }
+figcaption { font-size: 8.6pt; color: #5b6578; margin-top: 1.4mm; }
+/* 표지 */
+.cover { height: 255mm; display: flex; flex-direction: column; justify-content: center; text-align: center; }
+.cover .logo { width: 30mm; height: 30mm; margin: 0 auto 9mm; border-radius: 6.5mm; background: linear-gradient(135deg, #1f6feb, #0b3f99); position: relative; }
+.cover .logo:after { content: ""; position: absolute; left: 11.5mm; top: 8.5mm; border-left: 11mm solid #fff; border-top: 6.5mm solid transparent; border-bottom: 6.5mm solid transparent; }
+.cover .name { font-size: 30pt; font-weight: 900; letter-spacing: 2.5px; color: #0d2a5c; }
+.cover .sub { font-size: 15pt; color: #1f6fd1; margin-top: 3mm; font-weight: 700; }
+.cover .ver { font-size: 10pt; color: #5b6578; margin-top: 14mm; line-height: 1.9; }
+/* 차례 */
+.toc { page-break-before: always; }
+.toc h1 { page-break-before: avoid; }
+.toc ol { list-style: none; padding: 0; columns: 2; column-gap: 10mm; }
+.toc li { margin: 0 0 2.4mm; break-inside: avoid; }
+.toc li b { color: #1f6fd1; display: inline-block; width: 8mm; }
+.toc li span { display: block; padding-left: 8mm; font-size: 8.6pt; color: #5b6578; line-height: 1.45; }
+.two { display: flex; gap: 5mm; }
+.two > * { flex: 1; }
+</style>
+</head>
+<body>
+
+<!-- ============================================================ 표지 -->
+<div class="cover">
+  <div class="logo"></div>
+  <div class="name">GOYO LIVE STUDIO</div>
+  <div class="sub">사용 설명서</div>
+  <div class="ver">
+    버전 0.8.19 기준 · Windows 10 이상 (x64) / macOS 13 이상 (Apple Silicon)<br>
+    라이브 스위처 · 녹화 · 송출 · 유튜브 채팅 · 세로(쇼츠) 화면<br><br>
+    감자통LAB 제작 · GPL-2.0-or-later 오픈소스 · 비상업
+  </div>
+</div>
+
+<!-- ============================================================ 차례 -->
+<div class="toc">
+<h1>차례</h1>
+<ol>
+  <li><b>1</b>이 설명서 보는 법<span>표시 약속 · 낱말 뜻</span></li>
+  <li><b>2</b>설치와 업데이트<span>윈도우 · 맥 설치, 권한, 자동 업데이트</span></li>
+  <li><b>3</b>화면 둘러보기<span>상단 막대 · 프리뷰 · 출력 · 전환 · 입력 · 믹서 · 하단 툴바 · 상태 막대</span></li>
+  <li><b>4</b>입력 넣기<span>Add Input의 모든 종류, 입력 타일 다루기</span></li>
+  <li><b>5</b>입력 설정 (Input Settings)<span>색 · 키 · 효과 · 위치 · 레이어 · 트리거</span></li>
+  <li><b>6</b>화면 바꾸기: 전환과 오버레이<span>Quick Play · Cut · 효과 19가지 · T-Bar · FTB · 오버레이 1~8</span></li>
+  <li><b>7</b>자막 (Title)<span>템플릿 · Title Designer · 움직임 · Presets · 카운트다운</span></li>
+  <li><b>8</b>소리 다루기<span>오디오 믹서 · 버스 A~D · 헤드폰 · 오디오 설정 창 전체 · 노이즈 제거 · 덕킹</span></li>
+  <li><b>9</b>녹화<span>Recording Setup · 클린 녹화 · MultiCorder · 스냅샷</span></li>
+  <li><b>10</b>방송 송출<span>목적지 1~4 · 품질 · 자동 비트레이트 · 재접속 · 속도 측정 · 경고 막대</span></li>
+  <li><b>11</b>세로 화면 (9:16)과 쇼츠<span>꾸밈 4가지 · 가로와 따로 송출 · 쇼츠 클립 저장</span></li>
+  <li><b>12</b>유튜브 채팅과 Social<span>YouTube Chat 입력 · 디자인 9가지 · 댓글 골라 자막으로</span></li>
+  <li><b>13</b>외부 출력과 MultiView<span>Fullscreen · External · DeckLink 1/2 · NDI · 클린 출력</span></li>
+  <li><b>14</b>PlayList와 Mix 입력<span>순서대로 내보내기, 따로 움직이는 작은 스위처</span></li>
+  <li><b>15</b>자동화<span>단축키 · 매크로 · 트리거 · Web Controller</span></li>
+  <li><b>16</b>창 배치와 프로젝트<span>떼어 내기 · 크기 막대 · New/Open/Save/Last · Basic</span></li>
+  <li><b>17</b>Settings 창<span>탭마다 무엇을 바꾸는지</span></li>
+  <li><b>18</b>방송 전 점검표<span>송출 시작 전에 확인할 것</span></li>
+  <li><b>19</b>문제가 생겼을 때<span>증상별 해결 방법 · 로그 위치</span></li>
+  <li><b>부록</b>vMix와 다른 점 한눈에 보기</li>
+</ol>
+</div>
+
+<!-- ============================================================ 1 -->
+<h1>1. 이 설명서 보는 법</h1>
+<p>GOYO LIVE STUDIO(이하 GOYO)는 카메라 · 영상 · 그림 · 웹페이지 · 자막을 입력으로 넣고, 그중 하나를 골라 방송 화면으로 내보내는 <b>라이브 스위처</b>입니다. 화면 배치와 사용법은 vMix와 같게 만들었으므로 vMix를 써 본 분은 바로 쓸 수 있습니다. 화면 안의 단추 이름은 vMix와 같은 영어로 되어 있고, 이 설명서는 그 이름을 그대로 씁니다.</p>
+
+<h2>표시 약속</h2>
+<table>
+<tr><th style="width:32mm">표시</th><th>뜻</th></tr>
+<tr><td><span class="btn">Add Input</span></td><td>화면에 있는 단추나 메뉴 이름</td></tr>
+<tr><td><span class="k">Ctrl</span> + <span class="k">S</span></td><td>키보드 단추 (맥은 <span class="k">Ctrl</span> 대신 <span class="k">⌘</span>)</td></tr>
+<tr><td>Stream ▾ › Test…</td><td>단추 옆 ▾(화살표)를 누르고 › 다음 항목을 고름</td></tr>
+<tr><td><span class="goyo">GOYO 전용</span></td><td>vMix에는 없고 GOYO에만 있는 기능</td></tr>
+<tr><td>⚙ (톱니)</td><td>그 단추나 입력의 설정 창을 여는 단추</td></tr>
+</table>
+
+<h2>꼭 알아 둘 낱말</h2>
+<table>
+<tr><th style="width:32mm">낱말</th><th>뜻</th></tr>
+<tr><td>입력 (Input)</td><td>카메라 · 영상 파일 · 그림 · 자막 · 웹페이지처럼 화면에 쓸 수 있는 재료 하나. 번호(1, 2, 3…)가 붙습니다.</td></tr>
+<tr><td>프리뷰 (Preview)</td><td>왼쪽 주황 화면. 다음에 내보낼 화면을 미리 준비하는 곳입니다. 방송에는 나가지 않습니다.</td></tr>
+<tr><td>출력 (Output)</td><td>오른쪽 초록 화면. 지금 녹화 · 송출 · 외부 출력으로 나가는 실제 화면입니다.</td></tr>
+<tr><td>전환 (Transition)</td><td>프리뷰를 출력으로 바꾸는 동작. Cut(바로), Fade(서서히) 같은 효과가 있습니다.</td></tr>
+<tr><td>오버레이 (Overlay)</td><td>출력 화면 위에 겹쳐 올리는 자막 · 로고 · 채팅. 1~8번 채널이 있습니다.</td></tr>
+<tr><td>버스 (Bus)</td><td>소리를 모으는 통로. MASTER(방송 · 녹화 소리)와 BUS A~D가 있습니다.</td></tr>
+<tr><td>프로젝트 (Preset)</td><td>입력 · 설정을 모두 담은 파일(.goyo). 다시 열면 그대로 돌아옵니다.</td></tr>
+<tr><td>클린 (Clean)</td><td>출력에서 오버레이 1~8(자막 · 채팅 · 그래픽)을 뺀 깨끗한 화면.</td></tr>
+</table>
+
+<!-- ============================================================ 2 -->
+<h1>2. 설치와 업데이트</h1>
+<h2>2-1. 필요한 컴퓨터</h2>
+<table>
+<tr><th style="width:32mm"></th><th>Windows</th><th>macOS</th></tr>
+<tr><td>운영 체제</td><td>Windows 10 · 11, 64비트</td><td>macOS 13 이상, Apple Silicon(M1 이후)</td></tr>
+<tr><td>그래픽</td><td>DirectX 11 그래픽 카드. NVIDIA · AMD · Intel 하드웨어 인코더가 있으면 녹화 · 송출이 가벼워집니다.</td><td>내장 GPU로 충분 (VideoToolbox 인코더 사용)</td></tr>
+<tr><td>메모리</td><td colspan="2">8 GB 이상, 4K나 입력이 많으면 16 GB 이상 권장</td></tr>
+<tr><td>인터넷</td><td colspan="2">1080p 송출은 올리기 속도 10 Mbps 이상 권장 (10장 속도 측정 참고)</td></tr>
+</table>
+
+<h2>2-2. 윈도우에 설치</h2>
+<ol>
+<li><b>GOYO-Live-Studio-버전-Windows-Setup.exe</b>를 더블클릭합니다.</li>
+<li>"Windows의 PC 보호" 창이 나오면 <b>추가 정보 › 실행</b>을 누릅니다. (회사 서명 인증서가 없어 처음 한 번 나옵니다.)</li>
+<li>설치 폴더는 기본값(<b>C:\Program Files\GOYO Live Studio</b>) 그대로 두고 설치합니다.</li>
+<li>시작 메뉴나 바탕 화면의 <b>GOYO LIVE STUDIO</b>로 실행합니다.</li>
+</ol>
+
+<h2>2-3. 맥에 설치</h2>
+<ol>
+<li><b>GOYO-Live-Studio-버전-macOS.dmg</b>를 열고 앱을 <b>응용 프로그램</b> 폴더로 끌어다 놓습니다.</li>
+<li>처음 열 때 "확인되지 않은 개발자" 경고가 나오면 <b>시스템 설정 › 개인정보 보호 및 보안</b> 아래쪽의 <b>그래도 열기</b>를 누릅니다. 한 번만 하면 됩니다.</li>
+<li>카메라 · 마이크 · 화면 기록 권한을 묻는 창이 나오면 <b>허용</b>합니다. 허용하지 않으면 그 입력이 검게 나옵니다. 나중에 바꾸려면 같은 설정 화면의 카메라 · 마이크 · 화면 및 시스템 오디오 기록에서 켭니다.</li>
+</ol>
+
+<h2>2-4. 업데이트</h2>
+<ul>
+<li><b>Settings ▾ › Update</b> 또는 <b>Settings › About</b>의 업데이트 확인을 누르면 새 버전이 있는지 확인합니다. 새 버전이 있으면 바뀐 내용을 보여 주고, <b>Install</b>을 누르면 받아서 설치한 뒤 앱을 다시 엽니다.</li>
+<li>내려받은 파일은 SHA-256으로 검사하므로 깨진 파일은 설치되지 않습니다.</li>
+<li>프로젝트 · 송출 설정 · 저장된 스트림 키는 업데이트해도 그대로 남습니다.</li>
+</ul>
+<div class="warn"><b>주의</b>방송 · 녹화 중에는 업데이트하지 마세요. 설치하면서 앱이 닫힙니다.</div>
+
+<!-- ============================================================ 3 -->
+<h1>3. 화면 둘러보기</h1>
+<figure><img src="img/main.png"><figcaption>메인 화면. 위부터 상단 막대 · 프리뷰(주황)와 출력(초록) · 가운데 전환 패널 · 입력 타일 · 오디오 믹서 · 하단 툴바 · 상태 막대</figcaption></figure>
+
+<h2>3-1. 상단 막대</h2>
+<table>
+<tr><th style="width:36mm">단추</th><th>하는 일</th></tr>
+<tr><td>프로젝트 이름 ▾</td><td>지금 연 프로젝트 이름. 누르면 최근 프로젝트 목록이 나옵니다.</td></tr>
+<tr><td>New</td><td>빈 프로젝트를 새로 시작합니다.</td></tr>
+<tr><td>Open ▾</td><td>프로젝트(.goyo)를 엽니다. ▾는 최근 프로젝트.</td></tr>
+<tr><td>Save / Save As</td><td>지금 상태를 저장 / 다른 이름으로 저장합니다.</td></tr>
+<tr><td>Last</td><td>자동으로 저장된 마지막 상태를 불러옵니다. 바뀐 것이 있으면 60초마다, 그리고 끝낼 때 저장됩니다. 앱이 갑자기 꺼졌을 때 쓰세요.</td></tr>
+<tr><td><span class="btn">Fullscreen ▾</span> (가운데 파란 단추)</td><td>출력 · 프리뷰 · MultiView · MultiView2를 다른 모니터에 전체 화면으로 띄우거나 창으로 엽니다. <b>Close All Windows</b>로 모두 닫습니다. 13장 참고.</td></tr>
+<tr><td>Pause Inputs</td><td>재생 중인 모든 영상 입력을 멈춥니다.</td></tr>
+<tr><td>Basic</td><td>출력 화면만 크게 보여 주는 간단 모드. 입력을 누르면 바로 출력으로 나갑니다. 혼자 운영할 때 편합니다.</td></tr>
+<tr><td>Settings ▾</td><td>설정 창(17장). ▾에는 Recording Setup · Streaming Settings · External Output · Headphones Device · Audio Delay · Input Categories · PlayList · Macros · <b>Update</b>가 있습니다.</td></tr>
+<tr><td>?</td><td>Open Log Folder · Open Crash Log Folder (문제가 생겼을 때 로그 열기).</td></tr>
+</table>
+
+<h2>3-2. 프리뷰와 출력</h2>
+<ul>
+<li>제목 줄에 입력 번호와 이름이 나옵니다. 프리뷰는 주황, 출력은 초록입니다.</li>
+<li>제목 줄 오른쪽 작은 단추: 화면을 새 창으로 떼어 내기(□), 다른 모니터로 내보내기(🖥).</li>
+<li>아래 줄은 영상 입력일 때의 재생 막대입니다. 위치 · 지난 시간 / 전체 시간 · 처음으로 · 재생/멈춤 · 레벨 미터 · 볼륨.</li>
+<li>웹 브라우저 입력은 프리뷰 · 출력 화면을 직접 클릭해서 조작할 수 있습니다(유튜브 전체 화면 단추 등).</li>
+<li>프리뷰 · 출력 아래 막대를 끌면 화면과 아래 영역의 높이를 나눌 수 있습니다.</li>
+</ul>
+
+<h2>3-3. 가운데 전환 패널</h2>
+<p>위에서부터 현재 시각 · Quick Play · Cut · 전환 단추 4개 · FTB · 오버레이 1~8 · T-Bar · ON AIR 송출 시간입니다. 자세한 사용법은 6장에 있습니다.</p>
+<ul>
+<li><b>현재 시각</b>: 이 컴퓨터의 시계. <span class="goyo">GOYO 전용</span></li>
+<li><b>ON AIR 시간</b>: 송출을 시작한 뒤 지난 시간. 송출하지 않으면 OFF AIR. <span class="goyo">GOYO 전용</span></li>
+</ul>
+
+<h2>3-4. 입력 창</h2>
+<p>왼쪽 아래에 입력 타일이 번호 순서로 놓입니다. 위의 색 탭(All · 빨강 · 초록 …)으로 입력을 분류해서 볼 수 있고, 돋보기로 이름을 검색합니다. 4장에서 자세히 설명합니다.</p>
+
+<h2>3-5. 오디오 믹서</h2>
+<p>오른쪽 아래. 왼쪽 파란 띠의 <b>Outputs</b>에 MASTER와 BUS가, <b>Inputs</b>에 입력마다 페이더가 있습니다. 탭을 바꾸면 <b>Streaming</b>(송출 목적지 상태)을 볼 수 있습니다. 8장 참고.</p>
+
+<h2>3-6. 하단 툴바</h2>
+<p>대부분의 단추는 <b>왼쪽 ⚙ = 설정 창, 오른쪽 본체 = 켜기/끄기</b>입니다. 켜지면 빨갛게 바뀝니다.</p>
+<table>
+<tr><th style="width:36mm">단추</th><th>하는 일</th></tr>
+<tr><td>+ Add Input ▾</td><td>입력 추가 창. ▾에는 Mix 같은 빠른 추가.</td></tr>
+<tr><td>⚙ Record</td><td>녹화 시작 · 정지. ⚙는 Recording Setup(9장).</td></tr>
+<tr><td>⚙ External ▾</td><td>설정에서 켠 외부 출력(전체 화면 · DeckLink · NDI)을 한꺼번에 켜고 끕니다. ▾로 하나씩. (13장)</td></tr>
+<tr><td>⚙ Stream [1] ▾</td><td>16:9(가로) 목적지 송출 시작 · 정지. 숫자 칸은 목적지 번호별 상태. ▾에 목적지별 시작 · 정지, 상태, 속도 측정. (10장)</td></tr>
+<tr><td>⚙ 9:16 Vertical</td><td>세로(쇼츠) 목적지만 송출 시작 · 정지. ⚙는 세로 화면 창. (11장) <span class="goyo">GOYO 전용</span></td></tr>
+<tr><td>⚙ MultiCorder</td><td>입력마다 따로 녹화. (9장)</td></tr>
+<tr><td>⚙ PlayList</td><td>입력을 차례로 자동 재생. (14장)</td></tr>
+<tr><td>⚙ Social</td><td>유튜브 댓글을 골라 자막으로. (12장)</td></tr>
+<tr><td>⚙ Speed Test</td><td>인터넷 올리기 속도 측정과 권장 화질. 방송 중에는 상태에 따라 Weak Internet(주황) · Connection Lost(빨강)로 바뀝니다. <span class="goyo">GOYO 전용</span></td></tr>
+<tr><td>Overlay</td><td>오버레이 채널 1~8의 효과 · 시간 · 위치 설정.</td></tr>
+<tr><td>☰ (Tools)</td><td>Statistics · Audio Bus Manager · Triggers Manager · 단축키 · 매크로 등 도구 메뉴.</td></tr>
+<tr><td>📊 / ⊞ / 📷 / 🔒</td><td>통계 · MultiView · 출력 스냅샷(그림 저장) · 화면 잠금(실수로 누르지 않게).</td></tr>
+</table>
+
+<h2>3-7. 상태 막대 (맨 아래)</h2>
+<table>
+<tr><th style="width:36mm">항목</th><th>뜻</th></tr>
+<tr><td>● 1080p30 ▾</td><td>출력 크기와 프레임 속도. 초록 점은 정상. 눌러서 바로 바꿀 수 있습니다.</td></tr>
+<tr><td>Render Time</td><td>한 프레임을 그리는 데 걸린 시간. 30p는 33 ms, 60p는 16 ms보다 작아야 끊기지 않습니다.</td></tr>
+<tr><td>CPU / GPU</td><td>컴퓨터 부담. 80%를 넘으면 입력이나 해상도를 줄이세요.</td></tr>
+<tr><td>Dropped</td><td>놓친 프레임 수. 0이 정상입니다.</td></tr>
+<tr><td>Disk</td><td>녹화 폴더 디스크의 남은 공간.</td></tr>
+<tr><td>Memory · OS</td><td>앱이 쓰는 메모리와 운영 체제.</td></tr>
+</table>
+
+<!-- ============================================================ 4 -->
+<h1>4. 입력 넣기</h1>
+<h2>4-1. 입력 추가 창</h2>
+<p><span class="btn">+ Add Input</span>을 누르면 왼쪽에 종류 목록, 오른쪽에 그 종류의 설정이 나옵니다. 아래쪽 <b>Input Number</b>로 넣을 번호를 정하고 <b>OK</b>를 누릅니다. 최근에 쓴 파일 · 주소는 목록으로 다시 고를 수 있습니다.</p>
+<table>
+<tr><th style="width:36mm">종류</th><th>설명과 팁</th></tr>
+<tr><td>Video</td><td>영상 파일(mp4 · mov · mkv · avi 등). 반복 재생(Loop), 출력에 오르면 자동 재생, 내려가면 처음으로 돌아가기를 고를 수 있습니다. 1080i 같은 비월 주사 영상은 자동으로 알아내 처리합니다.</td></tr>
+<tr><td>List</td><td>영상 · 소리 파일 여러 개를 차례로 재생. Next · Previous로 넘깁니다.</td></tr>
+<tr><td>Camera</td><td>웹캠 · 캡처 카드 · DeckLink 입력. 그 장치가 지원하는 해상도 · 프레임 수 · 형식만 보여 줍니다. 소리는 같은 장치나 다른 마이크를 고릅니다.</td></tr>
+<tr><td>Image</td><td>그림 한 장(png · jpg · gif 등, 투명 png 지원).</td></tr>
+<tr><td>Photos</td><td>폴더의 사진을 슬라이드쇼로. 넘김 간격 · 효과 · 순서(차례 / 무작위)를 SlideShow Settings에서 정합니다.</td></tr>
+<tr><td>PowerPoint</td><td>설치된 Microsoft PowerPoint로 슬라이드를 그림으로 바꿔 씁니다. 애니메이션과 안에 든 영상은 재생되지 않습니다.</td></tr>
+<tr><td>Audio</td><td>소리 파일 또는 마이크 · 오디오 장치.</td></tr>
+<tr><td>Title</td><td>자막. 템플릿을 고르고 그 자리에서 글자를 넣습니다(7장).</td></tr>
+<tr><td>Colour</td><td>단색 화면. 배경이나 가림막으로 씁니다.</td></tr>
+<tr><td>Web Browser</td><td>웹페이지 · 로컬 HTML(점수판 · 그래픽). 크기 · 새로 고침 · 소리 사용을 정합니다. 유튜브 영상 주소는 출력에 올리면 자동 재생됩니다. <span class="goyo">GOYO 전용</span></td></tr>
+<tr><td>YouTube Chat</td><td>유튜브 실시간 채팅을 화면에 띄웁니다. 로그인 · 키가 필요 없습니다(12장). <span class="goyo">GOYO 전용</span></td></tr>
+<tr><td>Screen Capture</td><td>모니터 · 창 · 앱 화면을 목록에서 골라 가져옵니다.</td></tr>
+<tr><td>NDI / Desktop Capture</td><td>같은 네트워크의 NDI 신호(Network)나 다른 컴퓨터 화면. NDI 런타임이 설치되어 있어야 합니다.</td></tr>
+<tr><td>Stream / SRT</td><td>RTMP · RTSP · SRT 같은 스트림 주소를 입력으로. Buffer(지연)와 Low Latency Mode를 고릅니다. 비밀번호가 든 주소는 최근 목록에 남기지 않습니다.</td></tr>
+<tr><td>Image Sequence / Stinger</td><td>번호가 붙은 그림 묶음(투명 유지). 전환용 스팅어로 씁니다.</td></tr>
+<tr><td>Mix</td><td>본 출력과 따로 움직이는 작은 스위처(14장).</td></tr>
+<tr><td>Virtual Input</td><td>입력 타일 오른쪽 클릭 › Create Virtual Input. 같은 입력을 다른 크기 · 위치 · 효과로 하나 더 쓸 때.</td></tr>
+</table>
+
+<h2>4-2. 입력 타일</h2>
+<p>타일 하나가 입력 하나입니다. 타일 테두리는 프리뷰에 있으면 주황, 출력에 있으면 초록입니다.</p>
+<table>
+<tr><th style="width:36mm">부분</th><th>하는 일</th></tr>
+<tr><td>그림 부분 클릭</td><td>그 입력을 프리뷰로 보냅니다. 끌어서 순서 바꾸기, 프리뷰 · 출력 화면으로 끌어 놓기, 색 탭으로 끌어 분류하기.</td></tr>
+<tr><td>이름 클릭</td><td>Input Settings 창(5장).</td></tr>
+<tr><td>×</td><td>입력 닫기(삭제).</td></tr>
+<tr><td>1 ~ 8</td><td>그 입력을 오버레이 채널 1~8로 출력 위에 올리고 내립니다.</td></tr>
+<tr><td>GO</td><td>Quick Play 효과로 바로 출력.</td></tr>
+<tr><td>Cut</td><td>바로 출력.</td></tr>
+<tr><td>Loop</td><td>영상 반복 재생 켜기/끄기(영상 입력만).</td></tr>
+<tr><td>Audio</td><td>이 입력 소리 켜기/끄기. 초록 = 켜짐.</td></tr>
+<tr><td>⚙</td><td>종류별 설정(카메라 장치, 파일, 주소 등). 색 점은 분류 색.</td></tr>
+<tr><td>오른쪽 클릭</td><td>Rename · Title Editor · Title Presets · Start/Pause/Stop · Restart · Next/Previous · SlideShow Settings · Create Snapshot · Create Virtual Input · Collapse(작게 접기) · Close.</td></tr>
+</table>
+<div class="tip"><b>팁</b>입력이 많으면 색 탭으로 나눠 두세요. 색 탭 이름은 탭을 오른쪽 클릭해서 바꾸고, 돋보기로 이름 검색을 합니다. 입력 창 왼쪽 위 핀(📌)을 누르면 입력 창을 따로 떼어 다른 모니터에 둘 수 있습니다.</div>
+
+<!-- ============================================================ 5 -->
+<h1>5. 입력 설정 (Input Settings)</h1>
+<p>타일 이름을 누르면 열립니다. 왼쪽 탭을 고르면 오른쪽 내용이 바뀌고, 아래 실시간 화면에서 바로 결과를 봅니다. 바꾸면 곧바로 적용되므로 따로 저장할 필요가 없습니다.</p>
+<table>
+<tr><th style="width:36mm">탭</th><th>내용</th></tr>
+<tr><td>General</td><td>이름, 화면 맞춤(늘리기 · 비율 유지 · 자르기), 멈춤(Freeze), 영상 지연. YouTube Chat 입력은 여기서 디자인 · 상자 위치를 바꿉니다.</td></tr>
+<tr><td>Colour Adjust</td><td>밝기 · 대비 · 감마 · 채도 · 색상, 선명하게(Sharpen), 좌우 반전(Mirror).</td></tr>
+<tr><td>Colour Key</td><td>Chroma Key: 초록 · 파란 배경 지우기(색을 고르고 허용 범위 · 가장자리 · 색 번짐을 맞춤). Colour Key(한 가지 색 지우기), Luma Key(밝기로 지우기)도 있습니다.</td></tr>
+<tr><td>Colour Correction</td><td>빨강 · 초록 · 파랑 · 채도를 따로, Black Stretch · White Stretch(어두운 곳 · 밝은 곳 늘리기), 투명도(Alpha).</td></tr>
+<tr><td>Effects</td><td>+로 Gaussian Blur(흐림) · LUT(색 보정 파일 .cube) · Alpha Mask(그림 모양으로 가리기)를 추가. 여러 개를 쌓고 순서를 바꿀 수 있습니다.</td></tr>
+<tr><td>Position</td><td>Zoom · Pan X/Y · Rotate · Crop, 테두리(Border) 색 · 두께 · 둥근 모서리. PIP(작은 화면)를 만들 때. Safe Areas로 안전 영역 표시.</td></tr>
+<tr><td>Layers</td><td>이 입력 위에 다른 입력을 최대 10개까지 겹칩니다(예: 카메라 + 로고 + 이름 자막을 한 입력으로). 레이어마다 위치 · 크기를 정합니다.</td></tr>
+<tr><td>Triggers</td><td>이 입력이 출력에 오를 때 · 내려갈 때 · 영상이 끝날 때 다른 동작(오버레이, 다음 입력, 매크로 등)을 자동으로 실행합니다.</td></tr>
+<tr><td>Advanced</td><td>Mouse Click Action · GO Action(타일 클릭과 GO가 할 일), Aspect Ratio, Category(분류 색), Resolution, Video Scan(비월 주사 처리), Automatically mix audio, Audio Settings(8장) · Create Virtual Input.</td></tr>
+</table>
+<div class="note"><b>참고</b>값이 모두 기본이면 처리를 건너뛰므로 컴퓨터 부담이 없습니다.</div>
+
+<!-- ============================================================ 6 -->
+<h1>6. 화면 바꾸기: 전환과 오버레이</h1>
+<h2>6-1. 기본 흐름</h2>
+<ol>
+<li>입력 타일을 눌러 <b>프리뷰</b>에 올립니다.</li>
+<li>프리뷰를 확인하고 <span class="btn">Cut</span>(바로) 또는 전환 단추(효과)를 눌러 <b>출력</b>으로 보냅니다.</li>
+<li>프리뷰와 출력이 서로 바뀝니다. 다음 화면을 다시 프리뷰에 준비합니다.</li>
+</ol>
+
+<h2>6-2. 전환 패널 단추</h2>
+<table>
+<tr><th style="width:36mm">단추</th><th>하는 일</th></tr>
+<tr><td>Quick Play</td><td>Settings › Options에서 정한 효과 · 시간으로 전환.</td></tr>
+<tr><td>Cut</td><td>효과 없이 바로 전환.</td></tr>
+<tr><td>전환 단추 4개</td><td>기본 Fade 500 ms · Merge · Wipe · CubeZoom(1000 ms). ▾를 눌러 효과와 시간을 바꿉니다.</td></tr>
+<tr><td>FTB</td><td>Fade To Black. 화면 전체를 검게. 다시 누르면 돌아옵니다. 방송 시작 전 · 끝에 씁니다.</td></tr>
+<tr><td>1 ~ 8</td><td>프리뷰에 있는 입력을 오버레이 채널로 올립니다. 이미 올라 있으면 내립니다.</td></tr>
+<tr><td>T-Bar</td><td>손으로 끌어서 전환. 속도를 직접 조절할 때. 첫 번째 전환 단추의 효과를 씁니다.</td></tr>
+</table>
+
+<h2>6-3. 전환 효과 19가지</h2>
+<p>Fade · Merge · Wipe · Zoom · Slide · Fly · CrossZoom · FlyRotate · Cube · CubeZoom · VerticalWipe · VerticalSlide · WipeReverse · SlideReverse · VerticalWipeReverse · VerticalSlideReverse · BarnDoor · RollerDoor · AlphaFade, 그리고 Stinger 1~8(Image Sequence / Stinger 입력을 쓰는 전환). <b>Merge</b>는 앞뒤 화면에 모두 있는 입력(같은 카메라 등)을 자리 · 크기를 이어서 움직이고 나머지는 페이드합니다.</p>
+
+<h2>6-4. 오버레이 채널 1~8</h2>
+<ul>
+<li>자막 · 로고 · 채팅처럼 출력 위에 겹칠 것을 올립니다. 채널 여러 개를 동시에 켤 수 있습니다.</li>
+<li>타일의 1~8 또는 전환 패널의 1~8 단추로 켜고 끕니다.</li>
+<li><span class="btn">Overlay</span> 단추(하단 툴바 오른쪽)에서 채널마다 나타나는 효과 · 시간 · 위치 · 크기를 정합니다.</li>
+<li>오버레이로 올린 것은 <b>클린 녹화 · 클린 출력</b>에서 빠집니다(9장 · 13장).</li>
+</ul>
+<div class="tip"><b>팁</b>자주 쓰는 순서: 1번 = 로고, 2번 = 이름 자막, 3번 = 채팅, 4번 = 공지. 매번 같은 채널을 쓰면 실수가 줄어듭니다.</div>
+
+<!-- ============================================================ 7 -->
+<h1>7. 자막 (Title)</h1>
+<h2>7-1. 자막 넣기</h2>
+<ol>
+<li><b>Add Input › Title</b>에서 템플릿(이름표 · 하단 자막 · 점수판 · 카운트다운 등)을 고릅니다.</li>
+<li>아래 글자 칸에 내용을 넣으면 미리보기가 바로 바뀝니다. <b>OK</b>로 입력이 됩니다.</li>
+<li>나중에 고치려면 타일 오른쪽 클릭 › <b>Title Editor</b>. 방송 중에 바꿔도 바로 반영됩니다.</li>
+</ol>
+
+<h2>7-2. Title Designer (직접 만들기)</h2>
+<ul>
+<li>Title 목록의 <b>New Title</b>로 빈 화면에서, <b>Edit</b>로 기본 템플릿을 복사해서 시작합니다.</li>
+<li>글자 · 사각형 · 그림을 마우스로 놓고 크기 · 색 · 글꼴 · 테두리 · 그림자를 정합니다.</li>
+<li>만든 디자인은 프로젝트 파일 안에 저장되므로 다른 컴퓨터에서도 그대로 열립니다.</li>
+</ul>
+
+<h2>7-3. 움직임</h2>
+<ul>
+<li>자막 전체 <b>In / Out</b>: Fade · 네 방향 Slide · Wipe · Zoom. 오버레이로 올리면 In, 내리면 Out이 재생됩니다.</li>
+<li>직접 만든 자막은 물체마다 In/Out과 늦추기(Delay)를 따로 줄 수 있습니다.</li>
+<li><b>흐르는 글자</b>: 직접 만든 자막의 글자 물체에 Scroll(왼쪽 · 오른쪽)을 주면 아래 공지처럼 옆으로 흐릅니다. 속도를 정합니다.</li>
+<li><b>카운트다운</b>: 카운트다운 템플릿에 시간을 정하고 타일 오른쪽 클릭의 Start · Pause / Resume · Stop으로 움직입니다.</li>
+</ul>
+
+<h2>7-4. Title Presets (글자 묶음)</h2>
+<p>한 자막에 글자 여러 벌(예: 출연자 5명의 이름 · 직함)을 저장해 두고 골라 씁니다. 편집 창의 <b>Presets</b> 목록, 타일 오른쪽 클릭 › Title Presets, 또는 단축키 · 매크로의 Next/Previous Title Preset으로 넘깁니다. 글자만 저장되고 색 · 디자인은 그대로입니다.</p>
+
+<!-- ============================================================ 8 -->
+<h1>8. 소리 다루기</h1>
+<h2>8-1. 오디오 믹서</h2>
+<table>
+<tr><th style="width:36mm">부분</th><th>하는 일</th></tr>
+<tr><td>MASTER</td><td>녹화 · 송출로 나가는 최종 소리. 페이더 · 레벨 미터 · ⚙(설정) · i(오디오 상태) · 스피커(전체 음소거: 초록 켜짐, 빨강 꺼짐) · 🎧 헤드폰 단추와 볼륨 다이얼.</td></tr>
+<tr><td>BUS A ~ D</td><td>따로 모은 소리. 장치로 내보내기(예: 통화 프로그램에 출연자 마이크만), MultiCorder 녹음, 송출 목적지별 소리에 씁니다. 아래 <b>M</b>을 켜면 그 버스를 MASTER에도 섞습니다.</td></tr>
+<tr><td>입력 스트립</td><td>입력마다 페이더 · 미터 · ⚙ · S(Solo, 헤드폰으로만 듣기) · ⇄(AFV) · 스피커(음소거) · M/A/B…(보낼 버스).</td></tr>
+<tr><td>AFV</td><td>Audio Follows Video. 켜면 그 입력이 출력에 있을 때만 소리가 나고, 전환할 때 소리도 함께 페이드됩니다. 영상 입력에 켜 두면 편합니다.</td></tr>
+<tr><td>📌 핀</td><td>믹서를 따로 떼어 낸 창으로. 다시 누르거나 창을 닫으면 제자리로.</td></tr>
+</table>
+<p>입력이 많으면 스트립이 다음 줄로 넘어가고, 넘치면 위아래로 스크롤합니다. 믹서 왼쪽 막대를 끌어 폭을 바꿉니다.</p>
+
+<h2>8-2. 헤드폰 (모니터링)</h2>
+<ul>
+<li>MASTER의 🎧 단추로 헤드폰 장치를 고르고, 옆 다이얼로 헤드폰 볼륨만 따로 조절합니다(방송 소리는 그대로).</li>
+<li>Settings › Audio의 Headphones에서 <b>Master</b>(방송 소리 그대로) 또는 <b>Solo</b>(S를 켠 입력만)를 고릅니다.</li>
+</ul>
+
+<h2>8-3. 오디오 설정 창</h2>
+<p>입력 스트립 · MASTER · BUS의 ⚙를 누르면 열립니다. 바꾸면 바로 들립니다.</p>
+<table>
+<tr><th style="width:36mm">탭</th><th>내용</th></tr>
+<tr><td>General</td><td>채널(Stereo · Mono · Left/Right만 · Separate Mono), 게인 0~+24 dB, 자동 게인(AGC), 지연 0~1000 ms(소리가 영상보다 빠를 때).</td></tr>
+<tr><td>EQ</td><td>10밴드 이퀄라이저, 밴드마다 ±12 dB. 목소리를 또렷하게(2~4 kHz 올리기), 웅웅거림 줄이기(100~250 Hz 내리기).</td></tr>
+<tr><td>Compressor</td><td>큰 소리를 눌러 고르게. 문턱(Threshold) · 비율(Ratio) · 반응 속도.</td></tr>
+<tr><td>Noise Gate</td><td>문턱보다 작은 소리를 꺼서 말하지 않을 때의 잡음을 없앱니다.</td></tr>
+<tr><td>Plugins</td><td>VST3 효과(윈도우 · 맥), Audio Unit(맥). +로 추가, 체크로 켜기, ▲▼로 순서, 편집 창.</td></tr>
+<tr><td>Noise Removal</td><td>마이크 배경 잡음 제거(입력만). 아래 참고. <span class="goyo">GOYO 전용</span></td></tr>
+<tr><td>Ducking</td><td>말하면 배경음악이 저절로 작아짐(입력만). 아래 참고. <span class="goyo">GOYO 전용</span></td></tr>
+<tr><td>Channel Mixer</td><td>왼쪽 · 오른쪽을 따로 페이더로. 스테레오 마이크 두 개를 L · R에 꽂았을 때.</td></tr>
+<tr><td>Bus Mixer</td><td>버스마다 보내는 양을 따로 정합니다.</td></tr>
+</table>
+<p>처리 순서: 채널 → 노이즈 제거 → 플러그인 → 게이트 → EQ → 컴프레서 → 게인 → 자동 게인 → 덕킹.</p>
+
+<h2>8-4. 노이즈 제거 (Noise Removal)</h2>
+<div class="two">
+<div>
+<ul>
+<li><b>Method</b>
+  <ul>
+  <li><b>Off</b>: 끔.</li>
+  <li><b>AI (RNNoise)</b>: 키보드 · 에어컨 · 컴퓨터 팬 소리를 지우고 목소리만 남깁니다. <b>말소리에 권장</b>.</li>
+  <li><b>Light (Speex)</b>: 가벼운 방식. <b>Strength</b>(-60 ~ -5 dB)로 세기를 정합니다. 낮을수록 세게 지웁니다.</li>
+  </ul></li>
+<li>음악 · 악기 입력에는 쓰지 마세요. 소리가 뭉개집니다.</li>
+</ul>
+</div>
+<figure style="margin-top:0"><img src="img/noise.png"><figcaption>Noise Removal 탭</figcaption></figure>
+</div>
+
+<h2>8-5. 자동 덕킹 (Ducking)</h2>
+<div class="two">
+<div>
+<ul>
+<li>마이크 입력에 <b>Voice</b>를, 배경음악 입력에 <b>Music</b>을 체크합니다.</li>
+<li><b>Threshold</b>(기본 -40 dBFS): 이보다 큰 소리가 나면 말한다고 봅니다.</li>
+<li><b>Amount</b>(기본 -15 dB): 말할 때 음악을 줄일 양.</li>
+<li>말하면 0.5초 안에 음악이 줄고, 말을 멈추면 약 1초 뒤 원래대로 돌아옵니다. 숨 쉬는 사이에는 튀지 않습니다.</li>
+<li>창 아래 <b>Speaking / Quiet</b>, <b>Now -x dB</b>로 지금 상태를 봅니다.</li>
+<li>마이크를 음소거하거나 페이더를 0으로 내리면 덕킹하지 않습니다.</li>
+</ul>
+</div>
+<figure style="margin-top:0"><img src="img/ducking.png"><figcaption>Ducking 탭</figcaption></figure>
+</div>
+
+<h2>8-6. 버스를 장치로 내보내기</h2>
+<p>BUS 스트립 맨 아래 스피커 단추에서 출력 장치를 고릅니다. 예) BUS A = 출연자 마이크만 → 가상 오디오 장치 → 화상 통화 프로그램. Settings › Audio Outputs에서도 정합니다.</p>
+
+<h2>8-7. 소리와 영상 맞추기</h2>
+<p>GOYO는 출력 프레임 속도에 맞춰 소리를 자동으로 늦춰 맞춥니다(카메라는 한 프레임 적게). 그래도 입이 늦게 움직이면 그 입력의 <b>General › Delay</b>를 10 ms씩 늘리며 맞추세요. 새 입력의 기본 지연은 Settings › Audio의 Default Input Audio Delay입니다.</p>
+
+<!-- ============================================================ 9 -->
+<h1>9. 녹화</h1>
+<h2>9-1. 녹화하기</h2>
+<p>하단 <span class="btn">Record</span>를 누르면 시작, 다시 누르면 정지합니다. 녹화 중에는 단추가 빨갛고 시간이 나옵니다. 파일은 기본으로 <b>동영상(Videos)</b> 폴더에 저장됩니다.</p>
+
+<h2>9-2. Recording Setup (Record의 ⚙)</h2>
+<table>
+<tr><th style="width:36mm">항목</th><th>설명</th></tr>
+<tr><td>Format</td><td>MP4(어디서나 재생) · MOV(편집용) · MKV(꺼져도 파일이 살아남음).</td></tr>
+<tr><td>Codec / 인코더</td><td>H.264 · HEVC(H.265). 하드웨어 인코더(NVIDIA NVENC · AMD · Intel QSV · Apple VideoToolbox)를 고르면 CPU 부담이 적습니다. 4K 50~60p는 HEVC 권장.</td></tr>
+<tr><td>Quality / Bitrate</td><td>화질 단계 또는 비트레이트를 직접. 1080p30은 15~25 Mbps 권장.</td></tr>
+<tr><td>Audio</td><td>녹음할 버스(기본 MASTER)와 비트레이트.</td></tr>
+<tr><td>Picture</td><td><b>Master</b>(출력 그대로) · <b>Clean</b>(오버레이 1~8 뺀 화면) · <b>Master + Clean</b>(두 파일 동시). 클린 파일 이름에 CLEAN이 붙습니다. <span class="goyo">GOYO 전용</span></td></tr>
+<tr><td>New File Every</td><td>정한 시간마다 새 파일로 나눕니다(긴 녹화).</td></tr>
+<tr><td>Folder / File Name</td><td>저장 폴더와 파일 이름 규칙(날짜 · 시각 포함).</td></tr>
+</table>
+<div class="tip"><b>팁</b>Master + Clean으로 녹화하면 방송본(자막 · 채팅 포함)과 편집용 깨끗한 원본을 한 번에 얻습니다. 클린 녹화에 실패해도 마스터 녹화는 계속됩니다.</div>
+
+<h2>9-3. MultiCorder (입력마다 따로 녹화)</h2>
+<ul>
+<li>⚙에서 녹화할 입력을 체크하고(Output도 가능) 본체 단추로 시작합니다.</li>
+<li>입력 화면 그대로(전환 · 오버레이 없이) 입력마다 파일 하나씩 생깁니다. 편집할 때 카메라별 원본으로 씁니다.</li>
+<li><b>Audio</b>: Input(그 입력 소리만, 방송에서 음소거해도 녹음됨) · MASTER · 버스.</li>
+<li><b>WAV File Record</b>: 소리만 WAV로 따로.</li>
+<li>Dropped Frames 열에 놓친 프레임이 나오면 입력 수를 줄이거나 하드웨어 인코더를 쓰세요.</li>
+</ul>
+
+<h2>9-4. 스냅샷</h2>
+<p>하단 오른쪽 📷 단추: 지금 출력 화면을 PNG 그림으로 저장합니다. 입력 타일 오른쪽 클릭 › Create Snapshot은 그 입력만.</p>
+<div class="note"><b>참고</b>녹화 · 송출 · 외부 출력 중에는 컴퓨터가 자동으로 잠들지 않습니다. 노트북 뚜껑을 닫으면 멈추니 주의하세요.</div>
+
+<!-- ============================================================ 10 -->
+<h1>10. 방송 송출</h1>
+<h2>10-1. 처음 설정 (Stream의 ⚙ › Streaming Settings)</h2>
+<ol>
+<li>위쪽 번호 <b>1 ~ 4</b> 중 하나를 고릅니다(목적지 4곳까지 동시 송출).</li>
+<li><b>Destination</b>에서 YouTube · YouTube Shorts (Vertical 9:16) · CHZZK(치지직) · SOOP(아프리카TV) · Twitch · Facebook Live · Custom RTMP Server(SRT 주소도 가능) · Custom Multi-Bitrate를 고르면 서버 주소가 채워집니다.</li>
+<li>방송 플랫폼에서 복사한 <b>스트림 키</b>를 붙여 넣습니다.</li>
+<li><b>Quality</b>에서 화질을 고릅니다. 기본은 1080p 6 Mbps · AAC 128 kbps.</li>
+<li><b>Save</b>를 누릅니다.</li>
+</ol>
+<div class="note"><b>안전</b>스트림 키는 Windows 자격 증명 관리자 · macOS 키체인에만 저장되고 파일에는 남지 않습니다. 창을 다시 열면 키 칸에 ●●●로 보이며 돋보기를 눌러 확인할 수 있습니다. 송출 설정은 앱 전체에 저장되므로 다른 프로젝트를 열어도 그대로입니다.</div>
+
+<h2>10-2. 송출 시작 · 정지</h2>
+<ul>
+<li>하단 <span class="btn">Stream</span>: 16:9(가로) 목적지를 모두 시작 · 정지.</li>
+<li><span class="btn">Stream ▾</span>: Start Landscape(16:9) / Start Shorts(9:16) / Start Landscape + Shorts Together / 목적지별 시작 · 정지 / Stop All / Streaming Status / Test Internet Speed.</li>
+<li>Stream 옆 숫자 칸은 목적지 번호. 초록 = 준비, 빨강 = 송출 중, 주황 = 신호 약함.</li>
+<li>믹서 옆 <b>Streaming</b> 탭에서 목적지마다 전송 속도 · 빠진 프레임을 봅니다.</li>
+</ul>
+
+<h2>10-3. 품질 창 (Quality ⚙)</h2>
+<table>
+<tr><th style="width:36mm">항목</th><th>설명</th></tr>
+<tr><td>Video Bitrate</td><td>50~14000 kbps 목록, 더 높은 값은 직접 입력. YouTube 1080p30: 4500~9000, 720p: 2500~4000.</td></tr>
+<tr><td>Resolution / Aspect</td><td>원본 · Square 1:1 · Vertical 9:16. 비율을 바꾸면 크기도 맞춰 바뀝니다.</td></tr>
+<tr><td>Source</td><td>Program(출력) 또는 입력 하나(예: 카메라 원본만 따로 송출).</td></tr>
+<tr><td>Encoder</td><td>하드웨어 인코더 권장. 키프레임 2초 · CBR.</td></tr>
+<tr><td>Auto Bitrate</td><td>인터넷이 느려지면 화질을 자동으로 낮추고, 좋아지면 4초마다 10%씩 되돌립니다. 기본 켬. <span class="goyo">GOYO 전용</span></td></tr>
+<tr><td>Multi-Bitrate</td><td>1번 목적지에서 여러 화질을 함께 보냅니다(지원하는 서버만).</td></tr>
+</table>
+
+<h2>10-4. 끊겼을 때 자동 재접속</h2>
+<p>인터넷이 잠깐 끊기면 곧바로 다시 붙습니다(1초 간격으로 시도, 그 뒤 앱이 계속 재시도). 재접속 중에는 화면 위에 빨간 막대가 나오고, 돌아오면 저절로 사라집니다. 같은 키를 두 목적지에 넣으면 서로 끊으므로 GOYO가 시작을 막습니다.</p>
+
+<h2>10-5. 인터넷 속도 측정 (Speed Test)</h2>
+<div class="two">
+<div>
+<ul>
+<li>하단 <span class="btn">Speed Test</span> 또는 Stream ▾ › Test Internet Speed.</li>
+<li>10초 동안 의미 없는 데이터를 공개 측정 서버로 올려 <b>올리기 속도</b>를 잽니다. 개인 정보는 보내지 않습니다.</li>
+<li>속도의 75%만 쓰도록 목적지마다 권장 화질을 계산합니다(가로 1.5 : 세로 1 비율로 나눔).</li>
+<li><b>Apply Recommended</b>: 다음 송출부터 적용.</li>
+<li>방송 중에는 측정 대신 최근 60초의 실제 전송으로 권장합니다.</li>
+</ul>
+</div>
+<figure style="margin-top:0"><img src="img/speed.png"><figcaption>Speed Test 창</figcaption></figure>
+</div>
+
+<h2>10-6. 방송 상태 경고 막대</h2>
+<p>자동 비트레이트가 화질을 15% 넘게 낮추거나, 프레임이 빠지거나, 재접속 중이면 출력 화면 위에 주황(약함) · 빨강(끊김) 막대가 나옵니다. 10초 동안 괜찮으면 내려갑니다. <b>Fix Quality for Next Stream</b>은 최근 실제 전송에 맞춘 화질을 다음 방송에 적용합니다. <b>Hide</b>로 숨겨도 하단 Speed Test 단추 색으로 계속 알려 줍니다. 이 막대는 방송 · 녹화에 나가지 않습니다.</p>
+<figure><img src="img/health.png"><figcaption>경고 막대</figcaption></figure>
+
+<h2>10-7. Streaming Status</h2>
+<p>목적지마다 시작 시각 · 전송 속도 · 빠진 프레임(10초 단위, 시각과 함께) · 재접속 기록을 보여 줍니다. <b>View Log File</b>로 로그 폴더를 엽니다. 방송이 끝난 뒤 문제 구간을 찾을 때 씁니다.</p>
+
+<!-- ============================================================ 11 -->
+<h1>11. 세로 화면 (9:16)과 쇼츠 <span class="goyo">GOYO 전용</span></h1>
+<p>가로 방송을 하면서 같은 내용을 유튜브 쇼츠 · 틱톡 · 릴스용 세로 화면으로 <b>동시에 따로</b> 내보냅니다. 세로 화면은 가로 출력을 다시 그리지 않고 가져다 쓰므로 가볍습니다.</p>
+<figure class="half"><img src="img/vertical-blur.png"><figcaption>세로 화면 창 (9:16 ⚙)</figcaption></figure>
+
+<h2>11-1. 꾸밈 4가지 (Layout)</h2>
+<table>
+<tr><th style="width:36mm">꾸밈</th><th>모양</th></tr>
+<tr><td>Blur Fill</td><td>가로 화면을 가운데에, 위아래는 같은 화면을 흐리게 채웁니다.</td></tr>
+<tr><td>Full Crop</td><td>가로 화면을 9:16으로 잘라 꽉 채웁니다. 좌우 위치를 옮깁니다.</td></tr>
+<tr><td>Split</td><td>위는 출력, 아래는 입력 하나(예: 진행자 카메라).</td></tr>
+<tr><td>Card</td><td>둥근 카드 + 그림자 + 색 테두리. 아래에 채팅을 크게.</td></tr>
+</table>
+<p>Position에서 Zoom · Up/Down · Darken Back(배경 어둡게) · Corners(모서리) · Colour/Border를 맞춥니다. <b>Live Chat</b>에서 YouTube Chat 입력을 고르면 세로 화면에도 채팅이 나오고 위치 · 높이 · 크기를 따로 정합니다. <b>Show where the Shorts app covers the picture</b>를 켜면 쇼츠 앱 단추에 가리는 곳을 표시합니다(방송에는 안 나감).</p>
+
+<h2>11-2. 가로 + 쇼츠 동시 송출</h2>
+<ol>
+<li>YouTube Studio에서 세로(쇼츠) 스트림 키를 따로 받습니다. <b>스트림 키 하나에는 화면 하나</b>만 나갑니다.</li>
+<li>세로 화면 창의 <b>+ Add YouTube Shorts Destination</b>을 누르면 송출 설정 창이 빈 번호에 YouTube Shorts · 9:16으로 열립니다. 세로 키를 붙여 넣고 저장합니다.</li>
+<li>하단 <span class="btn">Stream</span> = 가로만, <span class="btn">9:16 Vertical</span> = 쇼츠만, Stream ▾ › Together = 둘 다. 한쪽을 멈춰도 다른 쪽은 계속됩니다.</li>
+</ol>
+<div class="warn"><b>주의</b>가로 방송 목적지를 9:16으로 바꾸면 가로 키로 세로 화면이 나갑니다. GOYO가 경고하면 <b>쇼츠 목적지 추가</b>를 고르세요.</div>
+
+<h2>11-3. 쇼츠 클립 저장 (Shorts Clips)</h2>
+<ul>
+<li>세로 화면 창 맨 위 <b>Clip Buffer</b>를 켜면 최근 15 / 30 / 45 / 60 / 90초를 메모리에 계속 담아 둡니다.</li>
+<li>좋은 장면이 지나간 직후 <b>Save Clip</b>을 누르면 그 구간이 세로 MP4(1080×1920)로 저장됩니다. 누를 때만 저장되고 저절로 저장되는 것은 없습니다.</li>
+<li>저장 위치: 녹화 폴더\Shorts Clips. <b>Open Folder</b>로 엽니다.</li>
+<li>Web Controller · 스트림덱으로도 Save Clip을 부를 수 있습니다(15장).</li>
+</ul>
+
+<!-- ============================================================ 12 -->
+<h1>12. 유튜브 채팅과 Social <span class="goyo">GOYO 전용</span></h1>
+<h2>12-1. 채팅을 화면에 띄우기 (YouTube Chat 입력)</h2>
+<ol>
+<li><b>Add Input › YouTube Chat</b>을 고릅니다.</li>
+<li>방송 주소(youtube.com/watch?v=… 또는 youtube.com/live/…)를 붙여 넣습니다. <b>Paste</b> 단추로 클립보드에서 바로 넣을 수 있습니다. 로그인 · API 키가 필요 없습니다.</li>
+<li>디자인과 상자 위치 · 크기를 고르고 <b>OK</b>.</li>
+<li>만든 입력을 오버레이 채널(예: 3번)로 출력 위에 올립니다.</li>
+</ol>
+
+<h2>12-2. 디자인</h2>
+<figure><img src="img/chat-designs.png"><figcaption>채팅 디자인 견본</figcaption></figure>
+<table>
+<tr><th style="width:36mm">디자인</th><th>모양</th></tr>
+<tr><td>Original (기본)</td><td>유튜브 자체 채팅 창을 그대로 보여 줍니다.</td></tr>
+<tr><td>Bubble</td><td>말풍선. 둥글고 부드러운 기본형.</td></tr>
+<tr><td>Card</td><td>반투명 카드.</td></tr>
+<tr><td>Neon</td><td>빛나는 테두리. 게임 · 음악 방송.</td></tr>
+<tr><td>Glass</td><td>흐린 유리.</td></tr>
+<tr><td>Name Tag</td><td>이름표가 위에 붙은 모양.</td></tr>
+<tr><td>Line</td><td>왼쪽 색 줄만 있는 깔끔한 모양.</td></tr>
+<tr><td>Pop</td><td>밝고 통통 튀는 색.</td></tr>
+<tr><td>Plain Text</td><td>글자만. 배경이 복잡하지 않을 때.</td></tr>
+</table>
+<ul>
+<li>Original 외의 디자인은 GOYO가 직접 그립니다: 진행자(HOST) · 관리자(MOD) · 멤버(MEMBER) 표시, 프로필 사진(없으면 이름 첫 글자), 슈퍼챗 카드, 부드럽게 나타나고 사라지는 움직임.</li>
+<li>상자에 넘치는 오래된 메시지는 위에서부터 사라지므로 맨 위 메시지가 잘리지 않습니다. 긴 글은 4줄까지 보입니다.</li>
+<li>디자인 · 위치는 나중에 Input Settings › General에서 바꿉니다.</li>
+<li>방송이 끝나면 1분마다 다시 찾으므로, 방송을 새로 켜도 같은 주소면 이어서 읽습니다.</li>
+</ul>
+
+<h2>12-3. Social 창 (댓글 골라 자막으로)</h2>
+<ol>
+<li>하단 <span class="btn">Social</span>을 누릅니다. 방송 주소를 넣거나, YouTube Chat 입력이 있으면 그 방송을 그대로 읽습니다.</li>
+<li><b>Incoming</b>에 들어온 댓글이 쌓입니다. 소개하고 싶은 댓글을 <b>Queue</b>(대기열)로 보냅니다.</li>
+<li>Queue에서 고르고 <b>Go Live</b>를 누르면, 고른 Title 입력의 첫 글자 칸에 이름, 둘째 칸에 댓글이 들어가 화면에 나옵니다.</li>
+<li>선택 사항: 구글 로그인을 하면 내 채널 방송을 바로 고를 수 있습니다(읽기 권한만, 토큰은 비밀값 저장소에만 보관).</li>
+</ol>
+
+<!-- ============================================================ 13 -->
+<h1>13. 외부 출력과 MultiView</h1>
+<h2>13-1. Fullscreen (상단 가운데 파란 단추)</h2>
+<ul>
+<li><b>Output</b> · <b>Preview</b> · <b>MultiView</b> · <b>MultiView2</b> › 모니터를 고르면 그 모니터에 전체 화면으로, <b>Open in Window</b>는 창으로 엽니다.</li>
+<li>프로젝터 · 무대 모니터 · 진행자용 화면에 씁니다. 전체 화면 창은 <span class="k">Esc</span> 또는 <b>Close All Windows</b>로 닫습니다.</li>
+</ul>
+
+<h2>13-2. External Output 설정 (External의 ⚙)</h2>
+<figure class="half"><img src="img/external.png"><figcaption>External Output 설정</figcaption></figure>
+<table>
+<tr><th style="width:36mm">항목</th><th>설명</th></tr>
+<tr><td>Fullscreen</td><td>External 단추를 누르면 켜질 전체 화면 출력. Source(Output · Preview · 입력)와 Display(모니터).</td></tr>
+<tr><td>MultiView Layout</td><td>MultiView 1 · 2의 배치: Preview/Output + 8칸 · + 14칸 · + 2칸 · 입력 하나 · Legacy. <b>Customise Layout</b>에서 이름 위치 · 미터 버스 · 칸마다 입력 · 눌러서 프리뷰로 고르기.</td></tr>
+<tr><td>DeckLink 1 · 2</td><td>Blackmagic 장치의 SDI · HDMI 단자로 내보내기. 출력 두 개를 서로 다른 단자로(예: 1 = Master, 2 = Clean). Mode는 출력 프레임 속도와 맞는 것만 나옵니다. Alpha Channel로 키 신호도.</td></tr>
+<tr><td>NDI</td><td>같은 네트워크의 다른 컴퓨터로 영상 · 소리를 보냅니다. 이름을 정합니다. NDI Tools 또는 런타임 설치가 필요합니다.</td></tr>
+<tr><td>Source</td><td>Output(Master) · <b>Clean</b>(오버레이 뺀 화면) · 입력 하나(Mix 포함). 소리는 언제나 MASTER입니다.</td></tr>
+</table>
+<p>설정한 뒤 하단 <span class="btn">External</span>을 누르면 켜 둔 출력이 모두 시작됩니다. ▾로 하나씩 켜고 끕니다.</p>
+
+<h2>13-3. MultiView</h2>
+<p>프리뷰 · 출력 · 입력들을 한 화면에 모아 보는 감독용 화면입니다. 방송 · 녹화와는 상관없습니다. 출력 · 프리뷰에 있는 입력은 테두리 색으로 표시되고, 이름과 오디오 미터가 함께 나옵니다. Fullscreen ▾ › MultiView로 띄웁니다.</p>
+
+<!-- ============================================================ 14 -->
+<h1>14. PlayList와 Mix 입력</h1>
+<h2>14-1. PlayList</h2>
+<ul>
+<li>⚙(PlayList Window)에서 이름 붙은 플레이리스트를 여러 개 만듭니다. 왼쪽 <b>Available Inputs</b>에서 오른쪽 <b>Playlist</b>로 입력을 넣습니다.</li>
+<li>항목마다 시작 위치 · 길이(0 = 영상 끝까지, 영상이 아니면 Next를 누를 때까지) · 전환 효과와 시간 · 보일 곳(Output 또는 오버레이 1~8).</li>
+<li><b>Loop</b>(반복) · <b>Begin from selected item</b> · <b>Clear Overlays</b> · <b>Manual Mode</b>(Next를 눌러야 넘어감).</li>
+<li>본체 단추로 시작 · 정지. 방송 시작 전 대기 화면, 광고 · 하이라이트 반복에 좋습니다.</li>
+</ul>
+
+<h2>14-2. Mix 입력 (작은 스위처)</h2>
+<ul>
+<li>Add Input ▾ › Mix. 본 출력과 따로 프리뷰 · 출력 · Cut · 전환을 가진 입력입니다(최대 15개).</li>
+<li>예) 무대 뒤 화면 · 두 번째 방송 · 화면 속 화면을 본 출력과 따로 운영. Mix를 NDI · DeckLink로 내보낼 수도 있습니다.</li>
+<li>Mix가 보여 주는 입력의 소리는 나가지 않고, T-Bar는 없습니다(vMix와 같음).</li>
+</ul>
+
+<!-- ============================================================ 15 -->
+<h1>15. 자동화</h1>
+<h2>15-1. 단축키 (Settings › Shortcuts)</h2>
+<p><b>Add</b>로 키를 누르고 기능(Cut · Fade · 입력을 프리뷰로 · 오버레이 켜기 · 녹화 · 송출 · Title Preset 넘기기 · 매크로 실행 등)과 입력 · 값을 고릅니다. 키 하나에 여러 기능을 묶으려면 매크로를 쓰세요. 스트림덱 같은 장치는 Web Controller(아래)를 통해 연결합니다.</p>
+
+<h2>15-2. 매크로</h2>
+<p>여러 동작을 차례로 실행합니다. 동작: 프리뷰로 · 프로그램으로(효과) · Cut · 자동 전환 · FTB · 오버레이 올리기/내리기 · 볼륨 · 음소거 · 녹화 · 송출 · MultiCorder 시작/정지 · 대기(ms) 등.</p>
+<div class="tip"><b>예</b>"방송 시작" 매크로: 녹화 시작 → MultiCorder 시작 → 송출 시작 → 대기 화면을 Fade로 출력. 단축키 하나로 실행합니다.</div>
+
+<h2>15-3. 트리거</h2>
+<p>입력의 Input Settings › Triggers 또는 Tools › Triggers Manager. "이 입력이 출력에 오르면 2번 오버레이를 켠다", "영상이 끝나면 다음 입력으로 Fade" 같은 자동 동작을 정합니다.</p>
+
+<h2>15-4. Web Controller (휴대폰 · 태블릿으로 조작)</h2>
+<ul>
+<li>Settings › Web Controller에서 켜고(기본 꺼짐, 포트 8088), 사용자 이름 · 비밀번호를 정합니다. 비밀번호는 키체인 · 자격 증명 관리자에만 저장됩니다.</li>
+<li>같은 Wi-Fi의 휴대폰 · 태블릿에서 나오는 <b>Web Site Address</b>를 열면 입력 고르기 · Cut · 전환 · 오버레이 · 녹화 · 송출을 할 수 있습니다.</li>
+<li>스트림덱 같은 장치는 같은 주소의 API로 연결합니다(쇼츠 클립 저장 StartShortsClipBuffer / SaveShortsClip 포함).</li>
+</ul>
+
+<!-- ============================================================ 16 -->
+<h1>16. 창 배치와 프로젝트</h1>
+<h2>16-1. 창 배치 바꾸기</h2>
+<ul>
+<li><b>떼어 내기</b>: 입력 창 · 오디오 믹서 왼쪽 위 📌를 누르면 따로 된 창이 됩니다. 다른 모니터로 옮겨 쓰세요. 다시 누르기 · 창 닫기 · 최소화로 제자리로 돌아옵니다.</li>
+<li><b>크기 막대</b>: 프리뷰 · 출력 아래 막대로 위아래 높이, 믹서 옆 막대로 믹서 폭을 바꿉니다.</li>
+<li>창을 키워도 아래 영역은 늘지 않고 프리뷰 · 출력이 커집니다(vMix와 같음).</li>
+<li><b>Basic</b>: 출력만 크게 보는 간단 모드. 다시 누르면 돌아옵니다.</li>
+</ul>
+
+<h2>16-2. 프로젝트 저장</h2>
+<ul>
+<li><b>Save</b>: 입력 · 순서 · 분류 · 설정 · 오버레이 · 자막 디자인 · 플레이리스트 · 매크로가 .goyo 파일 하나에 저장됩니다.</li>
+<li>영상 · 그림 파일은 경로만 저장되므로 다른 컴퓨터로 옮길 때는 미디어 파일도 함께 옮기세요.</li>
+<li>송출 목적지와 스트림 키는 프로젝트가 아니라 앱 전체 설정에 저장됩니다.</li>
+<li><b>Last</b>: 앱이 갑자기 꺼졌을 때 마지막 자동 저장을 불러옵니다.</li>
+<li>Settings 창 아래의 <b>Export</b> / <b>Import</b>: 앱 설정을 파일로 내보내고 가져옵니다. <b>Default</b>로 모두 기본값.</li>
+</ul>
+
+<!-- ============================================================ 17 -->
+<h1>17. Settings 창</h1>
+<table>
+<tr><th style="width:36mm">탭</th><th>바꾸는 것</th></tr>
+<tr><td>Display</td><td>프리뷰 · 출력 테두리 색, <b>Master Frame Rate</b>(25 · 29.97 · 30 · 50 · 59.94 · 60, 1080i 포함), <b>Output Size</b>(720p · 1080p · 4K 등). 카메라와 같은 프레임 수로 맞추세요. 녹화 · 송출 · MultiCorder · DeckLink · NDI를 멈춰야 바꿀 수 있습니다.</td></tr>
+<tr><td>Options</td><td>Quick Play 효과 · 시간, FTB 시간, 전환 표시 방법, 웹 브라우저 하드웨어 가속(브라우저 입력이 검게 나오면 바꾸고 앱 다시 시작).</td></tr>
+<tr><td>Recording</td><td>녹화 폴더와 기본 녹화 설정(9장과 같음).</td></tr>
+<tr><td>External Output / NDI</td><td>13장의 외부 출력 설정.</td></tr>
+<tr><td>Audio</td><td>새 입력의 기본 오디오 지연, Solo 방식, 헤드폰(Master / Solo), 새 입력의 기본 버스.</td></tr>
+<tr><td>Audio Outputs</td><td>MASTER · BUS A~D · 헤드폰을 내보낼 오디오 장치.</td></tr>
+<tr><td>Web Controller</td><td>15-4장.</td></tr>
+<tr><td>Shortcuts</td><td>단축키와 매크로 묶기(15장).</td></tr>
+<tr><td>Alerts</td><td>방송 상태 경고 설정. 경고는 출력 창 위에만 보이고 녹화 · 송출되지 않습니다.</td></tr>
+<tr><td>사용 설명서</td><td>이 설명서를 엽니다.</td></tr>
+<tr><td>About</td><td>버전 · 빌드 날짜 · 엔진, 업데이트 확인, 릴리스 노트, 제작 정보.</td></tr>
+</table>
+
+<!-- ============================================================ 18 -->
+<h1>18. 방송 전 점검표</h1>
+<table>
+<tr><th style="width:10mm">✓</th><th>확인할 것</th></tr>
+<tr><td>□</td><td>Settings › Display의 프레임 수가 카메라와 같은가 (예: 카메라 30p ↔ 출력 30p)</td></tr>
+<tr><td>□</td><td>Speed Test로 올리기 속도를 재고 권장 화질을 적용했는가</td></tr>
+<tr><td>□</td><td>송출 목적지 · 키가 맞는가. 가로와 쇼츠 키가 서로 다른가</td></tr>
+<tr><td>□</td><td>MASTER 미터가 말할 때 -12 ~ -6 dB 사이인가 (빨강에 닿지 않게)</td></tr>
+<tr><td>□</td><td>마이크에 Noise Removal(AI), 배경음악에 Ducking을 켰는가</td></tr>
+<tr><td>□</td><td>배경음악 · 영상 입력의 AFV가 원하는 대로 되어 있는가</td></tr>
+<tr><td>□</td><td>헤드폰으로 방송 소리를 들어 봤는가 (울림 · 끊김)</td></tr>
+<tr><td>□</td><td>녹화를 켰는가 (방송과 별도로 원본을 남기기)</td></tr>
+<tr><td>□</td><td>자막 · 채팅 오버레이 채널과 글자가 맞는가</td></tr>
+<tr><td>□</td><td>상태 막대의 Render Time · Dropped가 정상인가, 디스크 공간은 충분한가</td></tr>
+<tr><td>□</td><td>노트북은 전원에 꽂았는가, 다른 무거운 프로그램은 닫았는가</td></tr>
+<tr><td>□</td><td>FTB나 대기 화면으로 시작한 뒤 Stream을 눌렀는가</td></tr>
+</table>
+
+<!-- ============================================================ 19 -->
+<h1>19. 문제가 생겼을 때</h1>
+<table>
+<tr><th style="width:44mm">증상</th><th>해결</th></tr>
+<tr><td>카메라 · 마이크가 검게 / 안 들림</td><td>다른 프로그램(줌 · 카카오 등)이 장치를 쓰고 있지 않은지 확인. 맥은 시스템 설정의 카메라 · 마이크 권한. 타일 ⚙에서 장치를 다시 고르기.</td></tr>
+<tr><td>웹 브라우저 입력이 검게 나옴</td><td>Settings › Options › Web Browser hardware acceleration을 바꾸고 앱을 다시 시작.</td></tr>
+<tr><td>화면이 끊기거나 Dropped가 늘어남</td><td>Render Time이 프레임 시간보다 크면 입력 수 · 출력 크기를 줄이기. 녹화 · 송출 인코더를 하드웨어로. 4K는 HEVC.</td></tr>
+<tr><td>방송 화질이 나쁨 / 경고 막대</td><td>Speed Test → Apply Recommended. 와이파이 대신 유선 랜. 가로 + 쇼츠 동시면 비트레이트를 나눠 씀을 기억하세요.</td></tr>
+<tr><td>송출이 계속 끊김</td><td>Streaming Status에서 빠진 프레임 시각 확인. 같은 키를 두 곳에 넣지 않았는지. 플랫폼에서 방송 키를 새로 받기.</td></tr>
+<tr><td>쇼츠에 가로 화면이 나감 / 둘이 섞임</td><td>목적지가 하나뿐인지 확인. 11-2장대로 쇼츠 목적지를 따로 만들고 세로 키를 넣기.</td></tr>
+<tr><td>소리와 입이 안 맞음</td><td>그 입력의 오디오 설정 › General › Delay를 10 ms씩 조정.</td></tr>
+<tr><td>소리가 찌그러짐</td><td>MASTER · 입력 미터가 빨강에 닿지 않게 페이더 · 게인을 낮추기. Compressor 사용.</td></tr>
+<tr><td>배경음악이 안 줄어듦</td><td>마이크에 Voice, 음악에 Music을 체크했는지. Threshold를 낮추기(-45 dB 등). 마이크 음소거 · 페이더 0이면 덕킹하지 않습니다.</td></tr>
+<tr><td>채팅이 안 나옴</td><td>방송이 공개(또는 일부 공개)이고 채팅이 켜져 있는지. 주소가 그 방송의 watch · live 주소인지. 방송 시작 직후에는 1분까지 걸릴 수 있습니다.</td></tr>
+<tr><td>NDI 항목이 회색</td><td>ndi.video에서 NDI Tools(런타임)를 설치하고 앱을 다시 시작.</td></tr>
+<tr><td>DeckLink 장치가 안 보임</td><td>Blackmagic Desktop Video 드라이버를 설치. 같은 장치를 DeckLink 1 · 2에 함께 고를 수 없습니다.</td></tr>
+<tr><td>맥에서 앱이 안 열림</td><td>시스템 설정 › 개인정보 보호 및 보안 › 그래도 열기.</td></tr>
+<tr><td>앱이 갑자기 꺼짐</td><td>다시 열고 상단 <b>Last</b>로 마지막 상태를 불러오기. 같은 일이 반복되면 로그를 보내 주세요.</td></tr>
+</table>
+<h2>로그 위치</h2>
+<ul>
+<li>Windows: <b>%APPDATA%\GOYO Live Studio\logs</b></li>
+<li>macOS: <b>~/Library/Application Support/GOYO Live Studio/logs</b></li>
+<li>상단 <b>? › Open Log Folder</b>(멈춤 기록은 Open Crash Log Folder) 또는 Streaming Status의 View Log File로 바로 열 수 있습니다. 실행할 때마다 파일이 하나 생기고 최근 것만 남습니다.</li>
+</ul>
+
+<!-- ============================================================ 부록 -->
+<h1>부록. vMix와 다른 점 한눈에 보기</h1>
+<table>
+<tr><th style="width:42mm">항목</th><th>GOYO LIVE STUDIO</th></tr>
+<tr><td>가격 · 라이선스</td><td>무료, GPL 오픈소스. Windows와 macOS(Apple Silicon) 모두.</td></tr>
+<tr><td>오디오 버스</td><td>MASTER + A ~ D (vMix는 G까지).</td></tr>
+<tr><td>송출 목적지</td><td>1 ~ 4번 (vMix는 5개). 목적지마다 화질 · 비율 · 영상 소스.</td></tr>
+<tr><td>세로 화면 · 쇼츠</td><td>세로 화면 꾸밈 4가지, 가로와 따로 송출, 쇼츠 클립 저장. <span class="goyo">GOYO 전용</span></td></tr>
+<tr><td>유튜브 채팅</td><td>로그인 · 키 없이 채팅 오버레이, 디자인 9가지. <span class="goyo">GOYO 전용</span></td></tr>
+<tr><td>방송 안정</td><td>자동 비트레이트, 즉시 재접속, 속도 측정과 권장 화질, 경고 막대. <span class="goyo">GOYO 전용</span></td></tr>
+<tr><td>오디오 처리</td><td>AI 노이즈 제거, 자동 덕킹. <span class="goyo">GOYO 전용</span> VST3 외에 맥 Audio Unit.</td></tr>
+<tr><td>클린 출력</td><td>Master + Clean 동시 녹화, DeckLink 1 · 2와 NDI에 Clean.</td></tr>
+<tr><td>전환 패널</td><td>현재 시각과 ON AIR 시간 표시. <span class="goyo">GOYO 전용</span></td></tr>
+<tr><td>웹 브라우저 입력</td><td>유튜브 영상 주소를 출력에 올리면 자동 재생. <span class="goyo">GOYO 전용</span></td></tr>
+<tr><td>없는 기능</td><td>Instant Replay(리플레이), vMix Call, 4K 이상 다중 채널 등 일부 고급 기능.</td></tr>
+</table>
+<p style="margin-top:10mm;color:#5b6578;font-size:9pt">GOYO LIVE STUDIO는 OBS 프로젝트의 엔진(libobs)을 쓰는 독립 프로그램이며 OBS · vMix와 관계가 없습니다. vMix는 StudioCoast의 상표이고, NDI®는 Vizrt NDI AB의 등록 상표입니다. 화면 그림의 숫자와 영상은 예시입니다.</p>
+
+</body>
+</html>
