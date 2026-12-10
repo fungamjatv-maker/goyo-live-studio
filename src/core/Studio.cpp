@@ -68,6 +68,7 @@ void writeStreamProfiles(obs_data_t *outputs, const Outputs &o)
 			obs_data_set_int(item, "slot", c.slot);
 			obs_data_set_bool(item, "use_main_quality", c.useMainQuality);
 			obs_data_set_string(item, "username", c.username.c_str());
+			obs_data_set_string(item, "canvas", c.canvas.c_str());
 			OBSDataAutoRelease own = obs_data_create();
 			writeQuality(own, c.quality);
 			obs_data_set_obj(item, "quality", own);
@@ -135,6 +136,9 @@ void readStreamProfiles(obs_data_t *outputs, Outputs &o)
 			c.slot = int(obs_data_get_int(item, "slot"));
 			c.useMainQuality = obs_data_get_bool(item, "use_main_quality");
 			c.username = obs_data_get_string(item, "username");
+			c.canvas = obs_data_get_string(item, "canvas");
+			if (c.canvas != "vertical")
+				c.canvas = "main";
 			OBSDataAutoRelease own = obs_data_get_obj(item, "quality");
 			if (own)
 				c.quality = readQuality(own);
@@ -191,6 +195,8 @@ Studio::Studio(MainThreadPoster post)
 				return in->source();
 		return nullptr;
 	};
+	vertical_ = std::make_unique<VerticalCanvas>([this](int number) { return inputByNumber(number); });
+	outputs_->verticalSource = [this]() -> obs_source_t * { return vertical_->source(); };
 	outputs_->inputList = [this]() {
 		std::vector<std::pair<int, std::string>> list;
 		for (const auto &in : inputs_)
@@ -1136,6 +1142,11 @@ bool Studio::saveProject(const std::string &path, std::string &error) const
 	obs_data_set_obj(outputs, "multicorder", multi);
 	obs_data_set_obj(root, "outputs", outputs);
 
+	// 세로 화면 (D-113)
+	OBSDataAutoRelease vertical = obs_data_create();
+	vertical_->save(vertical);
+	obs_data_set_obj(root, "vertical", vertical);
+
 	// 외부 출력 설정
 	const ExternalOutputs::Settings &es = external_->settings();
 	OBSDataAutoRelease external = obs_data_create();
@@ -1365,6 +1376,10 @@ bool Studio::loadProject(const std::string &path, std::string &error)
 	}
 
 	// 송출 설정이 없는 파일(4단계 이전)이면 지금 채널을 그대로 둔다
+	{
+		OBSDataAutoRelease vertical = obs_data_get_obj(root, "vertical");
+		vertical_->load(vertical); // 없으면 기본 (끔)
+	}
 	OBSDataAutoRelease outputs = obs_data_get_obj(root, "outputs");
 	if (outputs && !outputs_->isStreaming()) {
 		if (!streamConfigLoaded_) // 앱 전체 송출 설정(streaming.json)이 있으면 프로젝트 것은 쓰지 않는다 (vMix처럼, D-110)

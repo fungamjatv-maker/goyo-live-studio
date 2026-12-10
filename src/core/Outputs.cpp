@@ -556,7 +556,7 @@ struct Outputs::Iso {
 std::string Outputs::presetServer(const std::string &preset)
 {
 	// plugins/rtmp-services/data/services.json 의 주소 (Twitch는 Asia Pacific (Seoul))
-	if (preset == "youtube")
+	if (preset == "youtube" || preset == "ytshorts")
 		return "rtmps://a.rtmps.youtube.com:443/live2";
 	if (preset == "chzzk")
 		return "rtmp://global-rtmp.lip2.navercorp.com:8080/relay";
@@ -696,7 +696,8 @@ std::string Outputs::qualitySummary(const StreamSettings &s)
 {
 	obs_video_info ovi = {};
 	const bool have = obs_get_video_info(&ovi) && ovi.fps_den > 0;
-	std::string size = s.height > 0 ? std::to_string(s.height) + "p"
+	std::string size = s.aspect == "vcanvas" && s.width > 0 ? "9:16 " + std::to_string(s.width) + "x" + std::to_string(s.height) + " "
+			   : s.height > 0 ? std::to_string(s.height) + "p"
 					: (have ? std::to_string(ovi.output_height) + "p" : "Output Size");
 	if (have) {
 		const double out = double(ovi.fps_num) / ovi.fps_den;
@@ -801,15 +802,27 @@ const Outputs::Channel *Outputs::channelAt(int slot) const
 
 Outputs::StreamSettings Outputs::effectiveQuality(const Channel &channel) const
 {
-	if (channel.slot == 0 || channel.useMainQuality)
-		return streamSettings_;
-	// vMix "Settings shared across all streams": 키프레임·지연·CBR은 1번 값
-	StreamSettings q = channel.quality;
-	q.keyframeSec = streamSettings_.keyframeSec;
-	q.delaySec = streamSettings_.delaySec;
-	q.cbr = streamSettings_.cbr;
-	q.strictCbr = streamSettings_.strictCbr;
-	q.autoBitrate = streamSettings_.autoBitrate;
+	StreamSettings q = streamSettings_;
+	if (channel.slot != 0 && !channel.useMainQuality) {
+		// vMix "Settings shared across all streams": 키프레임·지연·CBR은 1번 값
+		q = channel.quality;
+		q.keyframeSec = streamSettings_.keyframeSec;
+		q.delaySec = streamSettings_.delaySec;
+		q.cbr = streamSettings_.cbr;
+		q.strictCbr = streamSettings_.strictCbr;
+		q.autoBitrate = streamSettings_.autoBitrate;
+	}
+	if (channel.canvas == "vertical") {
+		// 세로 화면 (D-113): 같은 품질을 세로로 (1920x1080 → 1080x1920)
+		q.aspect = "vcanvas";
+		q.sourceInput = 0;
+		if (q.width <= 0 || q.height <= 0) {
+			q.width = 1080;
+			q.height = 1920;
+		} else if (q.width > q.height) {
+			std::swap(q.width, q.height);
+		}
+	}
 	return q;
 }
 
@@ -1081,11 +1094,18 @@ Outputs::EncoderSet *Outputs::ensureStreamEncoders(const StreamSettings &q, std:
 	}
 	// 영상: 프로그램 그대로면 메인 영상, 자르기·입력 소스면 자기 뷰
 	video_t *videoOut = obs_get_video();
-	const bool own = q.aspect == "square" || q.aspect == "vertical" || q.sourceInput > 0;
+	const bool vcanvas = q.aspect == "vcanvas"; // 세로 화면 (D-113)
+	const bool own = vcanvas || q.aspect == "square" || q.aspect == "vertical" || q.sourceInput > 0;
 	if (own) {
 		obs_video_info ovi = {};
 		obs_get_video_info(&ovi);
-		const int bw = int(ovi.base_width), bh = int(ovi.base_height);
+		obs_source_t *vsrc = vcanvas && verticalSource ? verticalSource() : nullptr;
+		if (vcanvas && !vsrc) {
+			error = "Vertical canvas is not available";
+			return nullptr;
+		}
+		const int bw = vsrc ? int(obs_source_get_width(vsrc)) : int(ovi.base_width);
+		const int bh = vsrc ? int(obs_source_get_height(vsrc)) : int(ovi.base_height);
 		int cw = bw;
 		if (q.aspect == "vertical")
 			cw = (bh * 9 / 16 + 1) & ~1;
@@ -1102,11 +1122,11 @@ Outputs::EncoderSet *Outputs::ensureStreamEncoders(const StreamSettings &q, std:
 		}
 		set->scene = obs_scene_create_private(("goyo_stream_view_" + n).c_str());
 		set->offsetX = (bw - cw) / 2;
-		set->program = q.sourceInput <= 0;
+		set->program = q.sourceInput <= 0 && !vcanvas;
 		if (set->program)
 			set->rebuildProgram();
 		else
-			set->addItem(inputSrc);
+			set->addItem(vcanvas ? vsrc : inputSrc);
 		set->view = obs_view_create();
 		obs_view_set_source(set->view, 0, obs_scene_get_source(set->scene));
 		obs_video_info vo = ovi;

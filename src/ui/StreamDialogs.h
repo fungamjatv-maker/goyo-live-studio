@@ -83,6 +83,7 @@ private:
 	bool clearPassword_ = false;
 	QWidget *fieldRows_[3] = {};          // URL · 키 · 고급 줄 (목적지가 없음이면 숨김)
 	QCheckBox *useMain_ = nullptr;       // vMix "Use Stream 1 Quality"
+	QComboBox *canvas_ = nullptr;        // 보낼 화면: 가로 프로그램 / 세로 화면 (D-113)
 	core::Outputs::StreamSettings slotQuality_; // 이 목적지만의 품질 (저장 전)
 	QComboBox *quality_ = nullptr;
 	QPushButton *qualityGear_ = nullptr;

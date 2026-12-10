@@ -7,11 +7,14 @@
 
 #include <QObject>
 
+#include <obs.h>
+
 #include <deque>
 #include <functional>
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 class QNetworkAccessManager;
@@ -113,7 +116,9 @@ class ChatFeeds : public QObject {
 public:
 	explicit ChatFeeds(QObject *parent = nullptr);
 	~ChatFeeds() override;
-	void sync(const std::vector<std::unique_ptr<Input>> &inputs);
+	// extra: 입력이 아닌 채팅 페이지 (채팅 입력 주소, 브라우저 소스). 세로 화면의 채팅 (D-113)
+	void sync(const std::vector<std::unique_ptr<Input>> &inputs,
+		  const std::vector<std::pair<std::string, obs_source_t *>> &extra = {});
 	// API 키를 바꾼 뒤: 받기를 처음부터 다시
 	void restart();
 

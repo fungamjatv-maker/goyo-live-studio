@@ -39,6 +39,7 @@ class AudioBusManager;
 class InputSettingsDialog;
 class SlideshowDialog;
 class SocialWindow;
+class VerticalWindow;
 
 class AudioMixerPanel;
 class AudioSettingsDialog;
@@ -261,6 +262,9 @@ private:
 	QTimer *meterTimer_ = nullptr;
 	QTimer *outputsTimer_ = nullptr;
 	SocialWindow *socialWindow_ = nullptr; // 소셜 창 (D-107)
+	VerticalWindow *verticalWindow_ = nullptr; // 세로 화면 창 (D-113)
+	void showVerticalWindow();
+	void refreshVertical();
 	core::ChatFeeds *chatFeeds_ = nullptr; // 유튜브 채팅 오버레이에 채팅 넣기 (D-106)
 	QTimer *playlistTimer_ = nullptr; // 플레이리스트 진행 판단 (100 ms)
 	PlaylistWindow *playlistWindow_ = nullptr;

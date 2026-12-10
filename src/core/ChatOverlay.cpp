@@ -320,7 +320,7 @@ std::string pageUrl(const std::string &url)
 	// 모양 설정만 넘긴다 (영상 ID 대신 demo)
 	QUrlQuery in(QUrl(QString::fromStdString(url)).query());
 	QUrlQuery out;
-	for (const char *k : {"style", "size", "max", "hold", "align", "avatar", "x", "y", "w", "h"}) {
+	for (const char *k : {"style", "size", "max", "hold", "align", "avatar", "x", "y", "w", "h", "demo"}) {
 		const QString key = QString::fromLatin1(k);
 		if (in.hasQueryItem(key))
 			out.addQueryItem(key, in.queryItemValue(key));
@@ -563,7 +563,7 @@ void ChatFeeds::restart()
 	chats_.clear();
 }
 
-void ChatFeeds::sync(const std::vector<std::unique_ptr<Input>> &inputs)
+void ChatFeeds::sync(const std::vector<std::unique_ptr<Input>> &inputs, const std::vector<std::pair<std::string, obs_source_t *>> &extra)
 {
 	// "방식|영상 ID"별로 이번에 받은 메시지
 	std::map<std::string, std::vector<std::string>> fresh;
@@ -581,6 +581,23 @@ void ChatFeeds::sync(const std::vector<std::unique_ptr<Input>> &inputs)
 		if (auto it = fresh.find(key); it != fresh.end())
 			for (const std::string &json : it->second)
 				in->sendPageEvent("goyoChat", json);
+	}
+	for (const auto &[url, src] : extra) {
+		std::string id;
+		bool fed = false;
+		if (!src || !chat_overlay::parse(url, id, &fed) || id.empty() || !fed)
+			continue;
+		const std::string key = chat_overlay::sourceOf(url) + "|" + id;
+		wanted.insert(key);
+		proc_handler_t *ph = obs_source_get_proc_handler(src);
+		if (auto it = fresh.find(key); ph && it != fresh.end())
+			for (const std::string &json : it->second) {
+				calldata_t cd = {};
+				calldata_set_string(&cd, "eventName", "goyoChat");
+				calldata_set_string(&cd, "jsonString", json.c_str());
+				proc_handler_call(ph, "javascript_event", &cd);
+				calldata_free(&cd);
+			}
 	}
 	// 없어진 입력의 받기는 멈추고, 새 입력은 받기 시작
 	for (auto it = chats_.begin(); it != chats_.end();)

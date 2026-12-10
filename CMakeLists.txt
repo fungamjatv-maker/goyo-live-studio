@@ -44,6 +44,8 @@ add_library(goyo-core STATIC
   src/core/BrowserPlayer.cpp
   src/core/ChatOverlay.cpp
   src/core/ChatOverlay.h
+  src/core/VerticalCanvas.cpp
+  src/core/VerticalCanvas.h
   src/core/YouTubeAuth.cpp
   src/core/YouTubeAuth.h
   src/core/BusAudio.cpp
@@ -213,6 +215,8 @@ add_executable(GoyoLiveStudio MACOSX_BUNDLE
   src/ui/AddInputDialog.h
   src/ui/SocialWindow.cpp
   src/ui/SocialWindow.h
+  src/ui/VerticalWindow.cpp
+  src/ui/VerticalWindow.h
   src/ui/ChatBoxEditor.h
   src/ui/ChatDesignPicker.h
   src/ui/CameraForm.cpp

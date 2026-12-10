@@ -13,6 +13,7 @@
 #include "ui/SlideImporter.h"
 #include "ui/SlideshowDialog.h"
 #include "ui/SocialWindow.h"
+#include "ui/VerticalWindow.h"
 #include "ui/StreamDialogs.h"
 #include "core/Slides.h"
 #include "core/Logging.h"
@@ -505,6 +506,7 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		socialWindow_->raise();
 		socialWindow_->activateWindow();
 	});
+	connect(toolbar, &BottomToolbar::verticalRequested, this, &MainWindow::showVerticalWindow);
 	connect(toolbar, &BottomToolbar::macroClicked, this, [this](const QPoint &pos) {
 		QMenu menu(this);
 		fillMacroMenu(&menu);
@@ -711,7 +713,17 @@ MainWindow::MainWindow(const Options &options, QWidget *parent) : QMainWindow(pa
 		// 유튜브 재생 페이지에 출력 상태 알리기 (페이지가 늦게 열린 경우 처음 상태 맞추기, D-052)
 		for (const auto &in : studio_->inputs())
 			in->syncPlayerActive();
-		chatFeeds_->sync(studio_->inputs());
+		// 세로 화면 (D-113): 입력이 바뀌었으면 다시 잇고, 세로 채팅에도 댓글을 보낸다
+		studio_->vertical().refresh();
+		{
+			std::string chatUrl;
+			obs_source_t *vchat = studio_->vertical().chatSource(chatUrl);
+			std::vector<std::pair<std::string, obs_source_t *>> extra;
+			if (vchat)
+				extra.emplace_back(chatUrl, vchat);
+			chatFeeds_->sync(studio_->inputs(), extra);
+		}
+		refreshVertical();
 		if (!testMode_)
 			studio_->saveStreamConfig(); // 바뀐 때만 쓴다
 		updateAlerts();
@@ -1899,6 +1911,20 @@ void MainWindow::showForTest(const QString &what)
 		QTimer::singleShot(0, this, [this, in = studio_->inputByNumber(number(1))]() { editTitle(in); });
 	} else if (p[0] == QLatin1String("title")) {
 		QTimer::singleShot(0, this, [this]() { addInput(int(core::Input::Kind::Template)); });
+	} else if (p[0] == QLatin1String("vertical")) { // vertical:꾸밈:채팅입력:아래입력:파일 → 세로 화면 창 (D-113)
+		core::VerticalLayout l = core::VerticalLayout::preset(p.value(1, QStringLiteral("blur")).toStdString());
+		l.chatInput = number(2);
+		l.splitInput = number(3);
+		studio_->vertical().setLayout(l);
+		studio_->vertical().setEnabled(true);
+		QTimer::singleShot(0, this, &MainWindow::showVerticalWindow);
+		if (!p.value(4).isEmpty())
+			QTimer::singleShot(9000, this, [this, file = p.mid(4).join(QLatin1Char(':'))]() {
+				QWidget *w = verticalWindow_;
+				const QRect r = w->frameGeometry();
+				const bool ok = w->screen()->grabWindow(0, r.x() - w->screen()->geometry().x(), r.y() - w->screen()->geometry().y(), r.width(), r.height()).save(file);
+				blog(LOG_INFO, "[test] 세로 화면 창 %s", ok ? "저장" : "실패");
+			});
 	} else if (p[0] == QLatin1String("input")) {
 		editInput(studio_->inputByNumber(number(1)));
 		if (inputDialog_) {
@@ -2943,6 +2969,65 @@ void MainWindow::fillStreamMenu(QMenu *menu)
 		QDir().mkpath(folder);
 		QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
 	});
+}
+
+void MainWindow::showVerticalWindow()
+{
+	if (!verticalWindow_) {
+		verticalWindow_ = new VerticalWindow(*studio_, this);
+		connect(verticalWindow_, &VerticalWindow::changed, this, [this]() {
+			setModified(true);
+			refreshVertical();
+		});
+		connect(verticalWindow_, &VerticalWindow::streamSettingsRequested, this, [this]() { openStreamDialog(QString()); });
+		connect(verticalWindow_, &VerticalWindow::destinationsChanged, this, [this]() {
+			refreshOutputs();
+			refreshVertical();
+		});
+	}
+	verticalWindow_->show();
+	verticalWindow_->raise();
+	verticalWindow_->activateWindow();
+	verticalWindow_->refresh();
+}
+
+// 하단 세로 화면 단추와 열린 세로 창 (1초마다 · 바뀐 뒤)
+void MainWindow::refreshVertical()
+{
+	if (!toolbar_)
+		return;
+	core::Outputs &out = studio_->outputs();
+	int live = 0, total = 0;
+	bool weak = false;
+	int64_t started = 0;
+	for (const auto &c : out.channels()) {
+		if (c.canvas != "vertical")
+			continue;
+		++total;
+		const auto st = out.status(c.id);
+		if (st.state != core::Outputs::State::Idle && st.state != core::Outputs::State::Error) {
+			++live;
+			weak = weak || st.weak || st.state == core::Outputs::State::Reconnecting;
+			if (st.startedNs && (!started || st.startedNs < started))
+				started = st.startedNs;
+		}
+	}
+	const bool on = studio_->vertical().enabled();
+	QString text = QStringLiteral("9:16  Vertical"), tone;
+	QString tip = QStringLiteral("Vertical Canvas: a separate 9:16 screen for YouTube Shorts, TikTok and Reels.\nClick to design it and choose destinations.");
+	if (live > 0) {
+		tone = weak ? QStringLiteral("weak") : QStringLiteral("live");
+		text = QStringLiteral("9:16  LIVE  %1").arg(started ? clockText(started) : QString());
+		tip = QStringLiteral("Streaming the vertical screen to %1 destination(s)").arg(live);
+	} else if (on) {
+		tone = QStringLiteral("on");
+		text = QStringLiteral("9:16  Vertical  ON");
+		if (!total)
+			tip += QStringLiteral("\n\nNo destination is set to 9:16 yet.");
+	}
+	toolbar_->setVerticalState(text, tone, tip);
+	if (verticalWindow_ && verticalWindow_->isVisible())
+		verticalWindow_->refresh();
 }
 
 void MainWindow::refreshOutputs()

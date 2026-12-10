@@ -40,7 +40,7 @@ QString elapsedText(int64_t startedNs)
 
 QString presetIcon(const std::string &preset)
 {
-	if (preset == "youtube")
+	if (preset == "youtube" || preset == "ytshorts")
 		return QStringLiteral("youtube");
 	if (preset == "chzzk")
 		return QStringLiteral("chzzk");

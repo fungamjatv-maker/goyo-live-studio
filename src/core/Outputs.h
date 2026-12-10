@@ -64,6 +64,7 @@ public:
 		bool useMainQuality = true; // vMix "Use Stream 1 Quality". 1번 목적지는 항상 true
 		StreamSettings quality;     // useMainQuality가 false일 때 이 목적지만의 품질
 		std::string username;       // vMix "Advanced" RTMP 인증 사용자 이름 (비밀번호는 키체인)
+		std::string canvas = "main"; // 보낼 화면 (D-113): "main" = 가로 프로그램, "vertical" = 세로 화면(9:16, 쇼츠)
 	};
 
 	struct ChannelStatus {
@@ -267,6 +268,8 @@ public:
 	std::function<void()> onChanged;
 	// 영상 소스로 고를 입력 (Studio가 채운다). 번호 → 장면 소스(빌린 포인터), 목록 = (번호, 이름)
 	std::function<obs_source_t *(int number)> inputSource;
+	// 세로 화면 소스 (D-113, Studio의 VerticalCanvas). 세로 목적지가 쓴다
+	std::function<obs_source_t *()> verticalSource;
 	std::function<std::vector<std::pair<int, std::string>>()> inputList;
 
 private:

@@ -53,6 +53,7 @@ const struct {
 } kPlatforms[] = {
 	{"none", "None", ""},
 	{"youtube", "YouTube", "YouTube"},
+	{"ytshorts", "YouTube Shorts (Vertical 9:16)", "YouTube Shorts"},
 	{"chzzk", "CHZZK", "CHZZK"},
 	{"soop", "SOOP (AfreecaTV)", "SOOP"},
 	{"twitch", "Twitch", "Twitch"},
@@ -187,6 +188,13 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 	advRow->addWidget(advanced_);
 	form->addRow(QString(), advWrap);
 	fieldRows_[2] = advWrap;
+	// 보낼 화면 (D-113): 가로 프로그램 또는 세로 화면
+	canvas_ = new QComboBox(this);
+	canvas_->addItem(QStringLiteral("16:9  Landscape (Program)"), QStringLiteral("main"));
+	canvas_->addItem(QStringLiteral("9:16  Vertical Canvas (Shorts · TikTok · Reels)"), QStringLiteral("vertical"));
+	canvas_->setToolTip(QStringLiteral("Vertical: sends the 9:16 screen designed in the Vertical window (button 9:16 Vertical at the bottom).\n"
+					   "YouTube: use the vertical stream key from Dual stream in YouTube Studio."));
+	form->addRow(fieldLabel(QStringLiteral("Screen")), canvas_);
 	form->addItem(new QSpacerItem(0, 18, QSizePolicy::Minimum, QSizePolicy::Fixed));
 
 	// ---- 1번 품질 같이 쓰기 · 품질 + 톱니 · 인코더 ----
@@ -248,8 +256,16 @@ StreamDialog::StreamDialog(core::Outputs &outputs, const std::string &channelId,
 	});
 	connect(platform_, &QComboBox::currentIndexChanged, this, [this, markDirty]() {
 		markDirty();
-		if (!loading_)
+		if (!loading_) {
+			if (platform_->currentData().toString() == QLatin1String("ytshorts"))
+				canvas_->setCurrentIndex(1); // 쇼츠는 세로 화면
 			platformChanged();
+		}
+	});
+	connect(canvas_, &QComboBox::currentIndexChanged, this, [this, markDirty]() {
+		markDirty();
+		if (!loading_)
+			refreshStatus();
 	});
 	// 주소를 직접 고치면 사용자 지정으로 (SRT 주소면 SRT로)
 	connect(server_, &QLineEdit::textEdited, this, [this, markDirty](const QString &text) {
@@ -492,6 +508,7 @@ void StreamDialog::loadSlot(int slot)
 			m->item(platform_->findData(k))->setEnabled(slot != 0);
 	const Outputs::Channel *c = slotChannel(slot);
 	useMain_->setChecked(!c || c->useMainQuality);
+	canvas_->setCurrentIndex(c && c->canvas == "vertical" ? 1 : 0);
 	slotQuality_ = c && !c->useMainQuality ? c->quality : outputs_.streamSettings();
 	username_ = c ? QString::fromStdString(c->username) : QString();
 	password_.clear();
@@ -534,6 +551,7 @@ void StreamDialog::updateFieldRows()
 	form_->setRowVisible(fieldRows_[2], !none);
 	const bool multi = key.startsWith(QLatin1String("mb")); // 다중 비트레이트는 따로 정한 품질만
 	form_->setRowVisible(useMain_, !none && !multi && slot_ != 0);
+	form_->setRowVisible(canvas_, !none);
 	key_->setPlaceholderText(mb ? QStringLiteral("Stream name of this quality (e.g. key1_720p)") : key_->placeholderText());
 }
 
@@ -600,6 +618,7 @@ bool StreamDialog::commit(bool quiet)
 	c.server = server_->text().trimmed().toStdString();
 	c.slot = slot_;
 	c.useMainQuality = usesMain();
+	c.canvas = canvas_->currentData().toString().toStdString();
 	c.quality = slotQuality_;
 	c.username = username_.trimmed().toStdString();
 	// 이름 = 플랫폼 이름 (사용자 지정이면 서버 주소의 호스트)

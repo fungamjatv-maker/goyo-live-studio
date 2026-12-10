@@ -95,6 +95,13 @@ void VideoMonitor::setInput(Input *input, bool tile)
 	source_ = next;
 }
 
+void VideoMonitor::setSource(obs_source_t *source)
+{
+	OBSSource next = source;
+	std::lock_guard lock(sourceMutex_);
+	source_ = next;
+}
+
 bool VideoMonitor::mapToCanvas(double px, double py, uint32_t cx, uint32_t cy, double &x, double &y)
 {
 	obs_video_info ovi;
@@ -117,6 +124,10 @@ void VideoMonitor::draw(void *param, uint32_t cx, uint32_t cy)
 	obs_video_info ovi;
 	if (!obs_get_video_info(&ovi))
 		return;
+	if (self->canvasCX_ > 0 && self->canvasCY_ > 0) {
+		ovi.base_width = self->canvasCX_;
+		ovi.base_height = self->canvasCY_;
+	}
 
 	int x, y, vcx, vcy;
 	scaleAndCenter(int(ovi.base_width), int(ovi.base_height), int(cx), int(cy), x, y, vcx, vcy);
@@ -150,6 +161,8 @@ void VideoMonitor::draw(void *param, uint32_t cx, uint32_t cy)
 
 	if (self->safeAreas_)
 		self->drawSafeAreas(W, H);
+	if (self->shortsGuides_)
+		self->drawShortsGuides(W, H);
 	std::optional<Placement> outline;
 	{
 		std::lock_guard lock(self->sourceMutex_);
@@ -162,6 +175,45 @@ void VideoMonitor::draw(void *param, uint32_t cx, uint32_t cy)
 
 	gs_projection_pop();
 	gs_viewport_pop();
+}
+
+void VideoMonitor::drawShortsGuides(float W, float H)
+{
+	// YouTube 쇼츠 앱이 영상 위에 그리는 곳 (대략): 위 상태 줄, 오른쪽 단추 줄, 아래 채널 · 제목 · 채팅 입력
+	gs_effect_t *solid = obs_get_base_effect(OBS_EFFECT_SOLID);
+	gs_eparam_t *colorParam = gs_effect_get_param_by_name(solid, "color");
+	auto fill = [&](float l, float t, float r, float b) {
+		gs_render_start(true);
+		gs_vertex2f(l * W, t * H);
+		gs_vertex2f(r * W, t * H);
+		gs_vertex2f(l * W, b * H);
+		gs_vertex2f(r * W, b * H);
+		gs_render_stop(GS_TRISTRIP);
+	};
+	auto line = [&](float l, float t, float r, float b) {
+		gs_render_start(true);
+		gs_vertex2f(l * W, t * H);
+		gs_vertex2f(r * W, t * H);
+		gs_vertex2f(r * W, b * H);
+		gs_vertex2f(l * W, b * H);
+		gs_vertex2f(l * W, t * H);
+		gs_render_stop(GS_LINESTRIP);
+	};
+	struct vec4 color;
+	vec4_set(&color, 1.0f, 0.2f, 0.35f, 0.16f);
+	gs_effect_set_vec4(colorParam, &color);
+	while (gs_effect_loop(solid, "Solid")) {
+		fill(0.0f, 0.0f, 1.0f, 0.075f);
+		fill(0.0f, 0.80f, 1.0f, 1.0f);
+		fill(0.855f, 0.42f, 1.0f, 0.80f);
+	}
+	vec4_set(&color, 1.0f, 0.3f, 0.45f, 0.75f);
+	gs_effect_set_vec4(colorParam, &color);
+	while (gs_effect_loop(solid, "Solid")) {
+		line(0.0f, 0.0f, 1.0f, 0.075f);
+		line(0.0f, 0.80f, 1.0f, 1.0f);
+		line(0.855f, 0.42f, 1.0f, 0.80f);
+	}
 }
 
 void VideoMonitor::drawSafeAreas(float baseCX, float baseCY)

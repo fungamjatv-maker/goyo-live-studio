@@ -16,6 +16,7 @@
 #include "core/Playlist.h"
 #include "core/Switcher.h"
 #include "core/Triggers.h"
+#include "core/VerticalCanvas.h"
 
 #include <util/platform.h>
 
@@ -167,6 +168,8 @@ public:
 	Outputs &outputs() { return *outputs_; }
 	// 외부 출력 (7단계, D-028): 전체화면 출력·DeckLink. 설정은 프로젝트 파일에 저장
 	ExternalOutputs &external() { return *external_; }
+	// 세로 화면 (9:16, D-113). 꾸밈은 프로젝트 파일에 저장
+	VerticalCanvas &vertical() { return *vertical_; }
 	// vMix MultiView · MultiView2 (D-079). i = 0 또는 1. 프로젝트 파일에 저장
 	const multiview::Settings &multiView(int i) const { return multiViews_[size_t(i)]; }
 	void setMultiView(int i, const multiview::Settings &settings) { multiViews_[size_t(i)] = settings; }
@@ -215,6 +218,7 @@ private:
 	std::unique_ptr<Overlays> overlays_;
 	std::unique_ptr<Playlist> playlist_; // 스위처를 쓰므로 스위처보다 먼저 파괴
 	std::unique_ptr<AudioMixer> audio_; // 입력보다 먼저 파괴 (장면 항목·모니터링 정리)
+	std::unique_ptr<VerticalCanvas> vertical_; // 출력보다 늦게, 입력보다 먼저 파괴 (세로 송출 뷰가 이 소스를 씀)
 	std::unique_ptr<Outputs> outputs_;  // 가장 먼저 파괴 (출력이 멈춘 뒤 장면을 정리)
 	bool streamConfigLoaded_ = false;   // streaming.json에 목적지가 있었음 → 프로젝트의 송출 설정은 쓰지 않는다
 	std::string streamConfigSaved_;     // 마지막으로 쓴 내용 (같으면 다시 쓰지 않음)

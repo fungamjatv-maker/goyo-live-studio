@@ -27,6 +27,8 @@ public:
 	// 방송 송출 버튼 옆 목적지 1~4 단추 (vMix처럼 하나씩 시작·정지, D-057).
 	// state: "" 비어 있음(숨김) / "idle" / "live" / "warn" / "error"
 	void setStreamDestinations(const QStringList &states, const QStringList &tooltips);
+	// 세로 화면 단추 (D-113). tone: "" 꺼짐 / "on" 켜짐 / "live" 세로 송출 중 / "weak"
+	void setVerticalState(const QString &text, const QString &tone, const QString &tooltip);
 	// Add Input ▾ 메뉴 (vMix: 최근 파일 · Blank · Output · Preview · More). MainWindow가 열 때마다 채운다
 	QMenu *addMenu() const { return addMenu_; }
 	// 방송 송출 ▼ 메뉴 (MainWindow가 열 때마다 채널 목록으로 채운다)
@@ -63,6 +65,7 @@ signals:
 	void playlistClicked();
 	void playlistSettingsRequested();
 	void socialRequested(); // 소셜 창 (D-107)
+	void verticalRequested(); // 세로 화면 창 (D-113)
 	// 매크로 버튼 (버튼 왼쪽 위 화면 좌표: 목록 메뉴를 띄울 자리)
 	void macroClicked(const QPoint &globalPos);
 	void overlaySettingsRequested();
@@ -73,6 +76,7 @@ signals:
 private:
 	QPushButton *record_ = nullptr;
 	QPushButton *stream_ = nullptr;
+	QPushButton *vertical_ = nullptr;
 	QMenu *addMenu_ = nullptr;
 	QMenu *streamMenu_ = nullptr;
 	QPushButton *streamDest_[4] = {};
