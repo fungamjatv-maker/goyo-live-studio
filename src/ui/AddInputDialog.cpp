@@ -1282,7 +1282,12 @@ void AddInputDialog::addChatPage()
 	};
 	showKey(false);
 	connect(useApi, &QCheckBox::toggled, page, showKey);
-	addPage(QStringLiteral("chat"), QStringLiteral("YouTube Chat"), page,
+	// 디자인 견본 · 위치 편집기로 길어진 페이지: 창이 화면보다 커지지 않게 스크롤 (OK 단추가 화면 밖으로 나가던 문제)
+	auto *scroll = new QScrollArea(pages_);
+	scroll->setWidgetResizable(true);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setWidget(page);
+	addPage(QStringLiteral("chat"), QStringLiteral("YouTube Chat"), scroll,
 		[video, style, size, max, hold, align, avatar, useApi, key, boxEditor](Request &r) -> QString {
 			const std::string id = core::chat_overlay::videoIdFrom(video->text().toStdString());
 			if (!video->text().trimmed().isEmpty() && id.empty())
