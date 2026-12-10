@@ -1,17 +1,17 @@
 {
     "app":  "GOYO LIVE STUDIO",
-    "version":  "0.8.14",
+    "version":  "0.8.15",
     "date":  "2026-12-10",
     "engine":  "33.0.1",
     "minimum_os":  {
                        "windows":  "10.0"
                    },
-    "notes":  "Stream 단추는 16:9 가로 목적지만, 9:16 단추는 쇼츠 목적지만 따로 시작·정지 (서로 영향 없음)\nStream ▾ 메뉴: 가로만 / 쇼츠만 / 가로 + 쇼츠 같이 시작\n같은 스트림 키로 가로와 쇼츠를 동시에 보내려 하면 막고 알림\n송출 설정 창에 저장된 스트림 키를 vMix처럼 ●●●로 표시",
+    "notes":  "자동 비트레이트 수정: NVIDIA 인코더(baseline)에서 비트레이트가 실제로 내려가지 않던 문제 (인터넷이 밀릴 때 화질을 낮춰 끊김을 막음)",
     "assets":  {
                    "windows-x64":  {
-                                       "url":  "GOYO-Live-Studio-Setup-0.8.14.exe",
-                                       "sha256":  "897fbad24eaaa9889a8892d26d4ead641956e0ab777911c44bffa28b08012e89",
-                                       "size":  168573206
+                                       "url":  "GOYO-Live-Studio-Setup-0.8.15.exe",
+                                       "sha256":  "ccf6ec475b29ef337c40c642712663a6a3a001eaed8bb4353596ece86928af5e",
+                                       "size":  168563974
                                    }
                }
 }
