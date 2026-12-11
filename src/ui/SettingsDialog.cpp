@@ -876,7 +876,8 @@ void SettingsDialog::buildAbout(QWidget *page)
 		return l;
 	};
 	centered(QStringLiteral("<span style='font-size:30px;font-weight:800;letter-spacing:1px'>감자통LAB 제작</span>"));
-	centered(QStringLiteral("<span style='font-size:20px;font-weight:600'>제작 · 현일웅</span>"));
+	centered(QStringLiteral("<span style='font-size:20px;font-weight:600'>제작/ A/S 문의는 fungamjatv@gmail.com</span>"))
+		->setTextInteractionFlags(Qt::TextSelectableByMouse); // 주소를 복사할 수 있게
 	centered(QStringLiteral("<span style='font-size:18px;font-weight:800;color:#d93025'>무단 복사 금지</span>"));
 	v->addSpacing(8);
 	auto *legal = centered(QStringLiteral("Copyright © 2026 감자통LAB. Free software under the GNU General Public License v2 or later.<br>"
